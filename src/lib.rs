@@ -13,6 +13,7 @@
 //! | area | modules |
 //! |---|---|
 //! | algebra | `cell`, `scalar`, `numeric`, `kepler`, `carrier`, `exchange` |
+//! | finite state | `stream`, `streams` |
 //! | addressing and tables | `coord`, `fold`, `freq`, `table`, `keystore`, `merge`, `pepper` |
 //! | engine | `format` (GGUF, quant unpacking, BPE), `engine`, `attn_cut`, `learn` |
 //! | GPU | `simt`, `simt_nn`, `spirv`, `gpu` (feature `gpu`) |

@@ -1,0 +1,44 @@
+470817352668b81113ae8941e9dbd12950fe0bab94f409969ef942931fb509bc  /tmp/stream_bench-box
+model name	: Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz
+# stride 1, ordered
+agent-guard: available=1241MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64      1   seq    2000000   7.461 [6.797,7.913]  12.302 [11.425,14.043]  16.089 [15.823,16.355]  21.893 [21.387,22.258]        1.65        2.16         2.9
+   512      1   seq    2000000   6.083 [6.060,6.121]  10.925 [10.763,11.022]  15.845 [15.783,15.951]  92.488 [90.630,94.812]        1.80        2.60        15.2
+  4096      1   seq    2000000   6.154 [6.089,6.283]  10.928 [10.751,11.063]  16.137 [15.972,16.266] 798.212 [776.723,840.805]        1.78        2.62       129.7
+# stride 1, random
+agent-guard: available=1228MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64      1  rand    2000000   7.174 [6.958,7.457]  12.504 [12.354,12.739]  17.841 [17.518,18.065]  29.346 [28.812,29.805]        1.74        2.49         4.1
+   512      1  rand    2000000   6.496 [6.053,7.091]  11.159 [10.961,11.264]  15.859 [15.655,16.197]  38.323 [37.713,38.962]        1.72        2.44         5.9
+  4096      1  rand    2000000   6.015 [5.986,6.046]  10.833 [10.653,11.035]  15.683 [15.581,15.778]  39.385 [39.030,39.710]        1.80        2.61         6.5
+# stride 64, ordered
+agent-guard: available=1168MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64     64   seq    2000000   7.321 [7.180,7.423]  11.794 [11.629,11.941]  17.429 [17.358,17.567]  25.367 [25.242,25.484]        1.61        2.38         3.5
+   512     64   seq    2000000  10.030 [9.977,10.069]  12.090 [11.821,12.379]  17.502 [17.241,17.676]  94.601 [92.893,95.797]        1.21        1.74         9.4
+  4096     64   seq    2000000  21.326 [20.910,21.686]  16.422 [15.755,16.830]  25.718 [25.646,25.813] 728.574 [713.122,736.939]        0.77        1.21        34.2
+# stride 64, random
+agent-guard: available=1161MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64     64  rand    2000000   7.490 [7.448,7.526]  12.677 [12.455,12.854]  18.676 [18.473,18.830]  27.530 [27.144,28.296]        1.69        2.49         3.7
+   512     64  rand    2000000   8.098 [8.085,8.115]  14.036 [13.819,14.152]  19.962 [19.775,20.266]  40.095 [38.849,41.136]        1.73        2.46         5.0
+  4096     64  rand    2000000   8.053 [8.040,8.070]  11.171 [10.959,11.278]  16.994 [16.954,17.031]  41.183 [40.489,42.480]        1.39        2.11         5.1
+# stride 512, ordered
+agent-guard: available=1172MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64    512   seq    2000000   9.631 [9.504,9.789]  15.215 [15.106,15.340]  21.756 [21.735,21.791]  25.015 [24.775,25.399]        1.58        2.26         2.6
+   512    512   seq    2000000  11.373 [11.029,11.922]  11.971 [11.442,12.550]  17.397 [17.350,17.422]  92.251 [90.193,95.099]        1.05        1.53         8.1
+  4096    512   seq    2000000  29.053 [28.659,29.779]  12.061 [11.553,12.366]  18.070 [18.006,18.136] 722.145 [707.247,747.015]        0.42        0.62        24.9
+# stride 512, random
+agent-guard: available=1193MiB cap=500MiB jobs=2
+  keys stride order      pairs       cell ns/op      table ns/op     2probe ns/op       scan ns/op  table/cell 2probe/cell   scan/cell
+each ns/op cell is the mean [min,max] over --reps runs; one op is one push + one read
+    64    512  rand    2000000   8.859 [8.837,8.879]  19.369 [19.307,19.410]  26.998 [26.894,27.159]  28.032 [27.749,28.516]        2.19        3.05         3.2
+   512    512  rand    2000000  10.096 [9.974,10.171]  12.076 [11.872,12.401]  17.899 [17.746,18.105]  39.362 [38.380,40.572]        1.20        1.77         3.9
+  4096    512  rand    2000000   9.890 [9.656,10.015]  13.893 [13.616,14.116]  19.690 [19.486,19.816]  41.606 [39.761,43.145]        1.40        1.99         4.2
