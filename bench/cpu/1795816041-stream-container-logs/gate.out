@@ -1,161 +1,52 @@
-agent-guard: available=30056MiB cap=16384MiB jobs=8
-== fmt
-fmt ok
-== test stream
-test stream::tests::empty_state_reads_zero ... ok
-test stream::tests::overflowing_push_refuses_and_leaves_the_state_unchanged ... ok
-test stream::tests::overflowing_read_refuses ... ok
-test stream::tests::permutation_leaves_the_read_bit_identical ... ok
-test stream::tests::push_refuses_each_overflowing_lane ... ok
-test stream::tests::read_does_not_divide_by_a_zero_normalizer ... ok
-test stream::tests::read_matches_the_pairwise_sums ... ok
-test stream::tests::read_refuses_each_overflowing_cell ... ok
-test streams::tests::a_refused_decode_step_creates_no_slot_and_commits_the_push ... ok
-test streams::tests::a_refused_push_leaves_the_container_unchanged ... ok
-test streams::tests::absent_keys_read_the_empty_state ... ok
-test streams::tests::growth_preserves_every_key ... ok
-test streams::tests::keys_accumulate_independently ... ok
-test streams::tests::one_key_matches_the_single_stream ... ok
-test streams::tests::the_decode_step_matches_push_then_read ... ok
-test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 767 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
-== check-claims
-repo: /home/ubuntu/Workspace/apeiron-nq
-documents: 29 scanned: README.md, proof/README.md, book/src/SUMMARY.md, book/src/engine/cpu.md, book/src/engine/formats.md, book/src/engine/nanoquant.md, book/src/engine/onepath.md, book/src/engine/results.md, book/src/engine/spirv.md, book/src/goal.md, book/src/introduction.md, book/src/reference/bibliography.md, book/src/reference/glossary.md, book/src/start/cell.md, book/src/start/install.md, book/src/start/model.md, book/src/start/table.md, book/src/start/vulkan.md, book/src/theory/addressing.md, book/src/theory/algebra.md, book/src/theory/faces.md, book/src/theory/scalars.md, book/src/theory/table.md, book/src/verification/controls.md, book/src/verification/evidence.md, book/src/verification/extraction.md, book/src/verification/refinement.md, book/src/verification/song.md, book/src/verification/trust.md
-[claims] 45 graded claims (29 structured, 16 prose); 51735 Lean declarations, 507 namespaces, 1844 #audit names indexed
-  OK   README.md:143 grade=proved kind=structured
-  OK   README.md:144 grade=proved kind=structured
-  OK   README.md:145 grade=proved kind=structured
-  OK   README.md:146 grade=tested kind=structured
-  OK   README.md:147 grade=measured kind=structured
-  OK   proof/README.md:45 grade=proved kind=prose
-  OK   proof/README.md:112 grade=proved kind=prose
-  OK   proof/README.md:127 grade=proved kind=prose
-  OK   proof/README.md:151 grade=proved kind=prose
-  OK   proof/README.md:183 grade=proved kind=prose
-  OK   proof/README.md:185 grade=proved kind=prose
-  OK   proof/README.md:219 grade=proved kind=prose
-  OK   proof/README.md:277 grade=proved kind=prose
-  OK   book/src/engine/cpu.md:88 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:89 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:90 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:91 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:92 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:93 grade=tested kind=structured
-  OK   book/src/engine/cpu.md:94 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:118 grade=measured kind=prose
-  OK   book/src/engine/nanoquant.md:132 grade=measured kind=prose
-  OK   book/src/engine/nanoquant.md:214 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:215 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:216 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:217 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:218 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:219 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:220 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:221 grade=tested kind=structured
-  OK   book/src/engine/nanoquant.md:222 grade=tested kind=structured
-  OK   book/src/engine/spirv.md:39 grade=tested kind=structured
-  OK   book/src/engine/spirv.md:41 grade=proved kind=structured
-  OK   book/src/engine/spirv.md:49 grade=proved kind=prose
-  OK   book/src/theory/addressing.md:121 grade=tested kind=structured
-  OK   book/src/theory/addressing.md:123 grade=tested kind=structured
-  OK   book/src/theory/addressing.md:124 grade=proved kind=structured
-  OK   book/src/theory/faces.md:86 grade=proved kind=prose
-  OK   book/src/theory/scalars.md:29 grade=proved kind=prose
-  OK   book/src/theory/table.md:36 grade=tested kind=prose
-  OK   book/src/verification/evidence.md:48 grade=proved kind=structured
-  OK   book/src/verification/evidence.md:49 grade=proved kind=structured
-  OK   book/src/verification/evidence.md:54 grade=measured kind=structured
-  OK   book/src/verification/extraction.md:7 grade=proved kind=prose
-  OK   book/src/verification/refinement.md:9 grade=proved kind=prose
+agent-guard: available=30126MiB cap=16384MiB jobs=8
+host indra-dev-1, pwd /home/ubuntu/Workspace/apeiron-nq, HOME /home/ubuntu, nproc 8
+cargo cargo 1.99.0-nightly (3efb1f477 2026-07-17)
+rustc rustc 1.99.0-nightly (87e5904f5 2026-07-20)
+mdbook mdbook v0.5.4
 
+$ cargo fmt --all -- --check
+fmt exit 0
+
+$ cargo test --lib --locked stream
+test streams::tests::the_decode_step_matches_push_then_read ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 767 filtered out; finished in 0.00s
+
+stream exit 0
+
+$ cargo test --workspace --locked   # the coopmat byte check is the known GPU-tier failure
+failures:
+---- gpu::nn::coopmat_gemm::tests::coopmat_spirv_is_the_glsl stdout ----
+failures:
+test result: FAILED. 729 passed; 1 failed; 58 ignored; 0 measured; 0 filtered out; finished in 168.54s
+workspace exit 101
+
+$ python3 tools/check-claims.py
 OK: every graded claim names a resolvable artifact
-== book-check
+check-claims exit 0
+
+$ python3 tools/book-check.py
 20 glossary entries, 0 findings
-== clippy all-features all-targets
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.85s
-== clippy exit ok
+book-check exit 0
+
+$ cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+    Checking apeiron-wasm v0.0.0 (/home/ubuntu/Workspace/apeiron-nq/wasm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.74s
+clippy exit 0
+
+$ CARGO_TARGET_DIR=$HOME/apeiron-mdbook cargo build --lib --all-features --locked
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.28s
+book lib exit 0
+
+$ mdbook build book
+ INFO Running the html backend
+ INFO HTML book written to `/home/ubuntu/Workspace/apeiron-nq/book/../target/book`
+mdbook build exit 0
+
+$ mdbook test book -L $HOME/apeiron-mdbook/debug/deps
+ INFO Testing chapter 'Results': "engine/results.md"
+ INFO Testing chapter 'Glossary': "reference/glossary.md"
+ INFO Testing chapter 'Bibliography': "reference/bibliography.md"
+mdbook test exit 0
+
+gate done

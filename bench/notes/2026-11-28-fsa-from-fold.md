@@ -4,7 +4,7 @@ Criterion: none. This is a design note, not a receipt: it fixes the inventory an
 for a trichotomy finite-state model. Grade: `measured` for every fold row it cites; `model` for the
 architecture and the projections. It does not claim a language result.
 
-## 1. The 8B pair, measured today
+## 1. The 8B pair
 
 Same host (OVH box, 8 vCPU EPYC Milan), same 8 threads, llama.cpp `049326a` `Qwen3-8B-Q4_K_M`
 (GGUF file 5,027,783,488 B, tensor payload 5,021,827,072 B) against apeiron `nq8b-late-v4`
@@ -17,11 +17,13 @@ Same host (OVH box, 8 vCPU EPYC Milan), same 8 threads, llama.cpp `049326a` `Qwe
 | decode, draft 8 | — | 118.14 ms/token | **1.60× the plain path** |
 
 That is the sequential set. The interleaved set gives 1.124 prefill (rounds 1.163 / 1.170 / 1.048)
-and 1.608 decode; in round 3 llama is 11% slower on prefill and 4.8% on decode while ours moves
-within 0.2%, so the mean carries that spread and the paired median is 1.16.
+and 1.608 decode; in round 3 llama is 11% slower on prefill and 4.8% on decode while ours prefill
+moves within 0.2% and ours decode rises 1.4%, so the mean carries that spread and the paired median
+is 1.16.
 
-The byte advantage is **2.72×** (4.67 GB → 1.715 GB of accounted traffic per token); the reader runs
-at 23.4 GB/s against llama's 101.8 GB/s (the model is page-cache resident on both). The product loses
+The byte advantage is **3.05× on weights** (2.75× accounted, 4.67 GB → 1.701 GB of traffic per
+token); the reader runs at 23.2 GB/s against llama's 101.8 GB/s (the model is page-cache resident on
+both). The product loses
 by the difference. The 0.6B rows are fixture rows; the 8B product pair is this one host, and it is a
 loss. The pack is `nq8b-late-v4`, 252 linears, 1.178785 b/w, the same artifact the Q2 0-shot screen
 scored. Three runs per arm, interleaved, and the full split are in
@@ -115,10 +117,23 @@ Lean: `Nous.Model.ParabolicAttention` — `stateStep`, `stateOut`, `parabolic_st
 `linScan_eq`. Rust: a new `stream` module over `Cell<i64>` with checked lanes, `push`/`read`, and
 the pairwise equality test.
 
+Step 2's read is in the same module. `Channel::{Upper, Lower}` are the roots `r = ±1` of `σ = 1`,
+and `Parabolic::channel` reads both cells at one: `(S + r·V, z + r·N)`, which is
+`Cell::upper`/`Cell::lower` at `Sigma::Hyperbolic`. The two reads multiply to the norm form
+(`ringNormForm_eq_upper_mul_lower`). Six tests beside the eight push/read tests: the roots square to
+the face's sigma, the empty state reads zero, the channel equals the pairwise sums `Σ(k_i + r)·v_i`
+over `Σ(k_i + r)` in `i128`, the read agrees with the cell accessors, the two lane reads multiply to
+the norm form, and two lane overflows per channel. Grade `tested`; the committed extraction
+predates the module move, so the stream has no `proved` grade until `proof/regen.sh` runs. Flipping
+the upper channel to subtract (`checked_add` → `checked_sub`) turns four of the six channel tests
+red — pairwise sums, cell accessors, norm-form product and the overflow cases; restoring turns them
+green (`bench/cpu/1795816041-stream-container-logs/mutation.out`).
+
 Build order, each Rust segment with its Lean spec before the next:
 
 1. **Parabolic** (`A = I`): exact accumulation, one `i64` mul per lane.
-2. **Hyperbolic** (`σ = +1`): two channel accumulators, `e±`, `attention_channel_form`.
+2. **Hyperbolic** (`σ = +1`): the two channel reads of the same four lanes, `e±`,
+   `attention_channel_form`.
 3. **Elliptic** (`σ = −1`): the rotor, `ellipticStateScan`/`Out`; the contraction face.
 4. **Dispatch** by σ: one sum type, `face_dispatch_*`.
 5. **Bounded table**: `k` streams, a selection read, the `bounded_support_gap` tail.
@@ -131,9 +146,12 @@ step 4 is the dial; step 5 is where the tail bound becomes a measurement.
 The multi-stream container is `Streams` (`src/streams.rs`): a `u64 -> Parabolic` table over the
 in-tree hashtrinity index, with `push_read` as the one-probe decode step. The measurement behind it
 (`bench/cpu/1795816041-stream-container.md`) says the dense `Vec<Parabolic>` an automaton addresses
-by state id is faster at every random-access point, 1.20–2.25×, than the indexed container. So the
-state vector is the cell array, and the table is the container for keys that are not dense ids, at
-its measured cost (1.2–2.2× the array, one probe per op).
+by state id is faster at every stride-1 row, 1.46–1.67× across the twelve rows. Across all random
+rows the array wins 8 of 9 on the mean on both hosts (two of the laptop's eight wins are inside its
+spread); the table wins the 4,096-key × 512-stride row, where the
+direct array is 64 MiB (0.87 box, 0.50 laptop), and three ordered laptop rows. So the state vector
+is the cell array, and the table is the container for a sparse key space whose direct array would be
+tens of MiB — at the measured cost of 1.03–2.07× on the random rows the array wins.
 
 ## 6. What this does not cover
 

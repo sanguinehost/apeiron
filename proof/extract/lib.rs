@@ -1432,14 +1432,14 @@ pub use fold_port::learn;
 
 // ── The parabolic stream: the `A = I` face, four lanes over `cell` ─────────────────────────────
 //
-// `src/engine/attn/stream.rs` imports only `crate::cell`, so no engine mirror is needed. Declared
-// last so no earlier extracted item's source span moves.
+// `src/stream.rs` imports only `crate::cell`, so no engine mirror is needed. Declared last so no
+// earlier extracted item's source span moves.
 #[path = "../../src/stream.rs"]
 pub mod stream;
 
 /// The real `Parabolic::push`, the four-lane checked accumulation of one `(k, v)` token.
 ///
-/// This calls the real `src/engine/attn/stream.rs` body; it does not restate the `(k·v, v)` and
+/// This calls the real `src/stream.rs` body; it does not restate the `(k·v, v)` and
 /// `(k, 1)` lane adds or their overflow refusal.
 pub fn word_parabolic_push(st: &mut stream::Parabolic, k: i64, v: i64) -> Option<()> {
     st.push(k, v)
@@ -1447,7 +1447,7 @@ pub fn word_parabolic_push(st: &mut stream::Parabolic, k: i64, v: i64) -> Option
 
 /// The real `Parabolic::read`, the checked `(numerator, denominator)` readout against `q`.
 ///
-/// This calls the real `src/engine/attn/stream.rs` body; it does not restate the `(1, q)` cell
+/// This calls the real `src/stream.rs` body; it does not restate the `(1, q)` cell
 /// multiply or the second-slot projection. The caller divides; the read does not round.
 pub fn word_parabolic_read(st: &stream::Parabolic, q: i64) -> Option<(i64, i64)> {
     st.read(q)
