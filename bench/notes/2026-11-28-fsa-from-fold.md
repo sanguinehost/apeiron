@@ -12,14 +12,15 @@ Same host (OVH box, 8 vCPU EPYC Milan), same 8 threads, llama.cpp `049326a` `Qwe
 
 | phase | llama | ours | ours / llama |
 |---|---:|---:|---:|
-| prefill 1,827 | 36.11 s (50.6 tok/s) | 42.23 s (43.3 tok/s) | **1.169** |
-| decode 128 | 49.0 ms/token (20.4 tok/s) | 72.7 ms/token (13.75 tok/s) | **1.484** |
-| decode, draft 8 | — | 116.7–120.6 ms/token | **1.60–1.66× the plain path** |
+| prefill 1,827 | 36.13 s (50.6 tok/s) | 42.48 s (43.0 tok/s) | **1.176** |
+| decode 128 | 45.90 ms/token (21.8 tok/s) | 73.72 ms/token (13.6 tok/s) | **1.606** |
+| decode, draft 8 | — | 118.14 ms/token | **1.60× the plain path** |
 
-The byte advantage is 3.28× (5.02 GB → 1.53 GB); the reader runs at 21.0 GB/s against llama's
-102 GB/s (the model is page-cache resident on both). The product loses by the difference. The 0.6B
-rows are fixture rows; this is the only 8B pair on any host, and it is a loss. The pack is
-`nq8b-late-v4`, 252 linears, 1.178785 b/w, the same artifact the Q2 0-shot screen scored.
+The byte advantage is 3.0× (4.67 GB → 1.53 GB read per token); the reader runs at 20.8 GB/s against
+llama's 101.7 GB/s (the model is page-cache resident on both). The product loses by the difference.
+The 0.6B rows are fixture rows; this is the only 8B pair on any host, and it is a loss. The pack is
+`nq8b-late-v4`, 252 linears, 1.178785 b/w, the same artifact the Q2 0-shot screen scored. Three runs
+per arm and the full split are in `bench/cpu/1795814289-nq8b-pair.md`.
 
 ## 2. What worked in `fold`
 
