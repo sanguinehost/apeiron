@@ -14,16 +14,16 @@
 //! The `cell` arm is the lower bound for a key you can address directly, so `table/cell` is the
 //! price of the index and `scan/cell` is what a scan costs instead. `--stride 1` is the finite
 //! automaton's dense state ids; a larger stride is a sparse key space, where the direct array grows
-//! with the highest key (`keys·stride` states) while the table grows with the key count. The table
-//! holds integer keys by direct address below its capacity (`home == coord`), so this measures its
-//! best case; an opaque key pays the fold instead.
+//! with the highest key (`keys·stride` states) while the table grows with the key count. At stride
+//! 1 the keys `0..keys` sit below the table's capacity and address directly (`home == coord`); a
+//! larger stride and an opaque key pay the home fold.
 //!
 //! `--random` addresses the keys in a pseudo-random order, which is how a finite automaton visits
 //! states; the default walks them in order, which lets the hardware prefetcher hide the direct
 //! array's footprint. Read the two side by side: the ordered walk is the best case for `cell`, the
 //! random walk is the honest one.
 //!
-//! The scan's pair count is divided by `n/64` so its quadratic total stays inside a second; every
+//! The scan runs `pairs / (keys / 64)` pairs so its quadratic total stays inside a second; every
 //! row is normalized to ns per push+read pair, and every arm runs `--reps` times so the spread is
 //! visible. A difference inside the spread is not a difference.
 use std::time::Instant;
@@ -34,12 +34,17 @@ use apeiron::streams::Streams;
 /// One operation: the token `(k, v, q)` and the key index it addresses.
 type Token = (i64, i64, i64, u32);
 
-/// A deterministic `i64` in `-128..128`; distinct per call so the loop body cannot fold.
-fn next(seed: &mut u64) -> i64 {
+/// The xorshift state, one full 64-bit draw.
+fn draw(seed: &mut u64) -> u64 {
     *seed ^= *seed << 13;
     *seed ^= *seed >> 7;
     *seed ^= *seed << 17;
-    let byte = u32::try_from((*seed >> 33) & 0xff).expect("masked to eight bits");
+    *seed
+}
+
+/// A deterministic `i64` in `-128..128`; distinct per call so the loop body cannot fold.
+fn next(seed: &mut u64) -> i64 {
+    let byte = u32::try_from((draw(seed) >> 33) & 0xff).expect("masked to eight bits");
     i64::from(byte) - 128
 }
 
@@ -54,7 +59,7 @@ fn tokens(pairs: usize, keys: usize, random: bool) -> Vec<Token> {
         let v = next(&mut seed);
         let q = next(&mut seed);
         let key = if random {
-            next(&mut seed).unsigned_abs() % modulus
+            draw(&mut seed) % modulus
         } else {
             (at as u64) % modulus
         };
@@ -174,8 +179,15 @@ fn row(
         .map(|at| ((at as u64) * stride64, Parabolic::ZERO))
         .collect();
 
-    // Warm every arm once over the same tokens, so the first dispatch and the first growth of each
-    // allocation are outside the timed region.
+    // Warm every arm over the same tokens, so the first dispatch and the first growth of each
+    // allocation are outside the timed region. The first pass is ordered and covers every key
+    // (a random pass of `keys` draws leaves about a third of them for the timed region); the
+    // second runs the row's own addressing order.
+    let warm = tokens(keys.min(pairs), keys, false);
+    run_cell(&mut states, &warm, stride);
+    run_table(&mut table, &warm, stride64);
+    run_table_two(&mut two, &warm, stride64);
+    run_scan(&mut linear, &warm, stride64);
     let warm = tokens(keys.min(pairs), keys, random);
     run_cell(&mut states, &warm, stride);
     run_table(&mut table, &warm, stride64);
@@ -192,9 +204,10 @@ fn row(
     let sc = measure(scan_pairs, reps, || run_scan(&mut linear, &short, stride64));
 
     Ok(format!(
-        "{keys:>6} {stride:>6} {:>5} {:>10} {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>11.2} {:>11.2} {:>11.1}",
+        "{keys:>6} {stride:>6} {:>5} {:>10} {:>10} {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>7.3} [{:.3},{:.3}] {:>11.2} {:>11.2} {:>11.1}",
         if random { "rand" } else { "seq" },
         full.len(),
+        scan_pairs,
         cell.0,
         cell.1,
         cell.2,
@@ -252,11 +265,12 @@ fn main() -> Result<(), String> {
         return Err("--keys, --pairs, --reps and --stride must be positive".into());
     }
     println!(
-        "{:>6} {:>6} {:>5} {:>10} {:>16} {:>16} {:>16} {:>16} {:>11} {:>11} {:>11}",
+        "{:>6} {:>6} {:>5} {:>10} {:>10} {:>16} {:>16} {:>16} {:>16} {:>11} {:>11} {:>11}",
         "keys",
         "stride",
         "order",
         "pairs",
+        "scan pairs",
         "cell ns/op",
         "table ns/op",
         "2probe ns/op",
