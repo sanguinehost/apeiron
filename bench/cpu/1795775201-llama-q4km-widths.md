@@ -1,15 +1,18 @@
-# The 0.5× pair at 2, 4 and 8 threads
+# Fixture: the 0.5× pair at 2, 4 and 8 threads on the 0.6B
 
-Criterion: **T1** decode rate and **T2** turn latency, as same-host ratios against llama.cpp. Grade:
-`measured` on the OVH box (CPU tier, 8 vCPU EPYC Milan); the laptop pair is blocked
-(`MemAvailable` 821 MiB against the 1 GiB guard), so no laptop row exists.
+Criterion: **T1** decode rate and **T2** turn latency **on the 0.6B fixture**, as same-host ratios
+against llama.cpp. Grade: `measured` on the OVH box (CPU tier, 8 vCPU EPYC Milan); the laptop pair
+is blocked (`MemAvailable` 821 MiB against the 1 GiB guard floor), so no laptop row exists.
 
 > **Scope: fixture.** This is a **0.6B** receipt. Its ratios are not a product result: the 8B
-> product's split is `ffn` 59.2% and projections 84.7%, and its pair is 1.18 prefill / 1.61 decode
+> product's split is `ffn` 59.7% and projections 85.4%, and its pair is 1.12–1.18 prefill / 1.61 decode
 > (`1795814289-nq8b-pair.md`). The width rows stay as a regression test for the fixture, not as T1
 > progress.
 
 ## Result
+
+**Fixture result, not a product result:** on the 0.6B, the width rows are 0.86–0.91× llama at
+prefill and 0.81–0.97× at decode. The 8B product is 1.18× and 1.61× (`1795814289-nq8b-pair.md`).
 
 llama.cpp `049326a`, `Q4_K_M` (596.05 M params, 372.65 MiB), `llama-bench`; apeiron
 `nq06-v3.nqp` + `skeleton-q8head.gguf`, `prefill_width --tokens 1827` and

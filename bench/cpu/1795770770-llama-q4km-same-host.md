@@ -1,16 +1,19 @@
-# The same-host 0.5× baseline: llama.cpp Q4_K_M and apeiron on the OVH box
+# Fixture: the same-host 0.5× baseline on the 0.6B — llama.cpp Q4_K_M and apeiron on the OVH box
 
-Criterion: **T1** (decode) and **T2** (turn), whose 0.5× targets are ratios against llama.cpp.
-Grade: `measured` on the OVH box. The 0.5× numbers are ratios, not claims. The laptop pair is
-the target-host evidence and is still blocked (`MemAvailable` ~1.0 GiB against the 2 GiB guard);
-this receipt is CPU-tier evidence for the box only.
+Criterion: **T1** (decode) and **T2** (turn) **on the 0.6B fixture**, whose 0.5× targets are ratios
+against llama.cpp on that fixture. Grade: `measured` on the OVH box. The 0.5× numbers are ratios,
+not claims. The laptop pair is the target-host evidence and is still blocked (`MemAvailable` ~1.0
+GiB against the 1 GiB guard floor); this receipt is CPU-tier evidence for the box only.
 
 > **Scope: fixture.** This is a **0.6B** receipt. Its ratios are not a product result: the 8B
-> product's split is `ffn` 59.2% and projections 84.7%, and its pair is 1.18 prefill / 1.61 decode
+> product's split is `ffn` 59.7% and projections 85.4%, and its pair is 1.12–1.18 prefill / 1.61 decode
 > (`1795814289-nq8b-pair.md`). The row stays as a regression test for the fixture, not as T1
 > progress.
 
 ## Result
+
+**Fixture result, not a product result:** on the 0.6B, apeiron is 0.876× llama at prefill and
+0.812× at decode. The 8B product is 1.18× and 1.61× (`1795814289-nq8b-pair.md`).
 
 Same host, same 8 threads, same 1,827-token prefill and 128-token decode, llama.cpp at
 `049326a` with a `Q4_K_M` image quantized from the same F16 source, apeiron at `6cfb8eda`.

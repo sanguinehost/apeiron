@@ -7,8 +7,8 @@ architecture and the projections. It does not claim a language result.
 ## 1. The 8B pair, measured today
 
 Same host (OVH box, 8 vCPU EPYC Milan), same 8 threads, llama.cpp `049326a` `Qwen3-8B-Q4_K_M`
-(5,021,827,072 B) against apeiron `nq8b-late-v4` (1,023,456,080 B) with
-`skeleton-q6k-q4kembed.gguf`:
+(GGUF file 5,027,783,488 B, tensor payload 5,021,827,072 B) against apeiron `nq8b-late-v4`
+(1,023,456,080 B) with `skeleton-q6k-q4kembed.gguf` (867,740,256 B):
 
 | phase | llama | ours | ours / llama |
 |---|---:|---:|---:|
@@ -16,11 +16,16 @@ Same host (OVH box, 8 vCPU EPYC Milan), same 8 threads, llama.cpp `049326a` `Qwe
 | decode 128 | 45.90 ms/token (21.8 tok/s) | 73.72 ms/token (13.6 tok/s) | **1.606** |
 | decode, draft 8 | — | 118.14 ms/token | **1.60× the plain path** |
 
-The byte advantage is 3.0× (4.67 GB → 1.53 GB read per token); the reader runs at 20.8 GB/s against
-llama's 101.7 GB/s (the model is page-cache resident on both). The product loses by the difference.
-The 0.6B rows are fixture rows; this is the only 8B pair on any host, and it is a loss. The pack is
-`nq8b-late-v4`, 252 linears, 1.178785 b/w, the same artifact the Q2 0-shot screen scored. Three runs
-per arm and the full split are in `bench/cpu/1795814289-nq8b-pair.md`.
+That is the sequential set. The interleaved set gives 1.124 prefill (rounds 1.163 / 1.170 / 1.048)
+and 1.608 decode; in round 3 llama is 11% slower on prefill and 4.8% on decode while ours moves
+within 0.2%, so the mean carries that spread and the paired median is 1.16.
+
+The byte advantage is **2.72×** (4.67 GB → 1.715 GB of accounted traffic per token); the reader runs
+at 23.4 GB/s against llama's 101.8 GB/s (the model is page-cache resident on both). The product loses
+by the difference. The 0.6B rows are fixture rows; the 8B product pair is this one host, and it is a
+loss. The pack is `nq8b-late-v4`, 252 linears, 1.178785 b/w, the same artifact the Q2 0-shot screen
+scored. Three runs per arm, interleaved, and the full split are in
+`bench/cpu/1795814289-nq8b-pair.md`.
 
 ## 2. What worked in `fold`
 
@@ -123,9 +128,16 @@ Step 1 is the smallest complete FSA: four lanes, one transition, one read, an ex
 also the mechanism the fold's winning arms used. Steps 2–3 are the same shape on the other faces;
 step 4 is the dial; step 5 is where the tail bound becomes a measurement.
 
+The multi-stream container is `Streams` (`src/streams.rs`): a `u64 -> Parabolic` table over the
+in-tree hashtrinity index, with `push_read` as the one-probe decode step. The measurement behind it
+(`bench/cpu/1795816041-stream-container.md`) says the dense `Vec<Parabolic>` an automaton addresses
+by state id is faster at every random-access point, 1.20–2.25×, than the indexed container. So the
+state vector is the cell array, and the table is the container for keys that are not dense ids, at
+its measured cost (1.2–2.2× the array, one probe per op).
+
 ## 6. What this does not cover
 
 No language model, no 7B run, no Aeneas extraction of the new segment yet. The fold rows are from
-the `fold` tree on other hosts; the 8B pair is this box, 8 threads, one run per arm. The FSA
-viability number — how much of `(a1)`'s 12/12 a bounded table keeps at a fixed byte budget — is the
-first measurement the design owes, and it has not run.
+the `fold` tree on other hosts; the 8B pair is this box, 8 threads, three runs per arm, interleaved.
+The FSA viability number — how much of `(a1)`'s 12/12 a bounded table keeps at a fixed byte budget —
+is the first measurement the design owes, and it has not run.
