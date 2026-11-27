@@ -320,8 +320,9 @@ change the target, not to explain the ceiling. The same rule applies inside a ph
 sub-steps (weight read, decode, dot, activation pack, pool dispatch) before choosing one.
 
 **A split is evidence for the artifact it measured and for nothing above it.** The 0.6B fixture's
-head was 82–91% of its token; the 8B product's head is 8.5% and its `ffn` is 59.2%, so the fixture
-change is 6.2× there and 1.09× here (`bench/cpu/1795814289-nq8b-pair.md`). A T1 or T2 claim on the
+head was 82–91% of its token, and the reader change there moved 3.44 → 21.42 tok/s, **6.2×**; the 8B
+product's head is 7.7% of its token, so the ceiling on that lever is `1/(1 − 0.077)` = **1.083×**
+(`bench/cpu/1795814289-nq8b-pair.md`). A T1 or T2 claim on the
 product names the product artifact and its own split; a 0.6B row says `fixture` in its title, its
 criterion cell and its result sentence, and its ratio is never carried into a product claim. The
 fixture pair is a regression test for the fixture, not a step toward the product's target.
