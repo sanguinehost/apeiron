@@ -1434,7 +1434,7 @@ pub use fold_port::learn;
 //
 // `src/engine/attn/stream.rs` imports only `crate::cell`, so no engine mirror is needed. Declared
 // last so no earlier extracted item's source span moves.
-#[path = "../../src/engine/attn/stream.rs"]
+#[path = "../../src/stream.rs"]
 pub mod stream;
 
 /// The real `Parabolic::push`, the four-lane checked accumulation of one `(k, v)` token.

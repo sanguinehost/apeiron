@@ -41,6 +41,10 @@ pub mod map;
 pub mod numeric;
 pub mod policy;
 pub mod scalar;
+/// The trichotomy streaming states: the finite-state units over [`cell`].
+pub mod stream;
+/// Many [`stream`] states addressed by key, indexed by the hashtrinity table.
+pub mod streams;
 
 /// Coordinate and packed-key derives, available with the `derive` feature.
 #[cfg(feature = "derive")]

@@ -125,6 +125,7 @@ echo "== source =="
 SOURCE_FILES="
 $REPO_DIR/src/scalar.rs
 $REPO_DIR/src/cell.rs
+$REPO_DIR/src/stream.rs
 $REPO_DIR/src/exchange.rs
 $REPO_DIR/src/carrier.rs
 $REPO_DIR/src/map/table.rs
@@ -157,7 +158,6 @@ $REPO_DIR/src/engine/num/f32_convert.rs
 $REPO_DIR/src/engine/num/dequant.rs
 $REPO_DIR/src/engine/ops/matvec.rs
 $REPO_DIR/src/engine/attn.rs
-$REPO_DIR/src/engine/attn/stream.rs
 $REPO_DIR/src/engine/mixer.rs
 $REPO_DIR/src/engine/ops/lm_head.rs
 $REPO_DIR/src/engine/ops/sampler.rs
