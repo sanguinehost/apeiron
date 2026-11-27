@@ -5,6 +5,11 @@ Grade: `measured` on the OVH box. The 0.5× numbers are ratios, not claims. The 
 the target-host evidence and is still blocked (`MemAvailable` ~1.0 GiB against the 2 GiB guard);
 this receipt is CPU-tier evidence for the box only.
 
+> **Scope: fixture.** This is a **0.6B** receipt. Its ratios are not a product result: the 8B
+> product's split is `ffn` 59.2% and projections 84.7%, and its pair is 1.18 prefill / 1.61 decode
+> (`1795814289-nq8b-pair.md`). The row stays as a regression test for the fixture, not as T1
+> progress.
+
 ## Result
 
 Same host, same 8 threads, same 1,827-token prefill and 128-token decode, llama.cpp at

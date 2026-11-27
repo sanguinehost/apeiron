@@ -4,6 +4,11 @@ Criterion: **T1** decode rate and **T2** turn latency, as same-host ratios again
 `measured` on the OVH box (CPU tier, 8 vCPU EPYC Milan); the laptop pair is blocked
 (`MemAvailable` 821 MiB against the 1 GiB guard), so no laptop row exists.
 
+> **Scope: fixture.** This is a **0.6B** receipt. Its ratios are not a product result: the 8B
+> product's split is `ffn` 59.2% and projections 84.7%, and its pair is 1.18 prefill / 1.61 decode
+> (`1795814289-nq8b-pair.md`). The width rows stay as a regression test for the fixture, not as T1
+> progress.
+
 ## Result
 
 llama.cpp `049326a`, `Q4_K_M` (596.05 M params, 372.65 MiB), `llama-bench`; apeiron
