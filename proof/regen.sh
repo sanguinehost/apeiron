@@ -157,6 +157,7 @@ $REPO_DIR/src/engine/num/f32_convert.rs
 $REPO_DIR/src/engine/num/dequant.rs
 $REPO_DIR/src/engine/ops/matvec.rs
 $REPO_DIR/src/engine/attn.rs
+$REPO_DIR/src/engine/attn/stream.rs
 $REPO_DIR/src/engine/mixer.rs
 $REPO_DIR/src/engine/ops/lm_head.rs
 $REPO_DIR/src/engine/ops/sampler.rs
@@ -572,6 +573,8 @@ run_extract() {
         --start-from crate::word_kv_state_new \
         --start-from crate::word_kv_append \
         --start-from crate::word_attn_head \
+        --start-from crate::word_parabolic_push \
+        --start-from crate::word_parabolic_read \
         --start-from crate::word_argmax_fixed \
         --start-from crate::word_fwht_fixed \
         --start-from crate::word_stage_mul \
