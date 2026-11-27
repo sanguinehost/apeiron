@@ -66,7 +66,8 @@ The low-width pair moved from **1.40 prefill / 1.09–1.13 decode** to **0.91 / 
 - Box only; no laptop row. The laptop is `nproc = 2`, so the 2-thread row is its shape, but the
   timed claim waits for the guard.
 - Ours is speculative decode (draft 8, 3.64 accepted/round) against llama's plain `tg128`; the
-  0.81 at 8 threads is the draft path's, while plain greedy is 19.2 ms/token.
+  0.81 at 8 threads is the draft path's. No plain-path pair exists: `lookup_accept` has no
+  non-draft mode, so the decode ratio is the shipped draft path's, not a like-for-like plain pair.
 - The box's 8-thread decode drifts 5.8 → 7.0 ms/token on one binary between sessions; only the
   interleaved pair is evidence, and the 2/4 rows are single-session pairs.
 - Rust/LLVM codegen, the kernel ABI and the `unsafe` container are outside the claim.
