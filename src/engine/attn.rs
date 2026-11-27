@@ -19,8 +19,6 @@ pub mod f32_core;
 pub(super) mod i8;
 #[path = "attn/kvplane.rs"]
 pub mod kvplane;
-#[path = "attn/stream.rs"]
-pub mod stream;
 
 pub use self::cert::CertStats;
 use self::kvplane::{KvFileError, KvMap, KvPlane};

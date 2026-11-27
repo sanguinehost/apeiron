@@ -11,12 +11,6 @@
 //! `ringMul_query_den`), and `parabolic_streaming_exact` states that the streaming read equals the
 //! pairwise sums. The module depends on [`crate::cell`] only.
 
-#![allow(
-    dead_code,
-    reason = "the first finite-state unit has no step-path caller yet; the bounded table wires it \
-              in, the module tests exercise every lane, and the extraction root calls both methods"
-)]
-
 use crate::cell::{Cell, Sigma};
 
 /// The four-lane parabolic stream state: `num = (S, V)` and `den = (z, N)`.
@@ -145,19 +139,23 @@ mod tests {
     fn read_matches_the_pairwise_sums() {
         let pairs = [(2i64, 3i64), (-1, 4), (5, -2), (0, 7), (-3, -6)];
         let st = pushed(&pairs);
-        for q in [0i64, 1, -2, 7, -1_000_000] {
+        for q in [0i64, 1, -2, 7, 11, -1_000_000] {
             let (want_num, want_den) = pairwise(&pairs, q);
             let (num, den) = st.read(q).expect("no lane leaves i64");
-            // Cross-multiplied in `i128`: the read is the exact pair `(V + q·S, N + q·z)`, so the
-            // ratio equality is checked without a division. A non-zero denominator excludes the
-            // degenerate `(0, 0)` read that would satisfy every cross product.
-            assert_ne!(den, 0, "q {q}: the normaliser is a real denominator");
+            // Exact pair equality, not ratio equality: a scaled `(c·num, c·den)` must fail.
             assert_eq!(
-                i128::from(num) * want_den,
-                i128::from(den) * want_num,
-                "q {q}: num {num}, den {den}, want ({want_num}, {want_den})"
+                (i128::from(num), i128::from(den)),
+                (want_num, want_den),
+                "q {q}"
             );
         }
+    }
+
+    #[test]
+    fn read_does_not_divide_by_a_zero_normalizer() {
+        let mut st = Parabolic::ZERO;
+        assert_eq!(st.push(-1, 5), Some(()));
+        assert_eq!(st.read(1), Some((0, 0)), "the normaliser is zero");
     }
 
     #[test]
@@ -184,6 +182,36 @@ mod tests {
                 );
             }
             perm += 1;
+        }
+    }
+
+    #[test]
+    fn push_refuses_each_overflowing_lane() {
+        let cases = [
+            (Cell::new(i64::MAX, 0), Cell::new(0, 0), 1i64, 1i64),
+            (Cell::new(0, i64::MAX), Cell::new(0, 0), 0, 1),
+            (Cell::new(0, 0), Cell::new(i64::MAX, 0), 1, 0),
+            (Cell::new(0, 0), Cell::new(0, i64::MAX), 0, 0),
+        ];
+        for (num, den, k, v) in cases {
+            let mut st = Parabolic { num, den };
+            let before = st;
+            assert_eq!(st.push(k, v), None, "k {k}, v {v}");
+            assert_eq!(st, before, "the state changed on a refused push");
+        }
+    }
+
+    #[test]
+    fn read_refuses_each_overflowing_cell() {
+        let half = i64::MAX / 2;
+        let cases = [
+            (Cell::new(half, 2), Cell::new(0, 0)),
+            (Cell::new(0, 0), Cell::new(half, 2)),
+        ];
+        for (num, den) in cases {
+            let st = Parabolic { num, den };
+            // `1·V + q·S = 2 + 2·(MAX/2) = MAX + 1` leaves `i64` in the overflowing cell.
+            assert_eq!(st.read(2), None);
         }
     }
 
