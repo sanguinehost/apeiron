@@ -10,7 +10,7 @@
 //! reads, then only advances its context.
 //!
 //! `--cell-bits` adds a second, shorter fold whose longest level is partitioned by a rolling
-//! SimHash of the last `--window` bytes, delayed by `--lag` so the sketch ends where the shorter
+//! `SimHash` of the last `--window` bytes, delayed by `--lag` so the sketch ends where the shorter
 //! fold's context begins. The read is the mixture
 //! `p = (1 - lambda) * p_main + lambda * p_cell`; the harness reports the bits at every `lambda` in
 //! one val pass, so the curve is measured, not assumed. A disjoint train slice (`--tune-bytes`,
@@ -102,12 +102,12 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     Ok(args)
 }
 
-/// A rolling SimHash over the byte 3-grams of the last `window` bytes, delayed by `lag`.
+/// A rolling `SimHash` over the byte 3-grams of the last `window` bytes, delayed by `lag`.
 ///
 /// At the read for position `t` the window is `[t - lag - window, t - lag)`: the sketch ends
 /// exactly where a `lag - 1`-byte context begins, so the two features are disjoint. The bit `b` of
 /// the cell is set when the majority of the window's 3-gram hashes have bit `b` set (Charikar's
-/// SimHash). `bits` is at most 8, so the counters fit `i32` for any window below 2^31.
+/// `SimHash`). `bits` is at most 8, so the counters fit `i32` for any window below 2^31.
 struct RollingSketch {
     bits: u32,
     window: usize,
@@ -242,7 +242,7 @@ fn fit(
             } else {
                 if let Some(sketch) = sketch {
                     let cell = sketch.push(byte);
-                    cells[cell as usize] += 1;
+                    cells[usize::try_from(cell).expect("a cell index fits usize")] += 1;
                     if let Some(soft) = soft {
                         soft.set_cell(cell).expect("cell fits the configured bits");
                     }
@@ -383,6 +383,11 @@ fn score(
 }
 
 /// Draw a cell with probability proportional to the training byte counts.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "`next` is in [0, 1) and `total` is a count below 2^53, so the product is in range"
+)]
 fn sample_cell(cells: &[u64], rng: &mut Rng) -> u64 {
     let total: u64 = cells.iter().sum();
     if total == 0 {
@@ -436,6 +441,11 @@ fn print_curve(name: &str, score: &Score, lambdas: &[f64]) {
     );
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one command dispatch and its four measurement arms, kept in one place so the \
+              counts and the printed curves cannot drift"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     let args = parse_args()?;
     let mut model = CountFold::new(args.order, 256).ok_or("order must be 1..=8")?;
@@ -574,8 +584,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .iter()
             .enumerate()
             .min_by(|a, b| a.1.partial_cmp(b.1).expect("finite bits"))
-            .map(|(index, _)| index)
-            .unwrap_or(0);
+            .map_or(0, |(index, _)| index);
         chosen = lambdas[best];
         println!("chosen lambda {chosen:.2} (tune slice)");
     }
@@ -598,8 +607,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .iter()
             .enumerate()
             .min_by(|a, b| a.1.partial_cmp(b.1).expect("finite bits"))
-            .map(|(index, _)| index)
-            .unwrap_or(0);
+            .map_or(0, |(index, _)| index);
         chosen = lambdas[best];
         println!("chosen lambda {chosen:.2} (val; no tune slice)");
     }
