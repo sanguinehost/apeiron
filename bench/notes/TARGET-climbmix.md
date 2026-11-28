@@ -52,8 +52,20 @@ Measured on this corpus; the full row is filled when the 4.79 GB fit lands.
 | model | hardware | fit wall | bpb frozen | bpb streaming | state | artifact |
 |---|---|---:|---:|---:|---:|---|
 | CountFold order 5, 200 MB probe | 8 vCPU OVH | 48.0 s | 2.1153 | 2.0909 | 216 MB RSS | `2026-11-28-climbmix.md` |
-| CountFold order 5, 4.79 GB | 8 vCPU OVH | pending | pending | pending | pending | — |
+| **CountFold order 5, 4.79 GB** | 8 vCPU OVH | **1,273.8 s** | **2.0714** | **2.0654** | **1.33 GB RSS** | `2026-11-28-climbmix.md` |
 | **d24 target** | 8×H100 | 7272 s | — | — | 1.38B params | run 4 |
+
+Verdict:
+
+| mark | result |
+|---|---|
+| (1) < 0.7185 at ≤2.02 h, ~26 GB | not attempted; this slice is 18% of that token budget |
+| (2) < 0.9916 at ≤22 min, one pass | **fails**: 2.0714, +1.080 b/B; the wall passes at 21.2 min |
+| (3) > 3.6 MB/s | **passes**: 3.76 MB/s |
+
+Mark (2) is the live failure: the wall is met, the bits are 2.09× the mark. Mark (3) is the speed
+receipt, not a language result. Longer byte keys do not rescue (2): at 1 GB, order 6 is 1.9173 and
+order 7 is 1.8388, and order 8 is the `u64` ceiling. The next lever is the alphabet, not the order.
 
 ## Protocol
 
@@ -79,6 +91,5 @@ Measured on this corpus; the full row is filled when the 4.79 GB fit lands.
 3. **Throughput.** Above 3.6 MB/s of text during the fit on the box or laptop. The 200 MB probe is
    already at 4.16 MB/s; the full-table rate decides.
 
-The current fold is at 2.09 bpb (the 200 MB probe), so (2) is the live target and (1) is the ceiling
-the corpus sets. A result that beats (3) but not (1) or (2) is a speed receipt, not a language
-result.
+The full fold is at 2.0714 bpb, so (2) is the live failure and (1) is the ceiling the corpus sets.
+A result that beats (3) but not (1) or (2) is a speed receipt, not a language result.
