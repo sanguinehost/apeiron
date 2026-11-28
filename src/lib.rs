@@ -14,7 +14,7 @@
 //! |---|---|
 //! | algebra | `cell`, `scalar`, `numeric`, `kepler`, `carrier`, `exchange` |
 //! | finite state | `stream`, `streams` |
-//! | count fold | `count_fold`, `count_stream`, `token_bank`, `token_kn`, `doc_cache` |
+//! | count fold | `count_fold`, `count_stream`, `token_bank`, `token_kn`, `doc_cache`, `match_head` |
 //! | addressing and tables | `coord`, `fold`, `freq`, `table`, `keystore`, `merge`, `pepper` |
 //! | engine | `format` (GGUF, quant unpacking, BPE), `engine`, `attn_cut`, `learn` |
 //! | GPU | `simt`, `simt_nn`, `spirv`, `gpu` (feature `gpu`) |
@@ -43,6 +43,8 @@ pub mod kepler;
 pub mod learn;
 /// Every `K -> V` map in the crate and the key addressing it rests on.
 pub mod map;
+/// The positional match head: the last occurrence of a token context and its continuation.
+pub mod match_head;
 pub mod numeric;
 pub mod policy;
 pub mod scalar;
