@@ -87,6 +87,9 @@ const MAX_MATCH: usize = 4;
 static CACHE_WIDTH: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(CACHE_WINDOW);
 
+/// The window count below which a cache-only candidate is not offered; one offers everything.
+static CACHE_MIN_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+
 /// The 26 heads: lags, view, side features, and a per-head salt.
 static SPECS: [HeadSpec; 26] = [
     spec("t1", &[1], KeyMode::Token, false, false, false, 0x1001),
@@ -248,7 +251,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                  \x20      token_bank mix --fit F --val V --tokenizer T [--kn 3] [--sample 8]
 \
                  \x20      token_bank run --fit F --val V --tokenizer T [--heads 24] [--bits 21] \n\
-                 \x20                      [--threads N] [--kn 3] [--cache] [--cache-window N] [--ladder] [--sweep 8,24]"
+                 \x20                      [--threads N] [--kn 3] [--cache] [--cache-window N] \n\
+                 \x20                      [--cache-min-count K] [--audit] [--ladder] [--sweep 8,24]"
             );
             Ok(())
         }
@@ -711,10 +715,13 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut ladder = false;
     let mut sweep: Vec<usize> = Vec::new();
     let mut kn_order = 0usize;
+    let mut kn_min_total = 1u32;
     let mut cache_flag = false;
     let mut cache_window = CACHE_WINDOW;
+    let mut cache_min_count = 1usize;
     let mut match_orders: Vec<usize> = Vec::new();
     let mut match_bits = 22u32;
+    let mut audit = false;
     let mut it = args.iter().skip(2);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -727,8 +734,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--sample" => sample = value()?.parse()?,
             "--threads" => threads = value()?.parse()?,
             "--kn" => kn_order = value()?.parse()?,
+            "--kn-min-total" => kn_min_total = value()?.parse()?,
             "--cache" => cache_flag = true,
             "--cache-window" => cache_window = value()?.parse()?,
+            "--cache-min-count" => cache_min_count = value()?.parse()?,
             "--match" => {
                 match_orders = value()?
                     .split(',')
@@ -736,6 +745,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                     .collect::<Result<Vec<usize>, _>>()?;
             }
             "--match-bits" => match_bits = value()?.parse()?,
+            "--audit" => audit = true,
             "--ladder" => ladder = true,
             "--sweep" => {
                 sweep = value()?
@@ -755,6 +765,9 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if kn_order > 8 {
         return Err("--kn outside 0..=8".into());
     }
+    if kn_min_total == 0 {
+        return Err("--kn-min-total must be at least 1".into());
+    }
     if cache_flag && (ladder || !sweep.is_empty()) {
         return Err("--cache replaces the per-head sweep; run it without --sweep/--ladder".into());
     }
@@ -770,7 +783,11 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if cache_window == 0 {
         return Err("--cache-window must be positive".into());
     }
+    if cache_min_count == 0 {
+        return Err("--cache-min-count must be positive".into());
+    }
     CACHE_WIDTH.store(cache_window, std::sync::atomic::Ordering::Relaxed);
+    CACHE_MIN_COUNT.store(cache_min_count, std::sync::atomic::Ordering::Relaxed);
     let cache = if cache_flag { Some(heads) } else { None };
     let gate_heads = heads + usize::from(cache.is_some()) + match_orders.len();
     if gate_heads > MAX_HEADS {
@@ -900,6 +917,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         kn.fit_parallel(&fit_docs, threads)
             .ok_or("KN fit token outside the alphabet")?;
         kn.derive_discounts();
+        kn.set_min_total(kn_min_total);
         println!(
             "kn order {kn_order}: {} tokens, {:?} entries, discounts {:?}, {:.1}s",
             kn.total(),
@@ -912,6 +930,26 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .collect::<Vec<_>>(),
             phase.elapsed().as_secs_f64()
         );
+        println!("kn min total: {kn_min_total}");
+        for depth in 1..kn_order {
+            if let Some(stats) = kn.level_stats(depth) {
+                println!(
+                    "kn level {depth}: {} contexts ({} once, {} twice, {} more), {} pairs; \
+                     >=2: {} ctx / {} pairs, >=3: {} ctx / {} pairs, >=4: {} ctx / {} pairs",
+                    stats.contexts,
+                    stats.once,
+                    stats.twice,
+                    stats.more,
+                    stats.pairs,
+                    stats.contexts_ge2,
+                    stats.pairs_ge2,
+                    stats.contexts_ge3,
+                    stats.pairs_ge3,
+                    stats.contexts_ge4,
+                    stats.pairs_ge4
+                );
+            }
+        }
         Some(kn)
     };
     let kn_ref = kn.as_ref();
@@ -966,6 +1004,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 &matches,
                 &fit,
                 FIT_STRIDE,
+                threads,
             );
             println!(
                 "  tune cache {:.1} MB over {} sampled tokens",
@@ -1022,14 +1061,46 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    if let Some(kn) = kn_ref {
+    // The base fold's own score is the reference the cache is measured against. It costs one
+    // full scored pass; `--audit` reports it alongside the gate diagnostics.
+    if audit {
+        if let Some(kn) = kn_ref {
+            let phase = Instant::now();
+            let base = score_pass(
+                &bank,
+                &val,
+                &score_ranges,
+                &[],
+                Some(kn),
+                cache,
+                &matches,
+                &fit,
+                sample,
+                false,
+                threads,
+            );
+            println!(
+                "kn base: {:.4} b/B over {:.2}M tokens ({:.1}s)",
+                base.bits_gate / base.bytes as f64,
+                base.tokens as f64 / 1e6,
+                phase.elapsed().as_secs_f64()
+            );
+        }
+    }
+
+    // The two diagnostic passes below evaluate the untuned and equal-weight gates on the tune
+    // half. Each is a full pass over that half at the same cost as the scored read, and neither
+    // changes the fit or the reported number; `--audit` runs them for a paper trail.
+    let mut lambda = vec![0.0; gate_heads];
+    if audit {
+        let eq_share = 1.0 / (gate_heads - 1) as f64;
         let phase = Instant::now();
-        let base = score_pass(
+        let tune = score_pass(
             &bank,
             &val,
-            &score_ranges,
-            &[],
-            Some(kn),
+            &tune_ranges,
+            &lambda,
+            kn_ref,
             cache,
             &matches,
             &fit,
@@ -1038,59 +1109,36 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             threads,
         );
         println!(
-            "kn base: {:.4} b/B over {:.2}M tokens ({:.1}s)",
-            base.bits_gate / base.bytes as f64,
-            base.tokens as f64 / 1e6,
+            "tune base (lambda 0): {:.4} b/B over {:.2}M tokens ({:.1}s)",
+            tune.bits_gate / tune.bytes as f64,
+            tune.tokens as f64 / 1e6,
+            phase.elapsed().as_secs_f64()
+        );
+        let mut equal = vec![0.0; gate_heads];
+        equal[0] = 1.0;
+        for weight in equal.iter_mut().take(gate_heads).skip(1) {
+            *weight = eq_share;
+        }
+        let tune = score_pass(
+            &bank,
+            &val,
+            &tune_ranges,
+            &equal,
+            kn_ref,
+            cache,
+            &matches,
+            &fit,
+            sample,
+            false,
+            threads,
+        );
+        println!(
+            "tune equal: {:.4} b/B over {:.2}M tokens ({:.1}s)",
+            tune.bits_gate / tune.bytes as f64,
+            tune.tokens as f64 / 1e6,
             phase.elapsed().as_secs_f64()
         );
     }
-
-    let eq_share = 1.0 / (gate_heads - 1) as f64;
-    let mut lambda = vec![0.0; gate_heads];
-    let phase = Instant::now();
-    let tune = score_pass(
-        &bank,
-        &val,
-        &tune_ranges,
-        &lambda,
-        kn_ref,
-        cache,
-        &matches,
-        &fit,
-        sample,
-        false,
-        threads,
-    );
-    println!(
-        "tune base (lambda 0): {:.4} b/B over {:.2}M tokens ({:.1}s)",
-        tune.bits_gate / tune.bytes as f64,
-        tune.tokens as f64 / 1e6,
-        phase.elapsed().as_secs_f64()
-    );
-    let mut equal = vec![0.0; gate_heads];
-    equal[0] = 1.0;
-    for weight in equal.iter_mut().take(gate_heads).skip(1) {
-        *weight = eq_share;
-    }
-    let tune = score_pass(
-        &bank,
-        &val,
-        &tune_ranges,
-        &equal,
-        kn_ref,
-        cache,
-        &matches,
-        &fit,
-        sample,
-        false,
-        threads,
-    );
-    println!(
-        "tune equal: {:.4} b/B over {:.2}M tokens ({:.1}s)",
-        tune.bits_gate / tune.bytes as f64,
-        tune.tokens as f64 / 1e6,
-        phase.elapsed().as_secs_f64()
-    );
 
     let phase = Instant::now();
     let tune_cache = sample_tune(
@@ -1103,6 +1151,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         &matches,
         &fit,
         FIT_STRIDE,
+        threads,
     );
     println!(
         "tune cache: {:.1} MB over {} sampled tokens ({:.1}s)",
@@ -1122,26 +1171,30 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             .join(" "),
         phase.elapsed().as_secs_f64()
     );
-    let phase = Instant::now();
-    let tune = score_pass(
-        &bank,
-        &val,
-        &tune_ranges,
-        &lambda,
-        kn_ref,
-        cache,
-        &matches,
-        &fit,
-        sample,
-        false,
-        threads,
-    );
-    println!(
-        "tune fitted: {:.4} b/B over {:.2}M tokens ({:.1}s)",
-        tune.bits_gate / tune.bytes as f64,
-        tune.tokens as f64 / 1e6,
-        phase.elapsed().as_secs_f64()
-    );
+    // The tune-half holdout check: the same fitted weights on the documents the gate was fitted
+    // on, which is a different pass from the report half. `--audit` only.
+    if audit {
+        let phase = Instant::now();
+        let tune = score_pass(
+            &bank,
+            &val,
+            &tune_ranges,
+            &lambda,
+            kn_ref,
+            cache,
+            &matches,
+            &fit,
+            sample,
+            false,
+            threads,
+        );
+        println!(
+            "tune fitted: {:.4} b/B over {:.2}M tokens ({:.1}s)",
+            tune.bits_gate / tune.bytes as f64,
+            tune.tokens as f64 / 1e6,
+            phase.elapsed().as_secs_f64()
+        );
+    }
 
     let phase = Instant::now();
     let score = score_pass(
@@ -1178,10 +1231,11 @@ fn print_detail(
 ) {
     let bytes = score.bytes as f64;
     println!(
-        "\nscore: {:.1}M tokens, {:.1} MB, coverage {:.3}",
+        "\nscore: {:.1}M tokens, {:.1} MB, coverage {:.3}, candidates/token {:.1}",
         score.tokens as f64 / 1e6,
         bytes / 1e6,
-        score.covered as f64 / score.tokens as f64
+        score.covered as f64 / score.tokens as f64,
+        score.cands as f64 / score.tokens as f64
     );
     print!("recall@");
     for (i, m) in RECALL_AT.iter().enumerate() {
@@ -1280,6 +1334,8 @@ struct Stats {
     opinion: [[f64; MAX_HEADS]; MAX_HEADS],
     signal: [[f64; MAX_HEADS]; MAX_HEADS],
     rank_tokens: u64,
+    /// Candidate rows scored, summed over tokens: the read's support size.
+    cands: u64,
 }
 
 impl Stats {
@@ -1299,6 +1355,7 @@ impl Stats {
             opinion: [[0.0; MAX_HEADS]; MAX_HEADS],
             signal: [[0.0; MAX_HEADS]; MAX_HEADS],
             rank_tokens: 0,
+            cands: 0,
         }
     }
 
@@ -1313,6 +1370,7 @@ impl Stats {
         self.covered += other.covered;
         self.single_bytes += other.single_bytes;
         self.rank_tokens += other.rank_tokens;
+        self.cands += other.cands;
         for (mine, theirs) in self.covered_by.iter_mut().zip(other.covered_by) {
             *mine += theirs;
         }
@@ -1435,7 +1493,7 @@ fn fill(
     }
     frame.cand.sort_unstable();
     frame.cand.dedup();
-    let m = frame.cand.len();
+    let mut m = frame.cand.len();
     // The row arrays start at the default window's size; a wider `--cache-window` grows them to
     // the candidate count so the fixed-capacity fast path stays for the default.
     if frame.counts.len() < m {
@@ -1443,9 +1501,7 @@ fn fill(
         frame.g.resize(m, [0.0; MAX_HEADS]);
         frame.lift.resize(m, 0.0);
     }
-    frame.p0.clear();
     for ci in 0..m {
-        frame.p0.push(base.prob(bank, frame.cand[ci]));
         frame.counts[ci] = [0; MAX_HEADS];
         frame.g[ci] = [0.0; MAX_HEADS];
     }
@@ -1460,6 +1516,33 @@ fn fill(
         for ci in 0..m {
             frame.counts[ci][slot] = doc.count(frame.cand[ci]);
         }
+        // A window of a thousand tokens offers a long tail of singletons. `--cache-min-count`
+        // drops a candidate that only the cache supports and whose window count is below the
+        // threshold; a bank or match hit is always kept. The head's sum is then the mass of the
+        // retained candidates, which is the support it actually scores.
+        let min_count = CACHE_MIN_COUNT
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .min(usize::from(u16::MAX)) as u16;
+        if min_count > 1 {
+            let mut keep = 0;
+            for ci in 0..m {
+                let mut other = 0u32;
+                for head in 0..heads {
+                    if head != slot {
+                        other += u32::from(frame.counts[ci][head]);
+                    }
+                }
+                if other > 0 || frame.counts[ci][slot] >= min_count {
+                    if keep != ci {
+                        frame.cand[keep] = frame.cand[ci];
+                        frame.counts[keep] = frame.counts[ci];
+                    }
+                    keep += 1;
+                }
+            }
+            m = keep;
+            frame.cand.truncate(m);
+        }
     }
     if let Some(locus) = locus {
         for (offset, hit) in found.iter().enumerate() {
@@ -1468,6 +1551,10 @@ fn fill(
                 frame.counts[ci][locus.slot0 + offset] = u16::try_from(hit.run).unwrap_or(u16::MAX);
             }
         }
+    }
+    frame.p0.clear();
+    for ci in 0..m {
+        frame.p0.push(base.prob(bank, frame.cand[ci]));
     }
     frame.sums = [0; MAX_HEADS];
     for ci in 0..m {
@@ -1695,6 +1782,7 @@ fn score_chunk(
             }
             let unit = read_base.prob(bank, y);
             stats.tokens += 1;
+            stats.cands += m as u64;
             stats.bytes += u64::from(bank.meta().len[y as usize]);
             stats.bits_uni += -unit.log2();
 
@@ -1819,6 +1907,93 @@ fn sample_tune(
     matches: &[MatchHead],
     fit: &[u32],
     stride: u64,
+    workers: usize,
+) -> Tune {
+    let workers = workers.clamp(1, ranges.len().max(1));
+    if workers == 1 {
+        return sample_tune_chunk(
+            bank, tokens, ranges, heads, kn, cache, matches, fit, stride, 0,
+        );
+    }
+    // The stride is global over the tune stream, so a worker starts at the global index of its
+    // first range. The sampled set is then identical to the sequential walk, and the parts are
+    // concatenated in stream order, which leaves the gate fit bit-identical.
+    let total: u64 = ranges.iter().map(|&(a, b)| (b - a) as u64).sum();
+    let target = total.div_ceil(workers as u64);
+    let mut bounds = Vec::with_capacity(workers + 1);
+    bounds.push(0usize);
+    let mut chunk_tokens = 0u64;
+    for (index, &(a, b)) in ranges.iter().enumerate() {
+        chunk_tokens += (b - a) as u64;
+        if chunk_tokens >= target && bounds.len() < workers && index + 1 < ranges.len() {
+            bounds.push(index + 1);
+            chunk_tokens = 0;
+        }
+    }
+    bounds.push(ranges.len());
+    let mut bases = Vec::with_capacity(bounds.len());
+    let mut base = 0u64;
+    for pair in bounds.windows(2) {
+        bases.push(base);
+        base += ranges[pair[0]..pair[1]]
+            .iter()
+            .map(|&(a, b)| (b - a) as u64)
+            .sum::<u64>();
+    }
+    let parts: Vec<Tune> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bounds
+            .windows(2)
+            .zip(&bases)
+            .map(|(pair, &base)| {
+                let slice = &ranges[pair[0]..pair[1]];
+                scope.spawn(move || {
+                    sample_tune_chunk(
+                        bank, tokens, slice, heads, kn, cache, matches, fit, stride, base,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("tune worker"))
+            .collect()
+    });
+    let mut tune = Tune {
+        p0: Vec::new(),
+        g: Vec::new(),
+        spans: Vec::new(),
+        bytes: 0,
+    };
+    for part in parts {
+        let offset = tune.p0.len() as u32;
+        tune.p0.extend_from_slice(&part.p0);
+        tune.g.extend_from_slice(&part.g);
+        for mut span in part.spans {
+            span.start += offset;
+            tune.spans.push(span);
+        }
+        tune.bytes += part.bytes;
+    }
+    tune
+}
+
+/// One worker's slice of the tune walk; `index_base` is the global index of its first token.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one worker's slice of the tune walk: the frozen tables, the ranges, the gate width, \
+              the base fold, the cache slot, the match heads and the stride offset"
+)]
+fn sample_tune_chunk(
+    bank: &TokenBank,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    heads: usize,
+    kn: Option<&TokenKn>,
+    cache: Option<usize>,
+    matches: &[MatchHead],
+    fit: &[u32],
+    stride: u64,
+    index_base: u64,
 ) -> Tune {
     let mut tune = Tune {
         p0: Vec::new(),
@@ -1831,7 +2006,7 @@ fn sample_tune(
     let mut doc_cache = DocCache::new(CACHE_WIDTH.load(std::sync::atomic::Ordering::Relaxed));
     let mut hits = Vec::with_capacity(256);
     let mut frame = Frame::new();
-    let mut index = 0u64;
+    let mut index = index_base;
     for &(a, b) in ranges {
         let doc = &tokens[a..b];
         ctx.reset_doc(doc_hash(doc));

@@ -20,8 +20,10 @@ half only.
 
 The cache is the first mechanism to pay at scale: **−0.0461 b/B** at a 1024-token window, three
 times the window-64 value (−0.0303). It fits to `λ = +0.1672` at 59.24% document coverage and costs
-76.9 s of scoring on 4.62M tokens. The fit is 134 s (44.8 s bank + 89.2 s KN); the whole probe
-run, including every tune and score pass over the val half, is 9.1 min. The two hashed bank heads
+76.9 s of scoring on 4.62M tokens. The fit is 134 s (44.8 s bank + 89.2 s KN). The
+whole probe run, including every tune and score pass over the val half, was 9.1 min; with the
+reference passes behind `--audit` and the tune sample on eight workers it is 4:01.28
+(`2026-11-28-probe-time.md`). The two hashed bank heads
 it rides on fit to *negative* weights (−0.068, −0.032): at full scale the 8-slot buckets are noise,
 and the gate uses them as evidence against.
 
@@ -49,7 +51,7 @@ the model class the compute can pay for.
 ## The measured frontier
 
 With the wide cache the stack is at **1.5044 b/B** on 1.109B fit tokens; the fit is 134 s and the
-whole probe run is 9.1 min.
+whole probe run is 4:01.28.
 The remaining measured lever is order 4: it crosses order 3 at ~100M tokens and is worth 0.011 at
 200M, with an extrapolated 0.03–0.05 at full scale (see `2026-11-28-order-crossover.md`). It does
 not run at 1.109B in the current layout: 61 B per entry needs 35–50 GB. The compact level layout
