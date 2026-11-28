@@ -33,7 +33,7 @@
 //! # Domain
 //!
 //! `order ∈ 1..=8`; a symbol outside `vocab` refuses and leaves the state unchanged, as does any
-//! count that would leave `i64`. The key is exact packing when `order · bits ≤ 64`, with
+//! count that would leave `u32`. The key is exact packing when `order · bits ≤ 64`, with
 //! `bits = ceil(log2(vocab))`, and a rolling 64-bit mix otherwise, so the order is not capped by
 //! the width of a `u64` for a wide alphabet.
 //!
@@ -109,7 +109,7 @@ impl ContextStat {
     /// A successor moves buckets, so the old bucket loses it: `1 → 2` decrements `n1` and
     /// increments `n2`. Leaving the old bucket in place would over-count the discounted mass and
     /// break normalisation.
-    fn increment(self, count: i64) -> Option<Self> {
+    fn increment(self, count: u32) -> Option<Self> {
         let (n1, n2, n3) = match count {
             0 => (self.n1 + 1, self.n2, self.n3),
             1 => (self.n1.saturating_sub(1), self.n2 + 1, self.n3),
@@ -125,11 +125,172 @@ impl ContextStat {
     }
 }
 
+/// An open-addressed `u64 → u32` count table in two parallel arrays: **12 bytes per slot**.
+///
+/// `FreqMap` fuses `(u64, V)` into one slot, so a `u32` value still occupies 16 bytes there
+/// (alignment padding) on top of its control byte. This table stores the keys and the counts in
+/// separate arrays, and — the reason it exists — its slot count need not be a power of two: the
+/// 4-gram level at 1.109B tokens needs 509M slots, which a power-of-two table rounds to 1G.
+///
+/// The index is the high half of a 128-bit multiply by the slot count (Lemire's reduction), exact
+/// for any slot count. The probe is linear. A key is compared in full, so two keys never merge.
+#[derive(Clone, Debug)]
+struct PairTable {
+    keys: Vec<u64>,
+    counts: Vec<u32>,
+    len: usize,
+}
+
+impl PairTable {
+    /// A table of `slots` entries, at least 16.
+    fn with_slots(slots: usize) -> Self {
+        let slots = slots.max(16);
+        Self {
+            keys: vec![0; slots],
+            counts: vec![0; slots],
+            len: 0,
+        }
+    }
+
+    /// The number of live keys.
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The home slot of `key`: the high half of `hash · slots`.
+    #[inline]
+    fn index(&self, key: u64) -> usize {
+        let slots = self.keys.len() as u128;
+        ((u128::from(finalize(key)) * slots) >> 64) as usize
+    }
+
+    /// The count of `key`, zero when absent.
+    #[inline]
+    fn get(&self, key: u64) -> u32 {
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            let count = self.counts[index];
+            if count == 0 || self.keys[index] == key {
+                return count;
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        0
+    }
+
+    /// Set `key → value`, growing when the load would pass 7/8.
+    fn insert(&mut self, key: u64, value: u32) {
+        if (self.len + 1) * 8 > self.keys.len() * 7 {
+            self.grow();
+        }
+        self.insert_here(key, value);
+    }
+
+    /// Place `key → value` in the current table, growing once if the probe is blocked.
+    fn insert_here(&mut self, key: u64, value: u32) {
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            if self.counts[index] == 0 {
+                self.keys[index] = key;
+                self.counts[index] = value;
+                self.len += 1;
+                return;
+            }
+            if self.keys[index] == key {
+                self.counts[index] = value;
+                return;
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        panic!("count table probe exhausted at 7/8 load");
+    }
+
+    /// Double the slot count and reinsert every live key.
+    fn grow(&mut self) {
+        let slots = self.keys.len() * 2 + 1;
+        let keys = std::mem::take(&mut self.keys);
+        let counts = std::mem::take(&mut self.counts);
+        self.keys = vec![0; slots];
+        self.counts = vec![0; slots];
+        self.len = 0;
+        for (key, &count) in keys.iter().zip(&counts) {
+            if count > 0 {
+                self.insert_here(*key, count);
+            }
+        }
+    }
+
+    /// Add one to `key`'s count, inserting it at 1 when absent.
+    fn insert_or_increment(&mut self, key: u64) {
+        if (self.len + 1) * 8 > self.keys.len() * 7 {
+            self.grow();
+        }
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            if self.counts[index] == 0 {
+                self.keys[index] = key;
+                self.counts[index] = 1;
+                self.len += 1;
+                return;
+            }
+            if self.keys[index] == key {
+                self.counts[index] = self.counts[index].saturating_add(1);
+                return;
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        panic!("count table probe exhausted at 7/8 load");
+    }
+
+    /// Visit every live key and its count.
+    fn for_each_live(&self, mut visit: impl FnMut(u64, u32)) {
+        for (index, &key) in self.keys.iter().enumerate() {
+            let count = self.counts[index];
+            if count > 0 {
+                visit(key, count);
+            }
+        }
+    }
+
+    /// Add counts `1..=4` to `n`.
+    fn histogram(&self, n: &mut [u64; 5]) {
+        for &count in &self.counts {
+            if (1..=4).contains(&count) {
+                n[count as usize] += 1;
+            }
+        }
+    }
+}
+
+/// A splitmix64 finalizer: the index needs the high bits to carry the packed key's low context
+/// bits, which a raw packed key does not.
+#[inline]
+fn finalize(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 /// One context length: `counts` keyed by context-symbol, and the successor histogram keyed by
 /// context alone.
 #[derive(Clone, Debug)]
 struct Level {
-    counts: FreqMap<u64, i64>,
+    /// Counts of `(context, successor)` pairs in a packed 12-byte slot table. `u32` is the compact
+    /// representation: a stream long enough to give one pair `2^32` observations is refused by
+    /// [`TokenKn::push`].
+    counts: PairTable,
     stats: FreqMap<u64, ContextStat>,
     discount: [f64; 3],
 }
@@ -137,14 +298,14 @@ struct Level {
 impl Level {
     fn new(discount: f64) -> Self {
         Self {
-            counts: FreqMap::with_capacity(8),
+            counts: PairTable::with_slots(16),
             stats: FreqMap::with_capacity(8),
             discount: [discount; 3],
         }
     }
 
     /// The discount of a successor with `count` observations: `D1`, `D2` or `D3+`.
-    fn discount_of(&self, count: i64) -> f64 {
+    fn discount_of(&self, count: u32) -> f64 {
         match count {
             0 | 1 => self.discount[0],
             2 => self.discount[1],
@@ -251,7 +412,7 @@ struct Pending {
     shard: usize,
     key: u64,
     context: u64,
-    count_next: i64,
+    count_next: u32,
     stats_next: ContextStat,
 }
 
@@ -565,8 +726,8 @@ impl TokenKn {
 
     /// Fold one observed `token` into every level whose context is complete, then advance.
     ///
-    /// `None` when `token` is outside the vocabulary or a count would leave `i64`; the state is
-    /// then unchanged.
+    /// `None` when `token` is outside the vocabulary or a pair would reach `2^32` observations;
+    /// the state is then unchanged.
     ///
     /// # Complexity
     ///
@@ -580,6 +741,7 @@ impl TokenKn {
         let order = self.order;
         fold_token(
             &mut self.shards,
+            None,
             None,
             mask,
             keying,
@@ -619,6 +781,24 @@ impl TokenKn {
         let total = docs.iter().try_fold(0i64, |sum, doc| {
             sum.checked_add(i64::try_from(doc.len()).ok()?)
         })?;
+        // Pre-size every level from the measured distinct-pair law. `FreqMap` grows by doubling
+        // into a fresh allocation, so at a billion tokens an un-sized level would need its old
+        // and new tables live at once; a sizing estimate that lands in the right power-of-two
+        // band removes that peak. The unigram lives in shard 0 only.
+        let tokens = u64::try_from(total).ok()?;
+        let shards = self.shards.len();
+        for shard in &mut self.shards {
+            for depth in 1..self.order {
+                let pairs = pair_entries(tokens, PAIR_BASE[depth]) * 1.02 / shards as f64;
+                let contexts = pair_entries(tokens, PAIR_BASE[depth - 1]) / shards as f64;
+                shard[depth].counts = PairTable::with_slots(slots_for(pairs * 8.0 / 7.0));
+                // No headroom on the histogram: `FreqMap` rounds the request to a power of two,
+                // and 2% over the 2^25 boundary doubles 0.84 GB to 1.68 GB. The law is calibrated
+                // at 1.109B and within 1% at 200M, where a miss only grows a 200M-scale table.
+                shard[depth].stats = FreqMap::with_capacity(slots_for(contexts));
+            }
+        }
+        self.shards[0][0].counts = PairTable::with_slots(self.vocab as usize);
         let mask = self.shard_mask;
         let keying = self.keying;
         let order = self.order;
@@ -640,6 +820,7 @@ impl TokenKn {
                             if fold_token(
                                 slots,
                                 Some(index),
+                                None,
                                 mask,
                                 keying,
                                 order,
@@ -659,6 +840,107 @@ impl TokenKn {
         });
         if failed.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
+        }
+        self.total = total;
+        self.reset();
+        Some(())
+    }
+
+    /// Fold with the deepest level pruned to contexts observed at least `deep_min_total` times.
+    ///
+    /// Two walks: the first counts each deepest-level context, the second folds every level and
+    /// skips a deepest context below the threshold. Levels below the deepest are exact, and the
+    /// read is unchanged: a skipped context has no [`ContextStat`], so [`TokenKn::read_view`]
+    /// stops at it exactly as at a context whose total is zero.
+    ///
+    /// The deepest level's discounts come from the retained pairs; the other levels' are exact.
+    /// `deep_min_total <= 1` is [`TokenKn::fit_parallel`].
+    ///
+    /// # Complexity
+    ///
+    /// Two walks of `O(tokens · order / shards)` inserts per worker over `O(tokens)` reads.
+    ///
+    /// # Panics
+    ///
+    /// The pair table panics if a probe exhausts a table past 7/8 load; the sizing law keeps the
+    /// load below it, and an estimate that is too small grows the table instead.
+    pub fn fit_pruned_parallel(
+        &mut self,
+        docs: &[&[u32]],
+        threads: usize,
+        deep_min_total: u32,
+    ) -> Option<()> {
+        if deep_min_total <= 1 || self.order == 1 {
+            return self.fit_parallel(docs, threads);
+        }
+        let total = docs.iter().try_fold(0i64, |sum, doc| {
+            sum.checked_add(i64::try_from(doc.len()).ok()?)
+        })?;
+        let tokens = u64::try_from(total).ok()?;
+        let deepest = self.order - 1;
+        let shards = self.shards.len();
+        let mask = self.shard_mask;
+        let keying = self.keying;
+        let order = self.order;
+        let vocab = self.vocab;
+
+        // Pass one: the total observations of every deepest-level context.
+        let estimate = pair_entries(tokens, PAIR_BASE[deepest - 1]) * 1.02 / shards as f64;
+        let mut totals: Vec<PairTable> = (0..shards)
+            .map(|_| PairTable::with_slots(slots_for(estimate * 8.0 / 7.0)))
+            .collect();
+        if threads <= 1 || shards == 1 {
+            count_deep_contexts(&mut totals, None, mask, keying, order, vocab, deepest, docs)?;
+        } else {
+            count_deep_contexts_parallel(&mut totals, mask, keying, order, vocab, deepest, docs)?;
+        }
+
+        // Keep the contexts that passed the threshold. The pair count is only known after the
+        // second walk, so size the deepest pair table from the measured distinct-successor mean
+        // and let one growth cover a larger one.
+        let mut filters: Vec<PairTable> = (0..shards).map(|_| PairTable::with_slots(16)).collect();
+        let mut kept: u64 = 0;
+        for (shard, table) in totals.iter().enumerate() {
+            table.for_each_live(|key, count| {
+                if count >= deep_min_total {
+                    filters[shard].insert(key, 1);
+                    kept += 1;
+                }
+            });
+        }
+        drop(totals);
+
+        for shard in &mut self.shards {
+            for depth in 1..self.order {
+                let (pairs, contexts) = if depth == deepest {
+                    let pairs = kept as f64 * DEEP_PAIRS_PER_CONTEXT / shards as f64;
+                    (pairs, kept as f64 / shards as f64)
+                } else {
+                    (
+                        pair_entries(tokens, PAIR_BASE[depth]) * 1.02 / shards as f64,
+                        pair_entries(tokens, PAIR_BASE[depth - 1]) / shards as f64,
+                    )
+                };
+                shard[depth].counts = PairTable::with_slots(slots_for(pairs * 8.0 / 7.0));
+                shard[depth].stats = FreqMap::with_capacity(slots_for(contexts));
+            }
+        }
+        self.shards[0][0].counts = PairTable::with_slots(self.vocab as usize);
+
+        let prune = Some((filters.as_slice(), deepest));
+        if threads <= 1 || shards == 1 {
+            fold_docs(
+                &mut self.shards,
+                None,
+                prune,
+                mask,
+                keying,
+                order,
+                vocab,
+                docs,
+            )?;
+        } else {
+            fold_docs_parallel(&mut self.shards, prune, mask, keying, order, vocab, docs)?;
         }
         self.total = total;
         self.reset();
@@ -742,8 +1024,8 @@ impl TokenKn {
         }
         let unigram = &self.shards[0][0];
         let count = table_get(&unigram.counts, u64::from(token));
-        let mut probability =
-            (count as f64 + self.alpha) / (self.total as f64 + self.alpha * f64::from(self.vocab));
+        let mut probability = (f64::from(count) + self.alpha)
+            / (self.total as f64 + self.alpha * f64::from(self.vocab));
         let mut reads = [probability; MAX_ORDER];
         let mut deepest = 0usize;
         for (depth, slot) in reads
@@ -762,7 +1044,7 @@ impl TokenKn {
                 &level.counts,
                 entry_key(view.keys[depth], token, self.keying),
             );
-            let kept = (seen as f64 - level.discount_of(seen)).max(0.0) / total;
+            let kept = (f64::from(seen) - level.discount_of(seen)).max(0.0) / total;
             let backoff = (level.discount[0] * f64::from(stat.n1)
                 + level.discount[1] * f64::from(stat.n2)
                 + level.discount[2] * f64::from(stat.n3))
@@ -815,7 +1097,159 @@ impl TokenKn {
 
 /// Fold one token into `shards`, skipping every entry whose shard is not `only`.
 ///
-/// `None` when a count would leave `i64`; nothing is written in that case, because every level's
+/// Walk `docs` and fold every token, optionally restricted to one shard and one pruned depth.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the walk is one call per document: shard geometry, keying and the fold's options"
+)]
+fn fold_docs(
+    shards: &mut [Vec<Level>],
+    only: Option<usize>,
+    prune: Option<(&[PairTable], usize)>,
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let mut ctx = KnContext::default();
+    for &doc in docs {
+        ctx.reset();
+        for &token in doc {
+            if token >= vocab {
+                return None;
+            }
+            fold_token(
+                shards, only, prune, mask, keying, order, vocab, &mut ctx, token,
+            )?;
+        }
+    }
+    Some(())
+}
+
+/// Run [`count_deep_contexts`] one worker per shard; `None` if any walk refused a token.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the pass is one call per document: shard geometry, keying and the deepest depth"
+)]
+fn count_deep_contexts_parallel(
+    totals: &mut [PairTable],
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    deepest: usize,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for (index, table) in totals.iter_mut().enumerate() {
+            let failed = &failed;
+            scope.spawn(move || {
+                if count_deep_contexts(
+                    std::slice::from_mut(table),
+                    Some(index),
+                    mask,
+                    keying,
+                    order,
+                    vocab,
+                    deepest,
+                    docs,
+                )
+                .is_none()
+                {
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    if failed.load(std::sync::atomic::Ordering::Relaxed) {
+        None
+    } else {
+        Some(())
+    }
+}
+
+/// Run [`fold_docs`] one worker per shard; `None` if any walk refused a token.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call per document: shard geometry, keying and the pruned-depth options"
+)]
+fn fold_docs_parallel(
+    shards: &mut [Vec<Level>],
+    prune: Option<(&[PairTable], usize)>,
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for (index, shard) in shards.iter_mut().enumerate() {
+            let failed = &failed;
+            scope.spawn(move || {
+                if fold_docs(
+                    std::slice::from_mut(shard),
+                    Some(index),
+                    prune,
+                    mask,
+                    keying,
+                    order,
+                    vocab,
+                    docs,
+                )
+                .is_none()
+                {
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    if failed.load(std::sync::atomic::Ordering::Relaxed) {
+        None
+    } else {
+        Some(())
+    }
+}
+
+/// Count the observations of every `deepest`-length context in `docs` into `totals`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the pass is one call per document: shard geometry, keying and the deepest depth"
+)]
+fn count_deep_contexts(
+    totals: &mut [PairTable],
+    only: Option<usize>,
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    deepest: usize,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let mut ctx = KnContext::default();
+    for &doc in docs {
+        ctx.reset();
+        for &token in doc {
+            if token >= vocab {
+                return None;
+            }
+            if ctx.filled >= deepest {
+                let context = ctx.keys(deepest, keying)[deepest];
+                let shard = shard_of(context, mask);
+                if only.is_none_or(|index| index == shard) {
+                    let local = if only.is_some() { 0 } else { shard };
+                    totals[local].insert_or_increment(context);
+                }
+            }
+            ctx.advance(token, order, vocab);
+        }
+    }
+    Some(())
+}
+
+/// `None` when a pair would reach `u32::MAX`; nothing is written in that case, because every level's
 /// new value is computed before the first write.
 #[allow(
     clippy::too_many_arguments,
@@ -825,6 +1259,7 @@ impl TokenKn {
 fn fold_token(
     shards: &mut [Vec<Level>],
     only: Option<usize>,
+    prune: Option<(&[PairTable], usize)>,
     mask: usize,
     keying: Keying,
     order: usize,
@@ -850,6 +1285,12 @@ fn fold_token(
         // A worker owns one shard and passes it as a one-element slice, so the local index is 0;
         // the sequential fold passes every shard and indexes by the shard id.
         let local = if only.is_some() { 0 } else { shard };
+        if let Some((filters, depth_pruned)) = prune {
+            if depth == depth_pruned && filters[shard].get(context) == 0 {
+                *slot = Pending::default();
+                continue;
+            }
+        }
         let key = if depth == 0 {
             u64::from(token)
         } else {
@@ -874,7 +1315,7 @@ fn fold_token(
     }
     for pending in plan.iter().take(depth_max + 1).filter(|plan| plan.live) {
         let level = &mut shards[pending.shard][pending.depth];
-        level.counts.insert(&pending.key, pending.count_next);
+        level.counts.insert(pending.key, pending.count_next);
         if pending.depth > 0 {
             level.stats.insert(&pending.context, pending.stats_next);
         }
@@ -885,19 +1326,42 @@ fn fold_token(
 
 /// A table read, zero when absent.
 #[inline]
-fn table_get(map: &FreqMap<u64, i64>, key: u64) -> i64 {
-    map.get(&key).copied().unwrap_or(0)
+fn table_get(map: &PairTable, key: u64) -> u32 {
+    map.get(key)
 }
 
-/// Add one map's count-of-counts histogram for counts `1..=4` to `n`.
-fn tally(map: &FreqMap<u64, i64>, n: &mut [u64; 5]) {
-    for &count in map.values() {
-        if let Ok(slot) = usize::try_from(count) {
-            if (1..=4).contains(&slot) {
-                n[slot] += 1;
-            }
-        }
-    }
+/// Add one table's count-of-counts histogram for counts `1..=4` to `n`.
+fn tally(map: &PairTable, n: &mut [u64; 5]) {
+    map.histogram(n);
+}
+
+/// Distinct pairs per token at 1.109B tokens, by context length: bigrams 28.95M/1.109B,
+/// trigrams 226.5M/1.109B, and 0.38 for the 4-gram estimate. Index 0 is the distinct unigram.
+const PAIR_BASE: [f64; 8] = [0.000_05, 0.026_1, 0.204_3, 0.38, 0.5, 0.6, 0.7, 0.8];
+
+/// Slots to allocate for an estimated entry count, rounded up. The estimate is positive and
+/// further from zero than the allocation sizes that matter; the cast is sizing, not a count.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the estimate is a positive count, so the sign cannot be lost and the truncation is sub-slot"
+)]
+fn slots_for(entries: f64) -> usize {
+    entries.ceil() as usize
+}
+
+/// Distinct successors per deepest-level context retained at `deep_min_total >= 3`, measured at
+/// 1.109B tokens: 236M pairs over 34M 4-gram contexts, 6.9 each. The pruned fit sizes its deepest
+/// pair table from this and grows once if the mean is larger.
+const DEEP_PAIRS_PER_CONTEXT: f64 = 8.0;
+
+/// The distinct-pair law measured on `ClimbMix`: `entries(t) = c · t^0.746`.
+///
+/// The exponent fits the measured trigram counts at 200M (63.89M) and 1.109B (226.5M) tokens.
+/// It predicts 63.3M at 200M, 1% under, which the 2% headroom in the caller covers.
+fn pair_entries(total: u64, base_per_token: f64) -> f64 {
+    let tokens = total as f64;
+    base_per_token * tokens * (tokens / 1.109e9).powf(-0.254)
 }
 
 /// The three discounts from a count-of-counts histogram.
@@ -930,6 +1394,122 @@ mod tests {
             model.push(token).expect("in range");
         }
         model
+    }
+
+    #[test]
+    fn a_count_table_keeps_every_key_across_growth() {
+        let mut table = PairTable::with_slots(16);
+        for key in 0..5000u64 {
+            table.insert(
+                key.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                u32::try_from(key).unwrap() + 1,
+            );
+        }
+        assert_eq!(table.len(), 5000);
+        for key in 0..5000u64 {
+            let stored = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            assert_eq!(table.get(stored), u32::try_from(key).unwrap() + 1, "{key}");
+        }
+        assert_eq!(table.get(0xDEAD_BEEF), 0);
+    }
+
+    #[test]
+    fn a_count_table_keeps_the_load_below_seven_eighths() {
+        let mut table = PairTable::with_slots(16);
+        for key in 0..1000u64 {
+            table.insert(key, 1);
+            assert!(table.len() * 8 <= table.keys.len() * 7);
+        }
+        assert_eq!(table.len(), 1000);
+    }
+
+    #[test]
+    fn a_pruned_fit_matches_the_exact_fit_when_every_context_survives() {
+        // A 5-cycle makes every context's total far above the threshold, so a pruned fit keeps
+        // the whole table and a global read cut changes nothing: the two models must agree
+        // exactly, table length and every read.
+        let doc: Vec<u32> = (0..240u32).map(|i| i % 5).collect();
+        let docs: Vec<&[u32]> = vec![doc.as_slice()];
+        let mut exact = TokenKn::new(4, 8).expect("in range");
+        exact.fit_parallel(&docs, 1).expect("token in range");
+        exact.derive_discounts();
+        exact.set_min_total(3);
+        let mut pruned = TokenKn::new(4, 8).expect("in range");
+        pruned
+            .fit_pruned_parallel(&docs, 1, 3)
+            .expect("token in range");
+        pruned.derive_discounts();
+        assert_eq!(exact.table_len(), pruned.table_len());
+        let mut ctx = KnContext::default();
+        for &token in &[0u32, 1, 2, 3] {
+            ctx.advance(token, 4, 8);
+        }
+        for token in 0..8 {
+            assert_eq!(
+                exact.read_at(&ctx, token),
+                pruned.read_at(&ctx, token),
+                "{token}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pruned_fit_drops_the_singleton_deepest_context() {
+        let doc = vec![
+            1u32, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 9, 5, 6, 7, 8, 5, 6, 7, 10,
+        ];
+        let docs: Vec<&[u32]> = vec![doc.as_slice()];
+        let mut exact = TokenKn::new(4, 16).expect("in range");
+        exact.fit_parallel(&docs, 1).expect("token in range");
+        let mut pruned = TokenKn::new(4, 16).expect("in range");
+        pruned
+            .fit_pruned_parallel(&docs, 1, 2)
+            .expect("token in range");
+        let exact_deep = exact.level_stats(3).expect("level exists");
+        let pruned_deep = pruned.level_stats(3).expect("level exists");
+        assert_eq!(exact_deep.contexts, 11);
+        assert_eq!(pruned_deep.contexts, 4);
+        assert_eq!(pruned_deep.pairs, 6);
+        // Levels above the deepest are untouched: every 2-gram context stays.
+        let exact_mid = exact.level_stats(2).expect("level exists");
+        let pruned_mid = pruned.level_stats(2).expect("level exists");
+        assert_eq!(exact_mid.contexts, pruned_mid.contexts);
+        assert_eq!(exact_mid.pairs, pruned_mid.pairs);
+    }
+
+    #[test]
+    fn a_sharded_pruned_fit_matches_the_sequential_one() {
+        let first: Vec<u32> = (0..240u32).map(|i| i % 5).collect();
+        let second: Vec<u32> = (0..90u32).map(|i| i % 3).collect();
+        let docs: Vec<&[u32]> = vec![first.as_slice(), second.as_slice()];
+        let mut sequential =
+            TokenKn::with_shards(4, 8, DEFAULT_ALPHA, DEFAULT_DISCOUNT, 4).expect("in range");
+        sequential
+            .fit_pruned_parallel(&docs, 1, 2)
+            .expect("token in range");
+        sequential.derive_discounts();
+        let mut parallel =
+            TokenKn::with_shards(4, 8, DEFAULT_ALPHA, DEFAULT_DISCOUNT, 4).expect("in range");
+        parallel
+            .fit_pruned_parallel(&docs, 4, 2)
+            .expect("token in range");
+        parallel.derive_discounts();
+        assert_eq!(sequential.table_len(), parallel.table_len());
+        assert_eq!(
+            sequential.level_stats(3).map(|s| (s.contexts, s.pairs)),
+            parallel.level_stats(3).map(|s| (s.contexts, s.pairs))
+        );
+        let mut ctx = KnContext::default();
+        for &token in &[0u32, 1, 2, 3] {
+            ctx.advance(token, 4, 8);
+        }
+        for token in 0..8 {
+            assert_eq!(
+                sequential.read_at(&ctx, token),
+                parallel.read_at(&ctx, token),
+                "{token}"
+            );
+        }
     }
 
     /// Sum the read over the whole alphabet at one fixed context.
