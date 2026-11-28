@@ -15,11 +15,20 @@
 //! `h`. The discount is the count-of-counts estimate `D = n1/(n1 + 2·n2)`, derived from a fit
 //! table and then frozen.
 //!
+//! # The optional top-level cell
+//!
+//! [`CountFold::with_cells`] partitions only the longest level by a `cell_bits`-bit key set with
+//! [`CountFold::set_cell`]; every shorter level stays global. A read whose `(cell, context)` is
+//! unseen therefore backs off through the same global shorter levels as an unconditioned fold. The
+//! cell is the soft-key hook: a sketch of a longer window can select the class of the text without
+//! duplicating the lower-order tables.
+//!
 //! # Domain
 //!
 //! `order ∈ 1..=8`: a `u64` key holds at most eight bytes, seven of context plus the symbol. A
 //! symbol outside `vocab` refuses and leaves the state unchanged, as does any count that would
-//! leave `i64`.
+//! leave `i64`. A cell must fit above the longest key: `order + cell_bits/8 ≤ 8` bytes, so order 8
+//! admits no cell.
 //!
 //! # Complexity
 //!
@@ -93,6 +102,10 @@ pub struct CountFold {
     history: [u8; MAX_ORDER],
     filled: usize,
     total: i64,
+    /// The number of cell bits above the longest level's key; 0 is the unconditioned fold.
+    cell_bits: u32,
+    /// The current cell, below `1 << cell_bits`.
+    cell: u64,
 }
 
 impl CountFold {
@@ -127,7 +140,23 @@ impl CountFold {
             history: [0; MAX_ORDER],
             filled: 0,
             total: 0,
+            cell_bits: 0,
+            cell: 0,
         })
+    }
+
+    /// An order-`k` fold whose longest level is partitioned by a `cell_bits`-bit cell.
+    ///
+    /// `cell_bits` is at most eight and the cell must fit above the longest key:
+    /// `order + cell_bits / 8` bytes or less. `None` outside that domain.
+    #[must_use]
+    pub fn with_cells(order: usize, vocab: u32, cell_bits: u32) -> Option<Self> {
+        if cell_bits > 8 || order * 8 + cell_bits as usize > 64 {
+            return None;
+        }
+        let mut fold = Self::with_parameters(order, vocab, DEFAULT_ALPHA, DEFAULT_DISCOUNT)?;
+        fold.cell_bits = cell_bits;
+        Some(fold)
     }
 
     /// The maximum n-gram order.
@@ -164,6 +193,41 @@ impl CountFold {
     #[must_use]
     pub const fn context_len(&self) -> usize {
         self.filled
+    }
+
+    /// The number of cell bits above the longest level's key; 0 is unconditioned.
+    #[must_use]
+    pub const fn cell_bits(&self) -> u32 {
+        self.cell_bits
+    }
+
+    /// The current cell.
+    #[must_use]
+    pub const fn cell(&self) -> u64 {
+        self.cell
+    }
+
+    /// Set the cell used by the longest level; `None` when `cell` does not fit `cell_bits`.
+    ///
+    /// The lower levels are unpartitioned, so the cell changes only which longest-level table a
+    /// key lands in.
+    pub fn set_cell(&mut self, cell: u64) -> Option<()> {
+        if cell >> self.cell_bits != 0 {
+            return None;
+        }
+        self.cell = cell;
+        Some(())
+    }
+
+    /// The context key of `depth`, with the cell above it when `depth` is the longest level.
+    ///
+    /// `depth < order` and `context` is `depth` bytes wide. The cell occupies bits `8·depth..`.
+    fn cell_context(&self, depth: usize, context: u64) -> u64 {
+        if self.cell_bits == 0 || depth + 1 != self.order {
+            context
+        } else {
+            context | (self.cell << (8 * depth))
+        }
     }
 
     /// Drop the context but keep the counts: the next byte starts a new document.
@@ -219,7 +283,7 @@ impl CountFold {
         // a fixed array: a heap allocation per byte would dominate the fold.
         let mut plan = [Pending::default(); MAX_ORDER];
         for (depth, slot) in plan.iter_mut().enumerate().take(depth_max + 1) {
-            let context = contexts[depth];
+            let context = self.cell_context(depth, contexts[depth]);
             let key = if depth == 0 {
                 u64::from(symbol)
             } else {
@@ -312,7 +376,7 @@ impl CountFold {
         let contexts = self.context_keys(depth_max);
         for depth in 1..=depth_max {
             let level = &self.levels[depth];
-            let context = contexts[depth];
+            let context = self.cell_context(depth, contexts[depth]);
             let total = table_get(&level.totals, context);
             if total <= 0 {
                 continue;
@@ -559,5 +623,62 @@ mod tests {
         assert!(CountFold::new(0, 256).is_none());
         assert!(CountFold::new(MAX_ORDER + 1, 256).is_none());
         assert!(CountFold::new(8, 256).is_some());
+    }
+
+    #[test]
+    fn the_cell_partitions_the_longest_level() {
+        let mut model = CountFold::with_cells(2, 3, 1).expect("in range");
+        for &byte in b"\x01\x02" {
+            model.push(byte).expect("in range");
+        }
+        model.reset();
+        model.set_cell(1).expect("one bit");
+        for &byte in b"\x01\x02" {
+            model.push(byte).expect("in range");
+        }
+        assert_eq!(model.table_len(), vec![2, 2]);
+    }
+
+    #[test]
+    fn the_cell_changes_the_read() {
+        let mut model = CountFold::with_cells(2, 4, 1).expect("in range");
+        for _ in 0..4 {
+            model.reset();
+            model.set_cell(0).expect("one bit");
+            model.push(1).expect("in range");
+            model.push(2).expect("in range");
+        }
+        for _ in 0..4 {
+            model.reset();
+            model.set_cell(1).expect("one bit");
+            model.push(1).expect("in range");
+            model.push(3).expect("in range");
+        }
+        model.reset();
+        model.set_cell(0).expect("one bit");
+        model.push(1).expect("in range");
+        let b0 = model.read(2).expect("in range");
+        let c0 = model.read(3).expect("in range");
+        assert!(b0 > c0, "cell 0: b {b0} c {c0}");
+        model.set_cell(1).expect("one bit");
+        let b1 = model.read(2).expect("in range");
+        let c1 = model.read(3).expect("in range");
+        assert!(c1 > b1, "cell 1: b {b1} c {c1}");
+    }
+
+    #[test]
+    fn an_out_of_range_cell_refuses() {
+        let mut model = CountFold::with_cells(2, 4, 1).expect("in range");
+        assert_eq!(model.set_cell(2), None);
+        assert_eq!(model.cell(), 0);
+        assert!(model.set_cell(1).is_some());
+    }
+
+    #[test]
+    fn the_cell_must_fit_above_the_longest_key() {
+        assert!(CountFold::with_cells(8, 256, 1).is_none());
+        assert!(CountFold::with_cells(7, 256, 8).is_some());
+        assert!(CountFold::with_cells(7, 256, 9).is_none());
+        assert!(CountFold::with_cells(8, 256, 0).is_some());
     }
 }
