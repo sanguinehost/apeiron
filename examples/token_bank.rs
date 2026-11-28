@@ -52,6 +52,7 @@
 
 use apeiron::doc_cache::DocCache;
 use apeiron::format::bpe::Bpe;
+use apeiron::match_head::{Match, MatchHead};
 use apeiron::token_bank::{
     doc_hash, Context, HeadSpec, Hit, KeyMode, TokenBank, TokenMeta, MAX_HEADS,
 };
@@ -78,6 +79,9 @@ const RECALL_AT: [usize; 4] = [8, 16, 32, 64];
 
 /// How many recent tokens of a document a cache head offers as candidates.
 const CACHE_WINDOW: usize = 1024;
+
+/// The most match heads one run may add to the gate.
+const MAX_MATCH: usize = 4;
 
 /// The window `run --cache-window` selects; scoring and tuning read the same value.
 static CACHE_WIDTH: std::sync::atomic::AtomicUsize =
@@ -709,6 +713,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut kn_order = 0usize;
     let mut cache_flag = false;
     let mut cache_window = CACHE_WINDOW;
+    let mut match_orders: Vec<usize> = Vec::new();
+    let mut match_bits = 22u32;
     let mut it = args.iter().skip(2);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -723,6 +729,13 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--kn" => kn_order = value()?.parse()?,
             "--cache" => cache_flag = true,
             "--cache-window" => cache_window = value()?.parse()?,
+            "--match" => {
+                match_orders = value()?
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<Vec<usize>, _>>()?;
+            }
+            "--match-bits" => match_bits = value()?.parse()?,
             "--ladder" => ladder = true,
             "--sweep" => {
                 sweep = value()?
@@ -745,16 +758,27 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if cache_flag && (ladder || !sweep.is_empty()) {
         return Err("--cache replaces the per-head sweep; run it without --sweep/--ladder".into());
     }
+    if !match_orders.is_empty() && (ladder || !sweep.is_empty()) {
+        return Err("--match adds a gate head; run it without --sweep/--ladder".into());
+    }
+    if match_orders.len() > MAX_MATCH {
+        return Err(format!("--match takes at most {MAX_MATCH} orders").into());
+    }
+    if match_orders.iter().any(|&order| !(2..=16).contains(&order)) {
+        return Err("--match orders outside 2..=16".into());
+    }
     if cache_window == 0 {
         return Err("--cache-window must be positive".into());
     }
     CACHE_WIDTH.store(cache_window, std::sync::atomic::Ordering::Relaxed);
     let cache = if cache_flag { Some(heads) } else { None };
-    let gate_heads = heads + usize::from(cache.is_some());
+    let gate_heads = heads + usize::from(cache.is_some()) + match_orders.len();
     if gate_heads > MAX_HEADS {
-        return Err(
-            format!("--heads {heads} with --cache needs at most {MAX_HEADS} bank heads").into(),
-        );
+        return Err(format!(
+            "--heads {heads} with --cache and {} match heads needs at most {MAX_HEADS} gate heads",
+            match_orders.len()
+        )
+        .into());
     }
     sweep.sort_unstable();
     if let Some(&largest) = sweep.last() {
@@ -843,6 +867,23 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         threads.min(heads)
     );
 
+    // The match heads: one sequential pass over the fit documents each, keeping the last
+    // occurrence of every context.
+    let mut matches: Vec<MatchHead> = Vec::with_capacity(match_orders.len());
+    for &order in &match_orders {
+        let mut head = MatchHead::new(order, match_bits)
+            .ok_or("match order outside 2..=16 or bits outside 12..=26")?;
+        let phase = Instant::now();
+        head.fit(&fit, &fit_ranges);
+        println!(
+            "match {order}: {} slots, {:.1} MB, {:.1}s",
+            1usize << match_bits,
+            head.table_bytes() as f64 / 1e6,
+            phase.elapsed().as_secs_f64()
+        );
+        matches.push(head);
+    }
+
     // The Kneser–Ney base, when asked for: the same fit documents, one sequential fold.
     let kn = if kn_order == 0 {
         None
@@ -905,6 +946,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             &unigram_lambda,
             kn_ref,
             cache,
+            &matches,
+            &fit,
             sample,
             false,
             threads,
@@ -913,8 +956,17 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         let mut last = None;
         for &prefix in &sweep {
             let mut lambda = vec![0.0; prefix];
-            let tune_cache =
-                sample_tune(&bank, &val, &tune_ranges, prefix, kn_ref, cache, FIT_STRIDE);
+            let tune_cache = sample_tune(
+                &bank,
+                &val,
+                &tune_ranges,
+                prefix,
+                kn_ref,
+                cache,
+                &matches,
+                &fit,
+                FIT_STRIDE,
+            );
             println!(
                 "  tune cache {:.1} MB over {} sampled tokens",
                 (tune_cache.p0.len() + tune_cache.g.len()) as f64 * 4.0 / 1e6,
@@ -928,6 +980,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 &lambda,
                 kn_ref,
                 cache,
+                &matches,
+                &fit,
                 sample,
                 false,
                 threads,
@@ -939,6 +993,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 &lambda,
                 kn_ref,
                 cache,
+                &matches,
+                &fit,
                 sample,
                 true,
                 threads,
@@ -961,7 +1017,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             last = Some((prefix, lambda, score));
         }
         if let Some((prefix, lambda, score)) = last {
-            print_detail(&bank, prefix, &lambda, &score, sample);
+            print_detail(&bank, prefix, &lambda, &score, sample, 0);
         }
         return Ok(());
     }
@@ -975,6 +1031,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             &[],
             Some(kn),
             cache,
+            &matches,
+            &fit,
             sample,
             false,
             threads,
@@ -997,6 +1055,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         &lambda,
         kn_ref,
         cache,
+        &matches,
+        &fit,
         sample,
         false,
         threads,
@@ -1019,6 +1079,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         &equal,
         kn_ref,
         cache,
+        &matches,
+        &fit,
         sample,
         false,
         threads,
@@ -1038,6 +1100,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         gate_heads,
         kn_ref,
         cache,
+        &matches,
+        &fit,
         FIT_STRIDE,
     );
     println!(
@@ -1066,6 +1130,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         &lambda,
         kn_ref,
         cache,
+        &matches,
+        &fit,
         sample,
         false,
         threads,
@@ -1085,6 +1151,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         &lambda,
         kn_ref,
         cache,
+        &matches,
+        &fit,
         sample,
         true,
         threads,
@@ -1095,12 +1163,19 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         score.bits_gate / score.bytes as f64
     );
 
-    print_detail(&bank, gate_heads, &lambda, &score, sample);
+    print_detail(&bank, gate_heads, &lambda, &score, sample, matches.len());
     Ok(())
 }
 
 /// The full report for one prefix: bits per byte, recall, rank, and per-head weights.
-fn print_detail(bank: &TokenBank, heads: usize, lambda: &[f64], score: &Stats, sample: usize) {
+fn print_detail(
+    bank: &TokenBank,
+    heads: usize,
+    lambda: &[f64],
+    score: &Stats,
+    sample: usize,
+    matches: usize,
+) {
     let bytes = score.bytes as f64;
     println!(
         "\nscore: {:.1}M tokens, {:.1} MB, coverage {:.3}",
@@ -1131,7 +1206,7 @@ fn print_detail(bank: &TokenBank, heads: usize, lambda: &[f64], score: &Stats, s
     println!(
         "  best single   {:.4}  ({}, 1/{} sample)",
         score.bits_single[best] / score.single_bytes.max(1) as f64,
-        name_of(bank, best),
+        name_of(bank, best, heads, matches),
         sample
     );
 
@@ -1171,16 +1246,22 @@ fn print_detail(bank: &TokenBank, heads: usize, lambda: &[f64], score: &Stats, s
     for head in 0..heads {
         println!(
             "  {:<11} covered {:6.2}%  lambda {:+.4}",
-            name_of(bank, head),
+            name_of(bank, head, heads, matches),
             100.0 * score.covered_by[head] as f64 / score.tokens as f64,
             lambda[head]
         );
     }
 }
 
-/// The head's name; indices past the bank are the cache slot.
-fn name_of(bank: &TokenBank, head: usize) -> &str {
-    bank.heads().get(head).map_or("doc cache", |spec| spec.name)
+/// The head's name; indices past the bank are the cache slot and the match heads.
+fn name_of(bank: &TokenBank, head: usize, gate: usize, matches: usize) -> &str {
+    if let Some(spec) = bank.heads().get(head) {
+        return spec.name;
+    }
+    if matches > 0 && head >= gate - matches {
+        return "match";
+    }
+    "doc cache"
 }
 
 /// Accumulated counts and bit sums for one pass.
@@ -1297,11 +1378,28 @@ impl Base<'_> {
     }
 }
 
+/// The match heads and the position they read.
+#[derive(Clone, Copy)]
+struct MatchLocus<'a> {
+    heads: &'a [MatchHead],
+    /// The stream the tables were fitted on, read to verify a stored context.
+    fit: &'a [u32],
+    /// The document being scored.
+    doc: &'a [u32],
+    /// The position in `doc`; the context ends here.
+    t: usize,
+    /// The gate slot of the first match head.
+    slot0: usize,
+}
+
 /// Fill `frame` from `ctx`, reading only the first `heads` heads.
+///
+/// Returns each match head's prediction, in head order, for the coverage report.
 #[allow(
     clippy::large_types_passed_by_value,
+    clippy::too_many_arguments,
     reason = "`Base` is `Copy` and 400 bytes; the read path passes it by value and copies no \
-              allocation"
+              allocation, and the shard, the head set and the locus are separate state pieces"
 )]
 fn fill(
     bank: &TokenBank,
@@ -1310,8 +1408,9 @@ fn fill(
     frame: &mut Frame,
     heads: usize,
     cache: Option<(&DocCache, usize)>,
+    locus: Option<MatchLocus<'_>>,
     base: Base<'_>,
-) {
+) -> [Option<Match>; MAX_MATCH] {
     bank.query_at(ctx, hits);
     frame.cand.clear();
     for hit in hits.iter() {
@@ -1319,8 +1418,18 @@ fn fill(
             frame.cand.push(hit.tok);
         }
     }
-    // A conditional model cannot enumerate the successors of the current context, so the cache
-    // offers the document's own recent window as its candidate set.
+    // A match head offers the continuation of the last occurrence of the context. The cache
+    // offers the document's own recent window, because a conditional model cannot enumerate the
+    // successors of the current context.
+    let mut found = [None; MAX_MATCH];
+    if let Some(locus) = locus {
+        for (offset, head) in locus.heads.iter().take(MAX_MATCH).enumerate() {
+            found[offset] = head.query(locus.fit, locus.doc, locus.t);
+            if let Some(hit) = found[offset] {
+                frame.cand.push(hit.token);
+            }
+        }
+    }
     if let Some((doc, _)) = cache {
         frame.cand.extend(doc.recent());
     }
@@ -1352,6 +1461,14 @@ fn fill(
             frame.counts[ci][slot] = doc.count(frame.cand[ci]);
         }
     }
+    if let Some(locus) = locus {
+        for (offset, hit) in found.iter().enumerate() {
+            let Some(hit) = hit else { continue };
+            if let Ok(ci) = frame.cand.binary_search(&hit.token) {
+                frame.counts[ci][locus.slot0 + offset] = u16::try_from(hit.run).unwrap_or(u16::MAX);
+            }
+        }
+    }
     frame.sums = [0; MAX_HEADS];
     for ci in 0..m {
         for head in 0..heads {
@@ -1373,6 +1490,7 @@ fn fill(
             }
         }
     }
+    found
 }
 
 /// How the read weights the heads.
@@ -1443,13 +1561,17 @@ fn score_pass(
     lambda: &[f64],
     kn: Option<&TokenKn>,
     cache: Option<usize>,
+    matches: &[MatchHead],
+    fit: &[u32],
     sample: usize,
     full: bool,
     workers: usize,
 ) -> Stats {
     let workers = workers.clamp(1, ranges.len().max(1));
     if workers == 1 {
-        return score_chunk(bank, tokens, ranges, lambda, kn, cache, sample, full, 0);
+        return score_chunk(
+            bank, tokens, ranges, lambda, kn, cache, matches, fit, sample, full, 0,
+        );
     }
     let total: u64 = ranges.iter().map(|&(a, b)| (b - a) as u64).sum();
     let target = total.div_ceil(workers as u64);
@@ -1480,7 +1602,9 @@ fn score_pass(
             .map(|(pair, &base)| {
                 let slice = &ranges[pair[0]..pair[1]];
                 scope.spawn(move || {
-                    score_chunk(bank, tokens, slice, lambda, kn, cache, sample, full, base)
+                    score_chunk(
+                        bank, tokens, slice, lambda, kn, cache, matches, fit, sample, full, base,
+                    )
                 })
             })
             .collect();
@@ -1508,6 +1632,8 @@ fn score_chunk(
     lambda: &[f64],
     kn: Option<&TokenKn>,
     cache: Option<usize>,
+    matches: &[MatchHead],
+    fit: &[u32],
     sample: usize,
     full: bool,
     base: u64,
@@ -1526,18 +1652,26 @@ fn score_chunk(
         ctx.reset_doc(doc_hash(doc));
         kn_ctx.reset();
         doc_cache.reset();
-        for &y in doc {
+        for (t, &y) in doc.iter().enumerate() {
             let read_base = match kn {
                 Some(kn) => Base::Kn(kn, kn.view(&kn_ctx)),
                 None => Base::Uni,
             };
-            fill(
+            let locus = (!matches.is_empty() && heads > 0).then_some(MatchLocus {
+                heads: matches,
+                fit,
+                doc,
+                t,
+                slot0: heads - matches.len(),
+            });
+            let found = fill(
                 bank,
                 &ctx,
                 &mut hits,
                 &mut frame,
                 heads,
                 cache.map(|slot| (&doc_cache, slot)),
+                locus,
                 read_base,
             );
             let m = frame.cand.len();
@@ -1550,6 +1684,13 @@ fn score_chunk(
             if let Some(slot) = cache {
                 if doc_cache.count(y) > 0 {
                     stats.covered_by[slot] += 1;
+                }
+            }
+            if let Some(locus) = locus {
+                for (offset, hit) in found.iter().enumerate() {
+                    if hit.is_some_and(|m| m.token == y) {
+                        stats.covered_by[locus.slot0 + offset] += 1;
+                    }
                 }
             }
             let unit = read_base.prob(bank, y);
@@ -1663,6 +1804,11 @@ struct Span {
 }
 
 /// Walk the tune range once and cache every `stride`-th token's candidates and evidence.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the tune walk's geometry: the frozen tables, the ranges, the gate width, the base \
+              fold, the cache slot, the match heads and their stream"
+)]
 fn sample_tune(
     bank: &TokenBank,
     tokens: &[u32],
@@ -1670,6 +1816,8 @@ fn sample_tune(
     heads: usize,
     kn: Option<&TokenKn>,
     cache: Option<usize>,
+    matches: &[MatchHead],
+    fit: &[u32],
     stride: u64,
 ) -> Tune {
     let mut tune = Tune {
@@ -1689,12 +1837,19 @@ fn sample_tune(
         ctx.reset_doc(doc_hash(doc));
         kn_ctx.reset();
         doc_cache.reset();
-        for &y in doc {
+        for (t, &y) in doc.iter().enumerate() {
             if index.is_multiple_of(stride) {
                 let read_base = match kn {
                     Some(kn) => Base::Kn(kn, kn.view(&kn_ctx)),
                     None => Base::Uni,
                 };
+                let locus = (!matches.is_empty() && heads > 0).then_some(MatchLocus {
+                    heads: matches,
+                    fit,
+                    doc,
+                    t,
+                    slot0: heads - matches.len(),
+                });
                 fill(
                     bank,
                     &ctx,
@@ -1702,6 +1857,7 @@ fn sample_tune(
                     &mut frame,
                     heads,
                     cache.map(|slot| (&doc_cache, slot)),
+                    locus,
                     read_base,
                 );
                 let m = frame.cand.len();

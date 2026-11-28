@@ -66,6 +66,11 @@ every mechanism measured so far lands at a fraction of its literature estimate:
 | document cache, window 64 | 0.08–0.16 | 0.0303 |
 | document cache, window 1024 | 0.08–0.16 | **0.0461** |
 | alphabet (32k → 151k) | 0.02–0.05 | 0.0050 |
+| positional match, order 8 | 0.02–0.05 | **−0.0002** |
+
+The match head is the first mechanism measured *below* zero: 0.42% coverage, `λ = +0.012`, 1.6498
+against 1.6496 on the 200 MB pair (`2026-11-28-match-head.md`). Exact 8-token contexts do not repeat
+across ClimbMix documents often enough to matter.
 
 At the measured corpus the stack lands at **1.5044**. Extrapolating the data curve (24× data bought
 0.158; 6.3× more from here buys about 0.09) and adding order 4 at its extrapolated 0.03–0.05 puts a
@@ -84,11 +89,11 @@ the candidate set approaches the whole document:
 | 64 | 1.6684 | +0.2833 | 10.2 s |
 | 128 | 1.6599 | +0.2716 | 15.7 s |
 | 256 | 1.6543 | +0.2575 | 24.0 s |
-| 512 | **1.6510** | +0.2571 | 34.2 s |
-| 1024 | 1.6496 | +0.2562 | 45.6 s |
+| 512 | 1.6510 | +0.2571 | 34.2 s |
+| 1024 | **1.6496** | +0.2562 | 45.6 s |
 | 2048 | 1.6492 | +0.2563 | 61.9 s |
 
-The knee is 512–1024. At `w = 64` the cache was worth 0.023 b/B; at 1024 it is worth **0.054**, and
+The knee is 512–1024. At `w = 64` the cache is worth 0.035 b/B; at 1024 it is worth **0.054**, and
 the fit does not change (the cache is a read-time mechanism). The cost is the score pass, which
 grows with the candidate count.
 
@@ -133,6 +138,7 @@ review assigned to "context-bucketed mixing" over nested KN orders.
 - `bench/notes/2026-11-28-cache-window.out`: the 200 MB window ladder.
 - `bench/notes/2026-11-28-cache-200.out`, `-mkn3-200.out`: the 200 MB pair.
 - `bench/notes/2026-11-28-neon-direction.md`: the review and the alphabet refutation.
+- `bench/notes/2026-11-28-match-head.md`, `-match-200.out`: the positional match negative.
 
 ## What this does not cover
 
