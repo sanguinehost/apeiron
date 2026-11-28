@@ -93,3 +93,8 @@ order 7 is 1.8388, and order 8 is the `u64` ceiling. The next lever is the alpha
 
 The full fold is at 2.0714 bpb, so (2) is the live failure and (1) is the ceiling the corpus sets.
 A result that beats (3) but not (1) or (2) is a speed receipt, not a language result.
+
+The document-class route to the gap is measured and closed: the rolling-sketch soft key is
+**+0.0035 b/B** at 200 MB (`2026-11-28-soft-key.md`). The next lever is the token alphabet: a 32k
+BPE at order 4 spends 15–20 bytes of context per event and fits d24's 6.93B-token budget in a
+30-minute pass at token rate, before the learned read.
