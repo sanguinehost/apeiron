@@ -14,7 +14,7 @@
 //! |---|---|
 //! | algebra | `cell`, `scalar`, `numeric`, `kepler`, `carrier`, `exchange` |
 //! | finite state | `stream`, `streams` |
-//! | count fold | `count_fold`, `count_stream` |
+//! | count fold | `count_fold`, `count_stream`, `token_bank`, `token_kn`, `doc_cache` |
 //! | addressing and tables | `coord`, `fold`, `freq`, `table`, `keystore`, `merge`, `pepper` |
 //! | engine | `format` (GGUF, quant unpacking, BPE), `engine`, `attn_cut`, `learn` |
 //! | GPU | `simt`, `simt_nn`, `spirv`, `gpu` (feature `gpu`) |
@@ -31,6 +31,7 @@ pub mod count_fold;
 pub mod count_stream;
 /// AES-128, ChaCha20-Poly1305, SHA-3/SHAKE and SHA-256. Unaudited; see each module.
 pub mod crypto;
+pub mod doc_cache;
 pub mod engine;
 pub mod exchange;
 pub mod format;
@@ -49,6 +50,10 @@ pub mod scalar;
 pub mod stream;
 /// Many [`stream`] states addressed by key, indexed by the hashtrinity table.
 pub mod streams;
+/// The token bank: many small hashed n-gram tables over a token stream, one gate.
+pub mod token_bank;
+/// The token-level Kneser–Ney fold: the base the token bank's gate is measured against.
+pub mod token_kn;
 
 /// Coordinate and packed-key derives, available with the `derive` feature.
 #[cfg(feature = "derive")]

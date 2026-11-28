@@ -95,6 +95,8 @@ pub struct Bpe {
     u2b: Vec<Option<u8>>,
     /// the `\p{N}` quantifier's upper bound read from the declared split regex (1 for Qwen).
     digit_cap: usize,
+    /// merges with a rank at or above this cap are not applied; `u32::MAX` keeps every merge.
+    merge_cap: u32,
 }
 
 impl Bpe {
@@ -235,7 +237,26 @@ impl Bpe {
             b2u,
             u2b,
             digit_cap,
+            merge_cap: u32::MAX,
         })
+    }
+
+    /// Apply only merges whose rank is below `cap`, leaving a smaller BPE alphabet.
+    ///
+    /// A merge list is rank-ordered, so the first `cap` merges are a valid prefix tokenizer: every
+    /// string it produces is one of the first `cap` tokens or a byte. The usual use is
+    /// `with_merge_cap(32_768)`, which turns a 151k vocabulary into a 32k one without retraining.
+    /// The cap is not applied to added tokens, which are matched literally before BPE.
+    #[must_use]
+    pub fn with_merge_cap(mut self, cap: u32) -> Self {
+        self.merge_cap = cap;
+        self
+    }
+
+    /// The merge-rank cap; `u32::MAX` when every merge applies.
+    #[must_use]
+    pub const fn merge_cap(&self) -> u32 {
+        self.merge_cap
     }
 
     /// Number of ids the vocabulary and added tokens span (max id + 1).
@@ -282,37 +303,32 @@ impl Bpe {
         Ok(out)
     }
 
-    /// Decode ids → text by the GPT-2 byte-level inverse: every char of a token that came from
-    /// a byte maps back to it, and chars outside the alphabet pass through as their own UTF-8.
-    pub fn decode(&self, ids: &[u32]) -> Result<String, BpeError> {
+    /// Decode ids → bytes by the GPT-2 byte-level inverse: every char of a token that came from a
+    /// byte maps back to it, and chars outside the alphabet pass through as their own UTF-8.
+    ///
+    /// This is the length-exact form: a token may be a partial UTF-8 sequence, and the bytes are
+    /// returned unchanged rather than lossily replaced.
+    pub fn decode_bytes(&self, ids: &[u32]) -> Result<Vec<u8>, BpeError> {
         let mut bytes: Vec<u8> = Vec::new();
-        let mut i = 0;
-        while i < ids.len() {
-            let id = ids[i];
+        for &id in ids {
             let Some(tok) = self.id_to_tok.get(id as usize) else {
                 return Err(BpeError::UnknownToken(id));
             };
-            let cs = decode_utf8(tok);
-            let mut j = 0;
-            while j < cs.len() {
-                let ch = cs[j];
-                let cu = ch as usize;
-                let mapped = if cu < self.u2b.len() {
-                    self.u2b[cu]
-                } else {
-                    None
-                };
-                if let Some(b) = mapped {
-                    bytes.push(b);
+            for ch in decode_utf8(tok) {
+                if let Some(byte) = self.u2b.get(ch as usize).copied().flatten() {
+                    bytes.push(byte);
                 } else {
                     let mut buf = [0u8; 4];
                     bytes.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
                 }
-                j += 1;
             }
-            i += 1;
         }
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        Ok(bytes)
+    }
+
+    /// Decode ids → text by [`Bpe::decode_bytes`] and the lossy UTF-8 conversion.
+    pub fn decode(&self, ids: &[u32]) -> Result<String, BpeError> {
+        Ok(String::from_utf8_lossy(&self.decode_bytes(ids)?).into_owned())
     }
 
     /// Split out the earliest added token, then recurse on the tail.
@@ -389,7 +405,8 @@ impl Bpe {
         key.push_str(a);
         key.push(RANK_SEP);
         key.push_str(b);
-        self.ranks.get(key.as_str()).copied()
+        let rank = self.ranks.get(key.as_str()).copied()?;
+        (rank < self.merge_cap).then_some(rank)
     }
 
     /// Greedily apply the lowest-rank adjacent merge (leftmost at a tie) until none applies.
@@ -1237,6 +1254,42 @@ mod tests {
             Bpe::from_tokenizer_json(&p3),
             Err(BpeError::Unsupported(_))
         ));
+    }
+
+    /// A token can be a partial UTF-8 sequence, and a merge cap is a prefix tokenizer.
+    #[test]
+    fn decode_bytes_keeps_partial_utf8_and_the_cap_drops_high_merges() {
+        let b2u = bytes_to_unicode();
+        let mut vocab = String::new();
+        let mut i = 0;
+        while i < 256 {
+            if i > 0 {
+                vocab.push(',');
+            }
+            vocab.push('"');
+            push_json_char(&mut vocab, b2u[i]);
+            vocab.push_str("\":");
+            vocab.push_str(&i.to_string());
+            i += 1;
+        }
+        vocab.push_str(",\"ab\":256");
+        let full = format!(
+            r#"{{"pre_tokenizer":{{"type":"Sequence","pretokenizers":[{{"type":"Split","pattern":{{"Regex":"\\p{{N}}"}},"behavior":"Isolated"}},{{"type":"ByteLevel","use_regex":false}}]}},"model":{{"type":"BPE","byte_fallback":false,"vocab":{{{vocab}}},"merges":["a b"]}}}}"#
+        );
+        let path = write_temp("int_w3t26_bytes.json", &full);
+        let bpe = Bpe::from_tokenizer_json(&path).expect("fixture loads");
+        assert_eq!(bpe.decode_bytes(&[195]).expect("decode"), vec![0xC3]);
+        assert_eq!(bpe.decode(&[195]).expect("decode"), "\u{FFFD}");
+        assert_eq!(bpe.decode_bytes(&[97, 256]).expect("decode"), b"aab");
+        assert_eq!(bpe.encode("ab").expect("encode"), vec![256]);
+        let capped = Bpe::from_tokenizer_json(&path)
+            .expect("fixture loads")
+            .with_merge_cap(0);
+        assert_eq!(capped.encode("ab").expect("capped"), vec![97, 98]);
+        let one = Bpe::from_tokenizer_json(&path)
+            .expect("fixture loads")
+            .with_merge_cap(1);
+        assert_eq!(one.encode("ab").expect("one"), vec![256]);
     }
 
     /// Reference ids from `fold`'s tokenizer (`fold/modelfold/src/text.rs`,

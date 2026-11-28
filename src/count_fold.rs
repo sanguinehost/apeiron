@@ -374,9 +374,9 @@ impl CountFold {
             (count as f64 + self.alpha) / (self.total as f64 + self.alpha * f64::from(self.vocab));
         let depth_max = self.filled.min(self.order - 1);
         let contexts = self.context_keys(depth_max);
-        for depth in 1..=depth_max {
+        for (depth, &key) in contexts.iter().enumerate().take(depth_max + 1).skip(1) {
             let level = &self.levels[depth];
-            let context = self.cell_context(depth, contexts[depth]);
+            let context = self.cell_context(depth, key);
             let total = table_get(&level.totals, context);
             if total <= 0 {
                 continue;
@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn the_sampler_matches_the_read() {
-        let mut model = fold(3, b"aababcabcdabcde aababcabcdabcde aababcabcdabcde");
+        let model = fold(3, b"aababcabcdabcde aababcabcdabcde aababcabcdabcde");
         let read = model.distribution();
         let mut state = 0x2545_F491_4F6C_DD1Du64;
         let mut hits = [0u32; 256];
