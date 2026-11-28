@@ -243,12 +243,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("pretok") => pretok(&args),
         Some("repeat") => repeat(&args),
         Some("mix") => mix(&args),
+        Some("deepcuts") => deepcuts(&args),
         Some("run") => run(&args),
         _ => {
             eprintln!(
                 "usage: token_bank pretok --file F --tokenizer T --bytes N --cap V --out O\n\
                  \x20      token_bank repeat --fit F --val V [--tokenizer T]\n\
-                 \x20      token_bank mix --fit F --val V --tokenizer T [--kn 3] [--sample 8]
+                 \x20      token_bank mix --fit F --val V --tokenizer T [--kn 3] [--sample 8]\n\
+                 \x20      token_bank deepcuts --fit F [--kn 4] [--threads N] [--cuts 2,3,4]
 \
                  \x20      token_bank run --fit F --val V --tokenizer T [--heads 24] [--bits 21] \n\
                  \x20                      [--threads N] [--kn 3] [--cache] [--cache-window N] \n\
@@ -498,6 +500,68 @@ fn pretok(args: &[String]) -> Result<(), Box<dyn Error>> {
         text_bytes as f64 / 1e6 / started.elapsed().as_secs_f64(),
         started.elapsed().as_secs_f64()
     );
+    Ok(())
+}
+
+/// The deepest level's context-total distribution: the sizing read for a pruned fit.
+///
+/// One walk and one table per shard, no pair table. `observations` at a cut is an upper bound on
+/// the pair count a [`TokenKn::fit_pruned_parallel`] at that cut would merge, so the cut is chosen
+/// from measured numbers before the fit allocates its pairs.
+fn deepcuts(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut fit_path = String::new();
+    let mut order = 4usize;
+    let mut threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let mut cuts: Vec<u32> = vec![2, 3, 4, 6, 8, 16, 32];
+    let mut it = args.iter().skip(2);
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--fit" => fit_path.clone_from(value()?),
+            "--kn" => order = value()?.parse()?,
+            "--threads" => threads = value()?.parse()?,
+            "--cuts" => {
+                cuts = value()?
+                    .split(',')
+                    .map(str::parse)
+                    .collect::<Result<Vec<u32>, _>>()?;
+            }
+            _ => return Err(format!("unknown flag {flag}").into()),
+        }
+    }
+    if fit_path.is_empty() || !(2..=MAX_ORDER).contains(&order) || threads == 0 || cuts.is_empty() {
+        return Err("deepcuts needs --fit and an order in 2..=8".into());
+    }
+    let fit = read_u32s(&fit_path)?;
+    let mut vocab = 1u32;
+    for &token in &fit {
+        if token != u32::MAX {
+            vocab = vocab.max(token + 1);
+        }
+    }
+    let ranges = doc_ranges(&fit);
+    let docs: Vec<&[u32]> = ranges.iter().map(|&(a, b)| &fit[a..b]).collect();
+    let kn = TokenKn::with_shards(
+        order,
+        vocab,
+        apeiron::token_kn::DEFAULT_ALPHA,
+        apeiron::token_kn::DEFAULT_DISCOUNT,
+        threads,
+    )
+    .ok_or("KN order outside the domain")?;
+    println!(
+        "deepcuts: order {order}, {} docs, {vocab} symbols, {} tokens",
+        docs.len(),
+        fit.len() - docs.len()
+    );
+    let started = Instant::now();
+    let report = kn
+        .deepest_context_cuts(&docs, threads, &cuts)
+        .ok_or("deepcuts token outside the alphabet")?;
+    for (cut, contexts, observations) in report {
+        println!("cut {cut:>3}: {contexts} contexts, {observations} observations");
+    }
+    println!("deepcuts: {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
 }
 

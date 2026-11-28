@@ -885,35 +885,57 @@ impl TokenKn {
         let vocab = self.vocab;
 
         // Pass one: the total observations of every deepest-level context.
-        let estimate = pair_entries(tokens, PAIR_BASE[deepest - 1]) * 1.02 / shards as f64;
-        let mut totals: Vec<PairTable> = (0..shards)
-            .map(|_| PairTable::with_slots(slots_for(estimate * 8.0 / 7.0)))
-            .collect();
-        if threads <= 1 || shards == 1 {
-            count_deep_contexts(&mut totals, None, mask, keying, order, vocab, deepest, docs)?;
-        } else {
-            count_deep_contexts_parallel(&mut totals, mask, keying, order, vocab, deepest, docs)?;
-        }
+        let pass_one = std::time::Instant::now();
+        let totals = self.count_deep_totals(docs, threads, tokens)?;
+        eprintln!(
+            "pruned fit: first walk {:.1}s",
+            pass_one.elapsed().as_secs_f64()
+        );
 
-        // Keep the contexts that passed the threshold. The pair count is only known after the
-        // second walk, so size the deepest pair table from the measured distinct-successor mean
-        // and let one growth cover a larger one.
-        let mut filters: Vec<PairTable> = (0..shards).map(|_| PairTable::with_slots(16)).collect();
-        let mut kept: u64 = 0;
+        // Keep the contexts that passed the threshold. Count them first so every filter table is
+        // allocated once at its final size: growing a table while inserting rehashes it at 7/8
+        // load, which measured minutes on one core at 200M tokens.
+        let started = std::time::Instant::now();
+        let mut per_shard = vec![0u64; shards];
+        let mut observations: u64 = 0;
+        for (shard, table) in totals.iter().enumerate() {
+            table.for_each_live(|_key, count| {
+                if count >= deep_min_total {
+                    per_shard[shard] += 1;
+                    observations += u64::from(count);
+                }
+            });
+        }
+        let kept: u64 = per_shard.iter().sum();
+        let mut filters: Vec<PairTable> = per_shard
+            .iter()
+            .map(|&count| PairTable::with_slots(slots_for(count as f64 * 8.0 / 7.0 * 1.02)))
+            .collect();
         for (shard, table) in totals.iter().enumerate() {
             table.for_each_live(|key, count| {
                 if count >= deep_min_total {
                     filters[shard].insert(key, 1);
-                    kept += 1;
                 }
             });
         }
         drop(totals);
+        eprintln!(
+            "pruned fit: {kept} contexts at cut {deep_min_total}, {observations} observations, mean {:.1}",
+            observations as f64 / kept.max(1) as f64
+        );
+        eprintln!(
+            "pruned fit: filters {:.1}s",
+            started.elapsed().as_secs_f64()
+        );
+        let second = std::time::Instant::now();
 
         for shard in &mut self.shards {
             for depth in 1..self.order {
                 let (pairs, contexts) = if depth == deepest {
-                    let pairs = kept as f64 * DEEP_PAIRS_PER_CONTEXT / shards as f64;
+                    // The pair count is only known after the second walk; the measured
+                    // pairs-per-observation law sizes the table from the first walk's totals.
+                    let mean = observations as f64 / kept.max(1) as f64;
+                    let pairs = observations as f64 * deep_pair_ratio(mean) / shards as f64;
                     (pairs, kept as f64 / shards as f64)
                 } else {
                     (
@@ -944,7 +966,92 @@ impl TokenKn {
         }
         self.total = total;
         self.reset();
+        eprintln!(
+            "pruned fit: second walk done in {:.1}s",
+            second.elapsed().as_secs_f64()
+        );
         Some(())
+    }
+
+    /// Count each deepest-level context's observations into one table per shard.
+    fn count_deep_totals(
+        &self,
+        docs: &[&[u32]],
+        threads: usize,
+        tokens: u64,
+    ) -> Option<Vec<PairTable>> {
+        let deepest = self.order - 1;
+        let shards = self.shards.len();
+        let estimate = pair_entries(tokens, PAIR_BASE[deepest - 1]) * 1.02 / shards as f64;
+        let mut totals: Vec<PairTable> = (0..shards)
+            .map(|_| PairTable::with_slots(slots_for(estimate * 8.0 / 7.0)))
+            .collect();
+        if threads <= 1 || shards == 1 {
+            count_deep_contexts(
+                &mut totals,
+                None,
+                self.shard_mask,
+                self.keying,
+                self.order,
+                self.vocab,
+                deepest,
+                docs,
+            )?;
+        } else {
+            count_deep_contexts_parallel(
+                &mut totals,
+                self.shard_mask,
+                self.keying,
+                self.order,
+                self.vocab,
+                deepest,
+                docs,
+            )?;
+        }
+        Some(totals)
+    }
+
+    /// The deepest level's context-total distribution, without building the fold.
+    ///
+    /// Returns `(cut, contexts, observations)` for each cut: the deepest-level contexts seen at
+    /// least `cut` times and the observations those contexts account for. `observations` is an
+    /// upper bound on the merged pair count at that cut and the exact bound on the largest
+    /// pruned fit's work. One walk and one table per shard, the same memory as pass one of
+    /// [`TokenKn::fit_pruned_parallel`]; the sizing diagnostic for that fit.
+    ///
+    /// # Complexity
+    ///
+    /// `O(tokens)` posts per worker, `O(tokens)` wall over `threads` workers; `O(contexts)` space
+    /// for the table and `O(contexts · cuts)` for the report scan.
+    #[must_use]
+    pub fn deepest_context_cuts(
+        &self,
+        docs: &[&[u32]],
+        threads: usize,
+        cuts: &[u32],
+    ) -> Option<Vec<(u32, u64, u64)>> {
+        if self.order == 1 || cuts.is_empty() {
+            return None;
+        }
+        let total = docs.iter().try_fold(0i64, |sum, doc| {
+            sum.checked_add(i64::try_from(doc.len()).ok()?)
+        })?;
+        let totals = self.count_deep_totals(docs, threads, u64::try_from(total).ok()?)?;
+        let mut report = vec![(0u32, 0u64, 0u64); cuts.len()];
+        for (slot, &cut) in cuts.iter().enumerate() {
+            let mut contexts = 0u64;
+            let mut observations = 0u64;
+            for table in &totals {
+                table.for_each_live(|_key, count| {
+                    if count >= cut {
+                        contexts += 1;
+                        observations += u64::from(count);
+                    }
+                });
+            }
+            report[slot] = (cut, contexts, observations);
+        }
+        Some(report)
     }
 
     /// The interpolated probability of `token` after the fold's own context.
@@ -1350,10 +1457,16 @@ fn slots_for(entries: f64) -> usize {
     entries.ceil() as usize
 }
 
-/// Distinct successors per deepest-level context retained at `deep_min_total >= 3`, measured at
-/// 1.109B tokens: 236M pairs over 34M 4-gram contexts, 6.9 each. The pruned fit sizes its deepest
-/// pair table from this and grows once if the mean is larger.
-const DEEP_PAIRS_PER_CONTEXT: f64 = 8.0;
+/// Distinct deepest-level pairs per observation, as a function of the retained contexts' mean
+/// total.
+///
+/// Measured on `ClimbMix` at 200M tokens: mean 8.7 → 0.52, 14.2 → 0.48, 19.3 → 0.46, 28.8 → 0.435,
+/// 37.7 → 0.417. The ratio falls more slowly than `1/sqrt(mean)`, so the law floors at 0.40 and the
+/// 1.1 factor covers the scatter. Above mean 20 it over-sizes, which is the safe direction: a
+/// rehash at the largest table would double the peak.
+fn deep_pair_ratio(mean: f64) -> f64 {
+    (1.8 / mean.sqrt()).max(0.40) * 1.1
+}
 
 /// The distinct-pair law measured on `ClimbMix`: `entries(t) = c · t^0.746`.
 ///
@@ -1475,6 +1588,21 @@ mod tests {
         let pruned_mid = pruned.level_stats(2).expect("level exists");
         assert_eq!(exact_mid.contexts, pruned_mid.contexts);
         assert_eq!(exact_mid.pairs, pruned_mid.pairs);
+    }
+
+    #[test]
+    fn the_deepest_context_cuts_count_observations() {
+        let doc = vec![
+            1u32, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 9, 5, 6, 7, 8, 5, 6, 7, 10,
+        ];
+        let docs: Vec<&[u32]> = vec![doc.as_slice()];
+        let model = TokenKn::new(4, 16).expect("in range");
+        let report = model
+            .deepest_context_cuts(&docs, 1, &[2, 3])
+            .expect("token in range");
+        // 18 trigrams, 12 distinct: (5,6,7) four times, three others twice, the rest once.
+        assert_eq!(report[0], (2, 4, 10));
+        assert_eq!(report[1], (3, 1, 4));
     }
 
     #[test]
