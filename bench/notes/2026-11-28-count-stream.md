@@ -338,3 +338,12 @@ reference implementation's; `cargo run --release --example count_stream -- proof
 the Rust harness at order 3 and prints its own walls under `agent-guard`. On the box it reads
 **2.2092 bits/byte** on the last 10 % of `ApeironWord.lean` (593,027 scored bytes, 103-symbol
 alphabet).
+
+## ClimbMix
+
+The corpus-transfer run is `2026-11-28-climbmix.md`: the order-`k` fold (`src/count_fold.rs`,
+which reproduces this note's order-3 stream bit-for-bit), fitted on 4.79 GB of ClimbMix and scored
+on a disjoint 16 MB shard. It is the measurement of the web-text claim these Shakespeare rows
+cannot make, and it carries the published transformer references on the same corpus. The fixed bar
+is `TARGET-climbmix.md`.
+
