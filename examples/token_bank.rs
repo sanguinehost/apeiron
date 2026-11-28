@@ -716,6 +716,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut sweep: Vec<usize> = Vec::new();
     let mut kn_order = 0usize;
     let mut kn_min_total = 1u32;
+    let mut kn_deep_min_total = 1u32;
     let mut cache_flag = false;
     let mut cache_window = CACHE_WINDOW;
     let mut cache_min_count = 1usize;
@@ -735,6 +736,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--threads" => threads = value()?.parse()?,
             "--kn" => kn_order = value()?.parse()?,
             "--kn-min-total" => kn_min_total = value()?.parse()?,
+            "--kn-deep-min-total" => kn_deep_min_total = value()?.parse()?,
             "--cache" => cache_flag = true,
             "--cache-window" => cache_window = value()?.parse()?,
             "--cache-min-count" => cache_min_count = value()?.parse()?,
@@ -765,8 +767,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if kn_order > 8 {
         return Err("--kn outside 0..=8".into());
     }
-    if kn_min_total == 0 {
-        return Err("--kn-min-total must be at least 1".into());
+    if kn_min_total == 0 || kn_deep_min_total == 0 {
+        return Err("--kn-min-total and --kn-deep-min-total must be at least 1".into());
     }
     if cache_flag && (ladder || !sweep.is_empty()) {
         return Err("--cache replaces the per-head sweep; run it without --sweep/--ladder".into());
@@ -914,7 +916,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         )
         .ok_or("KN order outside the packing domain")?;
         let phase = Instant::now();
-        kn.fit_parallel(&fit_docs, threads)
+        kn.fit_pruned_parallel(&fit_docs, threads, kn_deep_min_total)
             .ok_or("KN fit token outside the alphabet")?;
         kn.derive_discounts();
         kn.set_min_total(kn_min_total);
@@ -930,7 +932,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .collect::<Vec<_>>(),
             phase.elapsed().as_secs_f64()
         );
-        println!("kn min total: {kn_min_total}");
+        println!("kn min total: {kn_min_total}, deepest fit cut: {kn_deep_min_total}");
         for depth in 1..kn_order {
             if let Some(stats) = kn.level_stats(depth) {
                 println!(
