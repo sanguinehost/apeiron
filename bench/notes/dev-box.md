@@ -83,7 +83,24 @@ clamps a count down and never raises the 2-job default, so the box's wrapper als
    (482,672,896 B), `nq06-v3.nqp` (53,815,472 B) and `tokenizer.json` (7,031,645 B).
 4. `~/bin/adg`: the box wrapper above. `~/bin/box-gate.sh`: the contributor gate.
 5. `cargo install mdbook --locked` for `mdbook build`/`mdbook test`.
-6. `apt`: `glslc mesa-vulkan-drivers vulkan-tools` (shaderc 2023.8; `llvmpipe`, LLVM 20.1.2).
+6. `apt`: `mesa-vulkan-drivers vulkan-tools` (`llvmpipe`, LLVM 20.1.2). `glslc` is shaderc
+   **v2026.4**, built from source and installed at `/usr/local/bin/glslc`:
+
+   ```sh
+   curl -sSL -o ~/src/shaderc-v2026.4.tar.gz \
+     https://github.com/google/shaderc/archive/refs/tags/v2026.4.tar.gz
+   cd ~/src && tar xzf shaderc-v2026.4.tar.gz && cd shaderc-2026.4
+   python3 utils/git-sync-deps
+   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHADERC_SKIP_TESTS=ON \
+     -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON
+   cmake --build build -j8
+   sudo install -m 755 build/glslc/glslc /usr/local/bin/glslc
+   ```
+
+   Ubuntu's `glslc` 2023.8 errors on `GL_EXT_integer_dot_product` in `coopmat_gemm.comp`, segfaults
+   on `attn_coopmat.comp`, and does not reproduce the committed SPIR-V. v2026.4 compiles all three
+   and reproduces `coopmat_gemm.spv`, `attn_coopmat.spv` and `splitk_reduce.spv` byte-for-byte with
+   the tests' `GLSLC_ARGS`.
 7. `bun` 1.4.5 at `~/.bun/bin`. It runs `bun install --frozen-lockfile` and `bun test` for
    `lrw.com` (36 pass, 0 fail); `sanguine.sh` uses the same toolchain.
 8. `~/Workspace/tools/agent-guard` is a policy shim here; the real script is
