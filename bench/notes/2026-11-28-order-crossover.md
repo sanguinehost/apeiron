@@ -38,7 +38,11 @@ The two doubles that would fit it:
    pairs). Keys then appear once per context, not once per (context, successor), which takes the
    quadrigram level from 61 B to ~14 B per entry and the full order-4 stack to ~8 GB.
 
-Neither is built. Until then order 4 is measured at 200M tokens and unavailable at 1.109B.
+Neither is built. Order 4 did reach 1.109B by a third route instead: a two-pass fit that keeps only
+the 4-gram contexts with total ≥ 12 (9.6M of 226.5M contexts, 727M of 890.7M observations) and
+folds the retained pairs. It measures **1.5214** base and **1.4661** with the wide cache in
+5:39.71 at 16.27 GB (`2026-11-29-pruned-order4.md`). The extrapolation above was right about the
+size of the gain.
 
 ## Artifacts
 

@@ -16,7 +16,8 @@ half only.
 | 24-head hashed bank | 1.109B | 2.0885 | 350 s | 3.3 GB |
 | KN-3, single-discount | 1.109B | 1.5505 | 90.7 s | 11.1 GiB |
 | KN-3 + cache, window 64 | 1.109B | 1.5202 | 86.3 s | 11.3 GiB |
-| KN-3 + cache, window 1024 | 1.109B | **1.5044** | 89.2 s | 13.0 GiB |
+| KN-3 + cache, window 1024 | 1.109B | 1.5044 | 89.2 s | 13.0 GiB |
+| KN-4 pruned (cut 12) + cache, window 1024 | 1.109B | **1.4661** | 159.5 s | 16.3 GB |
 
 The cache is the first mechanism to pay at scale: **−0.0461 b/B** at a 1024-token window, three
 times the window-64 value (−0.0303). It fits to `λ = +0.1672` at 59.24% document coverage and costs
@@ -26,6 +27,12 @@ reference passes behind `--audit` and the tune sample on eight workers it is 4:0
 (`2026-11-28-probe-time.md`). The two hashed bank heads
 it rides on fit to *negative* weights (−0.068, −0.032): at full scale the 8-slot buckets are noise,
 and the gate uses them as evidence against.
+
+Order 4 pays as the crossover predicted: the base read gains **0.0291** (1.5505 → 1.5214) and the
+cache adds 0.0553, for **−0.0383** against order 3 with the same cache. The price is the pruning:
+at 200M tokens cut 12 costs **0.0047** against exact 4-gram counts (1.6152 against 1.6105); the
+full-scale cost is not measurable because the exact level does not fit. The whole probe is 5:38.13
+(mean of three) at 16.27 GB peak, 15.5 GiB against the 16 GiB cap (`2026-11-29-pruned-order4.md`).
 
 ## What the budget allows
 
@@ -50,12 +57,14 @@ the model class the compute can pay for.
 
 ## The measured frontier
 
-With the wide cache the stack is at **1.5044 b/B** on 1.109B fit tokens; the fit is 134 s and the
-whole probe run is 4:01.28.
-The remaining measured lever is order 4: it crosses order 3 at ~100M tokens and is worth 0.011 at
-200M, with an extrapolated 0.03–0.05 at full scale (see `2026-11-28-order-crossover.md`). It does
-not run at 1.109B in the current layout: 61 B per entry needs 35–50 GB. The compact level layout
-that would fit it is the next unit.
+The stack is at **1.4661 b/B** on 1.109B fit tokens: order 4 with the pruned 4-gram level and the
+wide cache. The fit is 202 s and the whole probe run is 5:38.13, the mean of three
+(`2026-11-29-pruned-order4.md`).
+Order 4 crossed order 3 at ~100M tokens, was worth 0.011 at 200M, and delivered 0.0383 at 1.109B.
+The exact 4-gram level does not fit — its context histogram alone is 6.7 GB over 226.5M trigram
+contexts — so the two-pass fit keeps the 9.6M contexts with total ≥ 12, which carry 727M of the
+890M observations. That is the current end of the measured count frontier; the next lever is more
+data, not more order.
 
 ## What the count stack can still reach
 
@@ -67,6 +76,8 @@ every mechanism measured so far lands at a fraction of its literature estimate:
 | modified KN (three discounts) | 0.015–0.025 | 0.0048 |
 | document cache, window 64 | 0.08–0.16 | 0.0303 |
 | document cache, window 1024 | 0.08–0.16 | **0.0461** |
+| order 4, base read | 0.03–0.05 | **0.0291** |
+| order 4 + cache, whole stack | — | **0.0383** |
 | alphabet (32k → 151k) | 0.02–0.05 | 0.0050 |
 | positional match, order 8 | 0.02–0.05 | **−0.0002** |
 
@@ -74,11 +85,10 @@ The match head is the first mechanism measured *below* zero: 0.42% coverage, `λ
 against 1.6496 on the 200 MB pair (`2026-11-28-match-head.md`). Exact 8-token contexts do not repeat
 across ClimbMix documents often enough to matter.
 
-At the measured corpus the stack lands at **1.5044**. Extrapolating the data curve (24× data bought
-0.158; 6.3× more from here buys about 0.09) and adding order 4 at its extrapolated 0.03–0.05 puts a
-larger corpus at **~1.36–1.42**. That is the count frontier on this budget. It is a large improvement
-over the 2.09 bank and a real compression result (5.3× against the 8-bit ceiling), but it is not
-nanochat quality.
+At the measured corpus the stack lands at **1.4661**. Extrapolating the data curve (24× data bought
+0.158; 6.3× more from here buys about 0.09) puts a larger corpus at **~1.37**. That is the count
+frontier on this budget. It is a large improvement over the 2.09 bank and a real compression result
+(5.5× against the 8-bit ceiling), but it is not nanochat quality.
 
 ## The cache window is the cache's main knob
 
@@ -127,16 +137,19 @@ review assigned to "context-bucketed mixing" over nested KN orders.
 ## What would change the answer
 
 - **More compute.** The only measured path to 0.72 is gradient training at `10^4`× this budget.
-- **A different metric.** 0.7185 is bits per *byte* over a 4.32 B/token alphabet; our 1.5044 is
+- **A different metric.** 0.7185 is bits per *byte* over a 4.32 B/token alphabet; our 1.4661 is
   the same unit and the same val shard, so the comparison is like for like.
-- **A larger state budget.** Counts improve with data but the table is already 13.0 GiB at 1.1B
-  tokens; more data, or order 4 on this one, needs a compact level layout before it fits in 16 GiB.
+- **A larger state budget.** Counts improve with data but the table is already 16.3 GB at 1.1B
+  tokens; order 5, or order 4 with exact counts, needs a compact level layout and more than the
+  16 GiB cap.
 
 ## Artifacts
 
 - `bench/notes/2026-11-28-mkn3-shard8-full.out`: 1.5505 base, 90.7 s, 11.1 GiB.
 - `bench/notes/2026-11-28-cache2-full.out`: 1.5202, cache window 64, λ +0.1946.
 - `bench/notes/2026-11-28-cache-w512-full.out`, `-cache-w1024-full.out`: 1.5056 / 1.5044.
+- `bench/notes/2026-11-29-pruned-order4.md`, `-full.out`, `-200m*.out`, `2026-11-29-deepcuts.out`:
+  the 1.4661 order-4 run, the 200M cut ladder and the full-scale cut distribution.
 - `bench/notes/2026-11-28-cache-window.out`: the 200 MB window ladder.
 - `bench/notes/2026-11-28-cache-200.out`, `-mkn3-200.out`: the 200 MB pair.
 - `bench/notes/2026-11-28-neon-direction.md`: the review and the alphabet refutation.
@@ -145,6 +158,7 @@ review assigned to "context-bucketed mixing" over nested KN orders.
 ## What this does not cover
 
 - The depth mixture, measured red in this note; a mixer over orthogonal experts is not.
-- A compact level layout, which would let order 4 or more data fit.
+- The exact 4-gram level: the pruned fit keeps contexts with total ≥ 12 and measures only their
+  discount, so the dropped 18% of observations are outside the result.
 - Any learned residual; the compute bound above is why it cannot be trained here at a useful size.
 - ClimbMix is CC-BY-NC-4.0.

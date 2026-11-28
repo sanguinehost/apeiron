@@ -58,13 +58,15 @@ if the token stream is read from disk instead of held as 10.8 GB of `u32`.
 Order 4 at 1.109B still does not fit unpruned: the 4-gram counts are 6.1 GB and its exact context
 histogram (`FreqMap<u64, ContextStat>`, 25 B/slot over 226.5M contexts) is 6.7 GB. The order-3
 stack is 7.0 GB of state at 1.109B (11.44 GB less the 4.44 GB token stream), so unpruned order 4 is
-19.8 GB. A min-count-pruned two-pass fit keeps the 34M 4-gram contexts seen at least three times
-and the ~236M pairs they own: 3.2 GB of counts and 1.7 GB of histogram at 25 B/slot, 11.9 GB with
-the order-3 stack, or 11.4 GB once the histogram stores `(total, distinct)` at 17 B/slot. Either
-fits the 16 GiB cap; the pruned fit is the next unit.
+19.8 GB. The pruned two-pass fit now measures the alternative: cut 12 keeps 9.6M of the 226.5M
+4-gram contexts and 231.2M pairs, 3.2 GB of counts and 0.42 GB of stats. It scores **1.4661 b/B**
+at **16.27 GB** peak and 5:39.71 for the whole probe (`2026-11-29-pruned-order4.md`). Cut 3 keeps
+42.9M contexts and ~390M pairs: 5.4 GB of counts and 1.7 GB of stats, 14 GB of state on top of the
+4.44 GB token stream, so it does not fit.
 
 ## Artifacts
 
 - `bench/notes/2026-11-28-compact-counts.out`: the three arms, RSS and timings.
+- `bench/notes/2026-11-29-pruned-order4.md`: the pruned order-4 fit this layout enables.
 - `src/token_kn.rs`: `PairTable`, the growth tests, and the pre-sizing law `pair_entries`.
 - ClimbMix shards `00000..00018` train and `00019` val, CC-BY-NC-4.0.
