@@ -276,6 +276,36 @@ impl KnView {
     }
 }
 
+/// The context-count distribution of one level: the sizes a compact layout has to hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LevelStats {
+    /// Distinct contexts at the level (the number of [`ContextStat`] entries).
+    pub contexts: u64,
+    /// Distinct `(context, successor)` pairs (the number of count entries).
+    pub pairs: u64,
+    /// Contexts seen exactly once.
+    pub once: u64,
+    /// Contexts seen exactly twice.
+    pub twice: u64,
+    /// Contexts seen more than twice.
+    pub more: u64,
+    /// Pairs whose context was seen at least twice; a layout that drops singleton contexts keeps
+    /// this many pairs.
+    pub repeated_pairs: u64,
+    /// Contexts seen at least twice.
+    pub contexts_ge2: u64,
+    /// Pairs whose context was seen at least twice.
+    pub pairs_ge2: u64,
+    /// Contexts seen at least three times.
+    pub contexts_ge3: u64,
+    /// Pairs whose context was seen at least three times.
+    pub pairs_ge3: u64,
+    /// Contexts seen at least four times.
+    pub contexts_ge4: u64,
+    /// Pairs whose context was seen at least four times.
+    pub pairs_ge4: u64,
+}
+
 /// The order-`k` Kneser–Ney fold over one token stream.
 #[derive(Clone, Debug)]
 pub struct TokenKn {
@@ -286,6 +316,12 @@ pub struct TokenKn {
     /// How a key is formed: packed when `order · symbol_bits ≤ 64`, else hashed.
     keying: Keying,
     alpha: f64,
+    /// A level whose context total is below this is treated as unseen (the read stops).
+    ///
+    /// `1` is exact interpolated KN. `2` drops singleton contexts: their successor gets
+    /// `(1 − D) + D·p_lower` from the exact read, while the pruned read keeps `p_lower`. The
+    /// difference is the estimate a compact layout gives up to avoid storing the singleton level.
+    min_total: u32,
     /// `shards[s][d]` is the `(d + 1)`-gram level of shard `s`; `shards[s][0]` is the unigram.
     ///
     /// An entry belongs to the shard of its *context*, so every successor of a context and that
@@ -374,6 +410,7 @@ impl TokenKn {
             symbol_bits,
             keying,
             alpha,
+            min_total: 1,
             shards,
             shard_mask: count - 1,
             ctx: KnContext::default(),
@@ -437,6 +474,67 @@ impl TokenKn {
             .first()
             .and_then(|shard| shard.get(depth))
             .map(|level| level.discount)
+    }
+
+    /// The context total below which a level is treated as unseen: `1` is exact KN.
+    #[must_use]
+    pub const fn min_total(&self) -> u32 {
+        self.min_total
+    }
+
+    /// Drop every context seen fewer than `min_total` times from the read.
+    ///
+    /// The counts stay in the tables; this changes the read, not the fit. `1` restores exact KN,
+    /// `2` is the pruned model a compact level layout can store without singletons.
+    pub fn set_min_total(&mut self, min_total: u32) {
+        self.min_total = min_total.max(1);
+    }
+
+    /// The context-count distribution at `depth`, summed over the shards.
+    ///
+    /// `depth == 0` has no context entries; its counts are the unigram's distinct tokens. The
+    /// method walks every [`ContextStat`] of the level, so it is `O(contexts)` and is a sizing
+    /// diagnostic, not part of the read.
+    #[must_use]
+    pub fn level_stats(&self, depth: usize) -> Option<LevelStats> {
+        let shards = self.shards.first()?;
+        shards.get(depth)?;
+        if depth == 0 {
+            let pairs = self.shards.first()?[0].counts.len() as u64;
+            return Some(LevelStats {
+                contexts: pairs,
+                pairs,
+                ..LevelStats::default()
+            });
+        }
+        let mut stats = LevelStats::default();
+        for shard in &self.shards {
+            let level = &shard[depth];
+            stats.pairs += level.counts.len() as u64;
+            for stat in level.stats.values() {
+                stats.contexts += 1;
+                match stat.total {
+                    0 | 1 => stats.once += 1,
+                    2 => stats.twice += 1,
+                    _ => stats.more += 1,
+                }
+                if stat.total >= 2 {
+                    let distinct = u64::from(stat.n1) + u64::from(stat.n2) + u64::from(stat.n3);
+                    stats.repeated_pairs += distinct;
+                    stats.contexts_ge2 += 1;
+                    stats.pairs_ge2 += distinct;
+                }
+                if stat.total >= 3 {
+                    stats.contexts_ge3 += 1;
+                    stats.pairs_ge3 += u64::from(stat.n1) + u64::from(stat.n2) + u64::from(stat.n3);
+                }
+                if stat.total >= 4 {
+                    stats.contexts_ge4 += 1;
+                    stats.pairs_ge4 += u64::from(stat.n1) + u64::from(stat.n2) + u64::from(stat.n3);
+                }
+            }
+        }
+        Some(stats)
     }
 
     /// The number of context tokens currently held (`0..=order - 1`).
@@ -655,7 +753,7 @@ impl TokenKn {
             .skip(1)
         {
             let stat = view.stat[depth];
-            if stat.total == 0 {
+            if stat.total < self.min_total {
                 break;
             }
             let total = f64::from(stat.total);
@@ -696,6 +794,20 @@ impl TokenKn {
             let discounts = estimates(&n);
             for shard in &mut self.shards {
                 shard[depth].discount = discounts;
+            }
+        }
+    }
+
+    /// Collapse each level's three discounts to its first: the single-`D` read a compact layout
+    /// stores (`backoff = D·distinct/total`).
+    ///
+    /// Measured identical to the three-discount read at 1.109B tokens; at 200M it is the cost of
+    /// dropping the `n1, n2, n3` histogram from the state.
+    pub fn collapse_discounts(&mut self) {
+        for shard in &mut self.shards {
+            for level in &mut shard[1..] {
+                level.discount[1] = level.discount[0];
+                level.discount[2] = level.discount[0];
             }
         }
     }
@@ -964,6 +1076,36 @@ mod tests {
         assert_eq!(model.context_len(), 3);
         assert_eq!(model.table_len()[3], 4);
         assert!((mass(&model) - 1.0).abs() < 1e-9, "{}", mass(&model));
+    }
+
+    #[test]
+    fn a_min_total_skips_singleton_contexts_and_level_stats_count_them() {
+        // `0 1 0 1`: context `0` was seen twice with successor 1; context `1` was seen once with
+        // successor 0. The fold ends on context `1`, so the read of 0 is a singleton context.
+        let mut model = fold(2, &[0, 1, 0, 1]);
+        let stats = model.level_stats(1).expect("bigram level");
+        assert_eq!(
+            (
+                stats.contexts,
+                stats.pairs,
+                stats.once,
+                stats.twice,
+                stats.repeated_pairs
+            ),
+            (2, 2, 1, 1, 1)
+        );
+        let conditioned = model.read(0).expect("in range");
+        model.set_min_total(2);
+        let unigram = {
+            let mut empty = model.clone();
+            empty.reset();
+            empty.read(0).expect("in range")
+        };
+        assert_eq!(
+            model.read(0).expect("in range").to_bits(),
+            unigram.to_bits()
+        );
+        assert!(conditioned > unigram, "{conditioned} <= {unigram}");
     }
 
     #[test]
