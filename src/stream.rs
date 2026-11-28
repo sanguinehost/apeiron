@@ -16,6 +16,11 @@
 //! `(S + V, z + N)`; [`Channel::Lower`] is `ringUpper (-1)`, equivalently `ringLower 1`, giving
 //! `(S - V, z - N)`. The two channel reads multiply to the norm form,
 //! `ringNormForm_eq_upper_mul_lower`.
+//!
+//! [`Gram`] is the sibling training statistic: the same `(k, v)` pushes complete the Gram of the
+//! design row `[k, 1]` (`Σ k²`, `Σ k·v`, `Σ v²`, `Σ k`, `Σ v`, `Σ 1`), and [`Gram::read`] solves
+//! the scalar linear readout once from the normal equations. It is not a projection path and it
+//! does not change the four-lane state.
 
 use crate::cell::{Cell, Sigma};
 
@@ -124,6 +129,206 @@ impl Parabolic {
             ),
         };
         Some((num, den))
+    }
+}
+
+/// The six checked `i128` sufficient statistics of the scalar linear readout `v ≈ a·k + b`.
+///
+/// The lanes are `n = Σ 1`, `sk = Σ k`, `sv = Σ v`, `skk = Σ k²`, `skv = Σ k·v` and
+/// `svv = Σ v²`. They are the Gram of the design row `[k, 1]` and its cross terms with `v`;
+/// [`Gram::read`] solves the normal equations once. The accumulator is a sibling of
+/// [`Parabolic`], not a field of it, so the four-lane stream state and its container measurement
+/// stand.
+///
+/// The Lean specification is `Nous.Model.GramReadout` (`gramScan_eq`, `solveA_normal`,
+/// `solveB_normal`), written before this body. It is an unbuilt `anchor`: the Rust body is not
+/// extracted, so no theorem refines it yet.
+///
+/// Every lane is checked `i128`; a refused push leaves the accumulator unchanged. The sufficient
+/// domain for the read is `|k|, |v| < 2²⁵` and `n < 2²⁵`: then `skk`, `skv` and `svv` are below
+/// `2⁷⁵`, `sk` and `sv` below `2⁵⁰`, `|det|` and `|a_num|` below `2¹⁰¹`, and `|b_num|` below
+/// `2¹²⁶`, inside `i128`. The binding term is `b_num`: its products are `2^{2b+3a}` for `n < 2^b` and
+/// `|k|, |v| < 2^a`, and `2·25 + 3·25 = 125`. A value outside that domain may still accumulate
+/// and read; the checked operations are the authority, not the bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[allow(
+    clippy::similar_names,
+    reason = "`sk`/`sv` and `skk`/`skv`/`svv` are the standard moment names (sum k, sum v, sum k², \
+              sum k·v, sum v²); renaming them would hide the normal equations"
+)]
+pub struct Gram {
+    /// The token count `Σ 1`.
+    pub n: i128,
+    /// The first moment `Σ k`.
+    pub sk: i128,
+    /// The target moment `Σ v`.
+    pub sv: i128,
+    /// The Gram diagonal `Σ k²`.
+    pub skk: i128,
+    /// The Gram cross term `Σ k·v`.
+    pub skv: i128,
+    /// The target square `Σ v²`.
+    pub svv: i128,
+}
+
+impl Gram {
+    /// The empty accumulator.
+    pub const ZERO: Self = Self {
+        n: 0,
+        sk: 0,
+        sv: 0,
+        skk: 0,
+        skv: 0,
+        svv: 0,
+    };
+
+    /// Add one `(k, v)` token, widening the stream's `i64` carrier to the `i128` lanes.
+    ///
+    /// This is the production entry: it delegates to the checked [`Gram::push_wide`] body, so the
+    /// i64 and i128 lanes are the same arithmetic. `None` on overflow, with the state unchanged.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space: one widening and the six checked lanes of [`Gram::push_wide`].
+    pub fn push(&mut self, k: i64, v: i64) -> Option<()> {
+        self.push_wide(i128::from(k), i128::from(v))
+    }
+
+    /// Add one `(k, v)` token to the six `i128` lanes: the body [`Gram::push`] delegates to.
+    ///
+    /// Every product and sum is checked. All six candidate lanes are computed before any is
+    /// stored, so a refusal leaves the accumulator unchanged.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space: three checked products and six checked adds.
+    pub fn push_wide(&mut self, k: i128, v: i128) -> Option<()> {
+        let kk = k.checked_mul(k)?;
+        let kv = k.checked_mul(v)?;
+        let vv = v.checked_mul(v)?;
+        let n = self.n.checked_add(1)?;
+        let sk = self.sk.checked_add(k)?;
+        let sv = self.sv.checked_add(v)?;
+        let skk = self.skk.checked_add(kk)?;
+        let skv = self.skv.checked_add(kv)?;
+        let svv = self.svv.checked_add(vv)?;
+        self.n = n;
+        self.sk = sk;
+        self.sv = sv;
+        self.skk = skk;
+        self.skv = skv;
+        self.svv = svv;
+        Some(())
+    }
+
+    /// Solve the normal equations once and return the exact weights as a common denominator.
+    ///
+    /// `a = a_num / det` and `b = b_num / det`, with `det > 0` after normalisation. `None` when
+    /// the design is singular (`det = 0`, including an empty accumulator) or when a product leaves
+    /// `i128`; no rounding is performed.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space: six checked products, three checked sums and a sign normalisation.
+    #[must_use]
+    pub fn read(&self) -> Option<GramWeights> {
+        let det = self
+            .n
+            .checked_mul(self.skk)?
+            .checked_sub(self.sk.checked_mul(self.sk)?)?;
+        if det == 0 {
+            return None;
+        }
+        let a_num = self
+            .n
+            .checked_mul(self.skv)?
+            .checked_sub(self.sk.checked_mul(self.sv)?)?;
+        let b_num = self
+            .skk
+            .checked_mul(self.sv)?
+            .checked_sub(self.sk.checked_mul(self.skv)?)?;
+        if det < 0 {
+            return Some(GramWeights {
+                a_num: a_num.checked_neg()?,
+                b_num: b_num.checked_neg()?,
+                det: det.checked_neg()?,
+            });
+        }
+        Some(GramWeights { a_num, b_num, det })
+    }
+
+    /// The token count `Σ 1`.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space.
+    #[must_use]
+    pub const fn count(&self) -> i128 {
+        self.n
+    }
+
+    /// The Gram diagonal `Σ k²`, the stream's contribution to a calibration diagonal.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space.
+    #[must_use]
+    pub const fn diagonal(&self) -> i128 {
+        self.skk
+    }
+}
+
+/// The exact solution of the normal equations, as a common denominator: `a = a_num / det` and
+/// `b = b_num / det`. [`Gram::read`] normalises `det` positive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GramWeights {
+    /// The slope numerator.
+    pub a_num: i128,
+    /// The intercept numerator.
+    pub b_num: i128,
+    /// The common denominator, positive.
+    pub det: i128,
+}
+
+impl GramWeights {
+    /// The slope `a` as `f64`: a display and scoring aid, not the exact read.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space.
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "the f64 form is a scoring aid; the exact read is `a_num` over `det`"
+    )]
+    pub fn a(self) -> f64 {
+        self.a_num as f64 / self.det as f64
+    }
+
+    /// The intercept `b` as `f64`: a display and scoring aid, not the exact read.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space.
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "the f64 form is a scoring aid; the exact read is `b_num` over `det`"
+    )]
+    pub fn b(self) -> f64 {
+        self.b_num as f64 / self.det as f64
+    }
+
+    /// The numerator of `a·k + b` over `det`, or `None` when the product leaves `i128`.
+    ///
+    /// # Complexity
+    ///
+    /// `O(1)` time and space: one checked multiply and one checked add.
+    #[must_use]
+    pub fn predict_numerator(self, k: i64) -> Option<i128> {
+        self.a_num
+            .checked_mul(i128::from(k))?
+            .checked_add(self.b_num)
     }
 }
 
@@ -385,5 +590,257 @@ mod tests {
         let before_lanes = lanes;
         assert_eq!(lanes.push(1, 0), None);
         assert_eq!(lanes, before_lanes, "the den lane sum overflowed");
+    }
+
+    /// The pairwise Gram in `i128`, the oracle for [`Gram::push`].
+    fn gram_pairwise(pairs: &[(i64, i64)]) -> Gram {
+        let mut g = Gram::ZERO;
+        for &(k, v) in pairs {
+            let k = i128::from(k);
+            let v = i128::from(v);
+            g.n += 1;
+            g.sk += k;
+            g.sv += v;
+            g.skk += k * k;
+            g.skv += k * v;
+            g.svv += v * v;
+        }
+        g
+    }
+
+    /// The state after pushing every pair in order.
+    fn gram_pushed(pairs: &[(i64, i64)]) -> Gram {
+        let mut g = Gram::ZERO;
+        for &(k, v) in pairs {
+            assert_eq!(g.push(k, v), Some(()));
+        }
+        g
+    }
+
+    #[test]
+    fn gram_empty_refuses_the_read() {
+        assert_eq!(Gram::ZERO.read(), None);
+        assert_eq!(Gram::default().read(), None);
+        assert_eq!(Gram::ZERO.count(), 0);
+        assert_eq!(Gram::ZERO.diagonal(), 0);
+    }
+
+    #[test]
+    fn gram_accumulates_the_pairwise_sums() {
+        let pairs = [(2i64, 3i64), (-1, 4), (5, -2), (0, 7), (-3, -6)];
+        let g = gram_pushed(&pairs);
+        assert_eq!(g, gram_pairwise(&pairs));
+        assert_eq!(g.count(), 5);
+        assert_eq!(g.diagonal(), 39);
+    }
+
+    #[test]
+    fn gram_read_satisfies_the_normal_equations() {
+        let g = gram_pushed(&[(2i64, 3i64), (-1, 4), (5, -2), (0, 7), (-3, -6)]);
+        let w = g.read().expect("the normal matrix is invertible");
+        let lhs_a = g
+            .skk
+            .checked_mul(w.a_num)
+            .expect("small values")
+            .checked_add(g.sk.checked_mul(w.b_num).expect("small values"))
+            .expect("small values");
+        assert_eq!(lhs_a, g.skv.checked_mul(w.det).expect("small values"));
+        let lhs_b =
+            g.sk.checked_mul(w.a_num)
+                .expect("small values")
+                .checked_add(g.n.checked_mul(w.b_num).expect("small values"))
+                .expect("small values");
+        assert_eq!(lhs_b, g.sv.checked_mul(w.det).expect("small values"));
+        assert!(w.det > 0, "the read normalises the determinant positive");
+    }
+
+    #[test]
+    fn gram_read_is_exact_on_a_known_line() {
+        let mut g = Gram::ZERO;
+        for (k, v) in [(0i64, 5i64), (1, 8), (2, 11), (3, 14)] {
+            assert_eq!(g.push(k, v), Some(()));
+        }
+        let w = g.read().expect("distinct keys");
+        assert_eq!(w.a_num, 3 * w.det, "the slope is 3");
+        assert_eq!(w.b_num, 5 * w.det, "the intercept is 5");
+        assert_eq!(w.predict_numerator(7), Some(26 * w.det));
+    }
+
+    #[test]
+    fn gram_singular_design_refuses() {
+        let mut g = Gram::ZERO;
+        assert_eq!(g.push(1, 2), Some(()));
+        assert_eq!(g.push(1, 4), Some(()));
+        assert_eq!(g.read(), None, "two identical keys have no slope");
+    }
+
+    #[test]
+    fn gram_read_is_permutation_invariant() {
+        let pairs = [(2i64, 3i64), (-1, 4), (5, -2), (0, 7), (-3, -6)];
+        let base = gram_pushed(&pairs);
+        let want = base.read().expect("distinct keys");
+        let perms = permutations(pairs.len());
+        assert_eq!(perms.len(), 120);
+        for order in perms {
+            let mut g = Gram::ZERO;
+            for &at in &order {
+                let (k, v) = pairs[at];
+                assert_eq!(g.push(k, v), Some(()));
+            }
+            assert_eq!(g, base, "the lanes depend on the order");
+            assert_eq!(g.read(), Some(want), "the read depends on the order");
+        }
+    }
+
+    #[test]
+    fn gram_push_refuses_each_overflowing_lane() {
+        let cases = [
+            (
+                Gram {
+                    n: i128::MAX,
+                    ..Gram::ZERO
+                },
+                0i64,
+                0i64,
+            ),
+            (
+                Gram {
+                    sk: i128::MAX,
+                    ..Gram::ZERO
+                },
+                1,
+                0,
+            ),
+            (
+                Gram {
+                    sv: i128::MAX,
+                    ..Gram::ZERO
+                },
+                0,
+                1,
+            ),
+            (
+                Gram {
+                    skk: i128::MAX,
+                    ..Gram::ZERO
+                },
+                2,
+                0,
+            ),
+            (
+                Gram {
+                    skv: i128::MAX,
+                    ..Gram::ZERO
+                },
+                1,
+                2,
+            ),
+            (
+                Gram {
+                    svv: i128::MAX,
+                    ..Gram::ZERO
+                },
+                0,
+                2,
+            ),
+        ];
+        for (mut g, k, v) in cases {
+            let before = g;
+            assert_eq!(g.push(k, v), None, "k {k}, v {v}");
+            assert_eq!(g, before, "the state changed on a refused push");
+        }
+    }
+
+    #[test]
+    fn gram_wide_refuses_a_product_that_leaves_i128() {
+        let mut g = Gram::ZERO;
+        assert_eq!(g.push_wide(i128::MAX, 0), None, "k² leaves i128");
+        assert_eq!(g, Gram::ZERO);
+        assert_eq!(g.push_wide(0, i128::MAX), None, "v² leaves i128");
+        assert_eq!(g, Gram::ZERO);
+    }
+
+    #[test]
+    fn gram_read_refuses_when_the_determinant_leaves_i128() {
+        let mut g = Gram::ZERO;
+        assert_eq!(g.push(i64::MAX, 0), Some(()));
+        assert_eq!(g.push(i64::MIN, 0), Some(()));
+        // `n·Σk² = 2·(MAX² + MIN²)` is above `i128::MAX`; the lanes themselves fit.
+        assert_eq!(g.read(), None);
+    }
+
+    #[test]
+    fn gram_boundary_products_fit() {
+        let mut g = Gram::ZERO;
+        assert_eq!(g.push(i64::MAX, i64::MAX), Some(()));
+        let max = i128::from(i64::MAX);
+        assert_eq!(g.skk, max * max);
+        assert_eq!(g.skv, max * max);
+        assert_eq!(g.svv, max * max);
+        assert_eq!(g.read(), None, "one token has no slope");
+        assert_eq!(g.push(i64::MIN, i64::MIN), Some(()));
+        let min = i128::from(i64::MIN);
+        assert_eq!(g.skk, max * max + min * min);
+        assert_eq!(g.skv, max * max + min * min);
+        assert_eq!(g.svv, max * max + min * min);
+    }
+
+    /// The narrow `i64` twin: the same six lanes at the width the old state would have used.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    struct Gram64 {
+        n: i64,
+        sk: i64,
+        sv: i64,
+        skk: i64,
+        skv: i64,
+        svv: i64,
+    }
+
+    impl Gram64 {
+        fn push(&mut self, k: i64, v: i64) -> Option<()> {
+            let kk = k.checked_mul(k)?;
+            let kv = k.checked_mul(v)?;
+            let vv = v.checked_mul(v)?;
+            let n = self.n.checked_add(1)?;
+            let sk = self.sk.checked_add(k)?;
+            let sv = self.sv.checked_add(v)?;
+            let skk = self.skk.checked_add(kk)?;
+            let skv = self.skv.checked_add(kv)?;
+            let svv = self.svv.checked_add(vv)?;
+            self.n = n;
+            self.sk = sk;
+            self.sv = sv;
+            self.skk = skk;
+            self.skv = skv;
+            self.svv = svv;
+            Some(())
+        }
+    }
+
+    #[test]
+    fn gram_i64_twin_agrees_on_the_shared_domain() {
+        let pairs = [(2i64, 3i64), (-1, 4), (5, -2), (0, 7), (-3, -6)];
+        let mut wide = Gram::ZERO;
+        let mut narrow = Gram64::default();
+        for &(k, v) in &pairs {
+            assert_eq!(wide.push(k, v), Some(()));
+            assert_eq!(narrow.push(k, v), Some(()));
+        }
+        assert_eq!(
+            (wide.n, wide.sk, wide.sv, wide.skk, wide.skv, wide.svv),
+            (
+                i128::from(narrow.n),
+                i128::from(narrow.sk),
+                i128::from(narrow.sv),
+                i128::from(narrow.skk),
+                i128::from(narrow.skv),
+                i128::from(narrow.svv),
+            )
+        );
+        // The widening is the point: `MAX²` leaves the i64 twin and fits the i128 lanes.
+        let mut wide = Gram::ZERO;
+        let mut narrow = Gram64::default();
+        assert_eq!(narrow.push(i64::MAX, 0), None);
+        assert_eq!(wide.push(i64::MAX, 0), Some(()));
     }
 }
