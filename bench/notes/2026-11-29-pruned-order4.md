@@ -1,8 +1,9 @@
 # Pruned order 4 at 1.109B: 1.4661 b/B in 5:38, 15.5 GiB
 
 Order 4's full-scale state did not fit because the 4-gram level needs about 20 GB with its exact
-context histogram. A two-pass fit that keeps only the 4-gram contexts observed at least 12 times
-fits the same corpus in **15.5 GiB** and scores **1.4661 b/B**, 0.0383 better than order 3 with
+context histogram (arithmetic from the 200M exact run, not measured at 1.109B). A two-pass fit
+that keeps only the 4-gram contexts observed at least 12 times fits the same corpus in
+**15.5 GiB** and scores **1.4661 b/B**, 0.0383 better than order 3 with
 the same cache. The base 4-gram read is **1.5214** against order 3's 1.5505; the cache adds 0.0553
 on top.
 
@@ -106,8 +107,8 @@ the extrapolated estimate; the measured ratio and the deeper cut are what make t
   cap, so that run needs a streamed reader. It is not measured.
 - 0.7185 remains 0.75 b/B away. This is a count model on 8 vCPU; the measured count ceiling of
   ~1.15–1.40 still stands, and 0.7–0.9 is not in that class.
-- The exact 4-gram level at 1.109B stays out of reach: its histogram alone is 6.7 GB over 226.5M
-  contexts, and the exact pair table is 445M entries.
+- The exact 4-gram level at 1.109B stays out of reach: its histogram alone is about 6.7 GB over
+  226.5M contexts, and the exact pair table is an estimated 445M entries.
 
 ## Artifacts
 

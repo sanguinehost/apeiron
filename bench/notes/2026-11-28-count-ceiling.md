@@ -61,8 +61,8 @@ The stack is at **1.4661 b/B** on 1.109B fit tokens: order 4 with the pruned 4-g
 wide cache. The fit is 202 s and the whole probe run is 5:38.13, the mean of three
 (`2026-11-29-pruned-order4.md`).
 Order 4 crossed order 3 at ~100M tokens, was worth 0.011 at 200M, and delivered 0.0383 at 1.109B.
-The exact 4-gram level does not fit — its context histogram alone is 6.7 GB over 226.5M trigram
-contexts — so the two-pass fit keeps the 9.6M contexts with total ≥ 12, which carry 727M of the
+The exact 4-gram level does not fit — its context histogram alone is about 6.7 GB over 226.5M
+trigram contexts — so the two-pass fit keeps the 9.6M contexts with total ≥ 12, which carry 727M of the
 890M observations. That is the current end of the measured count frontier; the next lever is more
 data, not more order.
 
