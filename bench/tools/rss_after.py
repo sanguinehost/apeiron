@@ -30,6 +30,7 @@ def main():
     command = sys.argv[2:]
     log = open(log_path, "w")
     child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+    wall = time.monotonic()
     started = False
     peak_rss = 0.0
     peak_anon = 0.0
@@ -52,7 +53,8 @@ def main():
     print(
         f"inference peak VmRSS {peak_rss:.1f} MiB, RssAnon {peak_anon:.1f} MiB; "
         f"last {last.get('VmRSS', 0.0):.1f}/{last.get('RssAnon', 0.0):.1f}; "
-        f"whole-run VmHWM {last.get('VmHWM', 0.0):.1f} MiB; exit {code}"
+        f"whole-run VmHWM {last.get('VmHWM', 0.0):.1f} MiB; "
+        f"wall {time.monotonic() - wall:.2f} s; exit {code}"
     )
     sys.exit(code)
 
