@@ -62,6 +62,10 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut depth_experts = 0usize;
     let mut dump_path: Option<String> = None;
     let mut class_k = 0usize;
+    let mut plan_k = 0usize;
+    let mut plan_dims = 16usize;
+    let mut plan_iters = 3usize;
+    let mut plan_alpha = 1.0f64;
     let mut reverse = false;
     let mut count_attn = false;
     let mut token_gate_flag = false;
@@ -196,6 +200,10 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--depth-experts" => depth_experts = value()?.parse()?,
             "--dump" => dump_path = Some(value()?.clone()),
             "--class-k" => class_k = value()?.parse()?,
+            "--plan-k" => plan_k = value()?.parse()?,
+            "--plan-dims" => plan_dims = value()?.parse()?,
+            "--plan-iters" => plan_iters = value()?.parse()?,
+            "--plan-alpha" => plan_alpha = value()?.parse()?,
             "--reverse" => reverse = true,
             "--count-attn" => count_attn = true,
             "--token-gate" => token_gate_flag = true,
@@ -407,12 +415,25 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(class_k != 0)
         + usize::from(reverse)
         + usize::from(count_attn)
+        + usize::from(plan_k != 0)
         > MAX_EXPERTS
     {
         return Err(format!(
             "--decay, --orders/--patterns and --phase exceed {MAX_EXPERTS} experts"
         )
         .into());
+    }
+    if plan_k != 0
+        && (plan_dims == 0
+            || plan_iters == 0
+            || plan_k > 4096
+            || !(plan_alpha.is_finite() && plan_alpha >= 0.0))
+    {
+        return Err(
+            "--plan-k wants 2..=4096 states, --plan-dims/--plan-iters positive, \
+             --plan-alpha finite and non-negative"
+                .into(),
+        );
     }
     if !(alpha.is_finite() && alpha > 0.0) {
         return Err("--alpha must be positive and finite".into());
@@ -550,7 +571,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(reverse)
         + usize::from(count_attn)
         + usize::from(low_rank_flag)
-        + usize::from(long_head_flag);
+        + usize::from(long_head_flag)
+        + usize::from(plan_k != 0);
     let names: Vec<String> = std::iter::once("base".to_string())
         .chain(std::iter::once("doc".to_string()))
         .chain(decay.iter().map(|tau| format!("decay {tau}")))
@@ -594,6 +616,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             Some("long match".to_string())
         } else {
             None
+        })
+        .chain(if plan_k == 0 {
+            None
+        } else {
+            Some(format!("plan {plan_k}"))
         })
         .take(experts)
         .collect();
@@ -750,6 +777,32 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             class_started.elapsed().as_secs_f64()
         );
     }
+    let plan_started = Instant::now();
+    let plan_read = if plan_k == 0 {
+        None
+    } else {
+        Some(
+            PlanRead::fit(
+                &fit_docs,
+                &token_bytes,
+                vocab,
+                plan_k,
+                plan_dims,
+                plan_iters,
+                plan_alpha,
+                threads,
+            )
+            .ok_or("plan fit outside its domain")?,
+        )
+    };
+    if let Some(plan) = plan_read.as_ref() {
+        println!(
+            "plan read: {} states x {plan_dims} dims, {plan_iters} sweeps, {} sentences, {:.1}s",
+            plan.states(),
+            plan.sentences(),
+            plan_started.elapsed().as_secs_f64()
+        );
+    }
     let mut kn = TokenKn::with_shards(
         kn_order,
         vocab,
@@ -898,6 +951,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         depth_experts,
         phase_expert,
         class_read.as_ref(),
+        plan_read.as_ref(),
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1029,6 +1083,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         depth_experts,
         phase_expert,
         class_read.as_ref(),
+        plan_read.as_ref(),
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1199,6 +1254,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             depth_experts,
             phase_expert,
             class_read.as_ref(),
+            plan_read.as_ref(),
             reverse_read
                 .as_ref()
                 .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1362,9 +1418,12 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 doc_discount,
                 depth_experts,
                 phase_expert,
-                None,
-                None,
-                None,
+                class_read.as_ref(),
+                plan_read.as_ref(),
+                reverse_read
+                    .as_ref()
+                    .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
+                count_attn_read.as_ref(),
                 factors.low_rank.as_ref(),
                 long_candidates,
                 None,
@@ -1595,6 +1654,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 depth_experts,
                 phase_expert,
                 class_read.as_ref(),
+                plan_read.as_ref(),
                 reverse_read
                     .as_ref()
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
