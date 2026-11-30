@@ -811,8 +811,11 @@ The Count-state proof covers the new read: `PlanRead.held_sum`, `PlanRead.prob_s
 `{propext, Classical.choice, Quot.sound}` in `proof/corpus/AxiomAudit/Core.lean`; the build is the
 scoped `lake build AxiomAudit.Core` on the box. The plan read's Rust body is in
 `examples/token_bank/story.rs`, outside the extraction root, so those theorems are specifications.
-The exact read remains outside the root for the stated reason: `PairTable::get` consults a `HashMap`
-at the 255 saturation and Aeneas does not model it.
+`TokenKn::read_exact_count_at` is now an extraction root:
+`TokenKnRefine.read_exact_count_at_spec` proves the depth selection, threshold and fallback over
+the generated loop, and `read_exact_count_at_oov` covers the out-of-vocabulary branch. The selected
+level's `PairTable::get` and the fallback `table_get` remain hypotheses for the stated reason:
+`PairTable::get` consults a `HashMap` at the 255 saturation and Aeneas does not model it.
 
 ## 7. Next actions
 
@@ -831,10 +834,10 @@ at the 255 saturation and Aeneas does not model it.
    The fixed 50 test prompts stay unused until the configuration is frozen.
 4. Proof lane: `Count.CountState` and `Count.TokenKn` build, and the scoped `#audit` probe is green
    on `{propext, Classical.choice, Quot.sound}`. The full `cd proof/corpus && lake build
-   AxiomAudit` is running on the box; at 3,956 of 3,960 jobs it had no error, and its `CountState`
-   rows were not yet printed. The next receipt records the completed build. The box has warm
-   Mathlib at `~/lean31/packages/mathlib`; scratch packages `~/lean31/mknproof` and
-   `~/lean31/tokenproof`; `~/bin/adg` is the heavy-job guard.
+   AxiomAudit.Core` completed on the box: 9,100 jobs, exit 0, and the exact-read rows print
+   `{propext, Classical.choice, Quot.sound}`. The `TokenKn`/`TokenKnRefine` package builds in
+   1,708 jobs, exit 0. The box has warm Mathlib at `~/lean31/packages/mathlib`; scratch packages
+   `~/lean31/mknproof` and `~/lean31/tokenproof`; `~/bin/adg` is the heavy-job guard.
 5. The next quality lever is the state, not the read or the key: the exact row clears retention,
    the class key covers every token and improves b/B by only 0.0093, and the long key fires on 1.9%
    of tokens and buys repetition. The table's **0.8982** b/B against TinyStories-33M's **0.4782** is
