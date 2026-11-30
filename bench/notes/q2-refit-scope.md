@@ -59,10 +59,35 @@ is checked against `get_calib_loader` and rewritten when the draws differ, so th
 | tokenizer | present `9ac67dd6…` (score) and `c0382117…` (base) | `~/models/qwen3-8b/tokenizer.json` on the box scores the packs; `~/models/qwen3-8b-base/tokenizer.json` on the L4 draws the calibration samples (`bench/notes/q2-refit-logs/l4-stages.log`) |
 | skeleton | present `4a1978ce…` | `~/models/qwen3-8b/skeleton-q6k-q4kembed.gguf`, the same-precision score skeleton |
 | calibration walls | present | `~/models/wiki.test.raw` is the score stream; the calibration stream must be wikitext2 **train**, not this file |
-| GPU host | **created** | GCP `infrastructure-499103`; `GPUS_ALL_REGIONS` was **0** and blocked every zone — requested through the Cloud Quotas API (trace `fed28ed8-61d3-423d-be25-b46477dc102a`), approved to 1. On-demand L4 was `STOCKOUT` in seven zones; spot `nq-fit-l4` (g2-standard-8, 8 vCPU, 31 GB, 150 GB disk, `us-central1-a`) runs driver 580.178.04. The disk was 96 GB; it was grown online before the campaign because the layer checkpoints are 0.74 GB each and the block loop keeps a 17 GB stream pair. vast.ai is at −$4.33 and OVH's MCP API returns 401, so GCP is the only funded host |
+| GPU host | **restored, on-demand** | GCP `infrastructure-499103`; `GPUS_ALL_REGIONS` is 1 (one GPU total). Spot L4 is `STOCKOUT` in `us-central1-a` and `-b`; `nq-fit-l4` runs on the standard provisioning model in `us-central1-b` (g2-standard-8, 8 vCPU, 31 GB, 150 GB disk), driver 580.178.04 for 7.0.0-1018-gcp. An A100 40 GB is the faster host the 24 h cap needs, but `NVIDIA-A100-GPUS-per-project-region` is 0 and the quota preference `a100-us-central1` was denied (`grantedValue 0`). The disk was 96 GB; grown online to 150 GB because the layer checkpoints are 0.73 GB each and the preflight's stream pair is 8.6 GB. The Nov 30 `libnvidia-gl-580` install removed the `linux-modules-nvidia-580-server-open-*` packages, so a recreated instance booted without the kernel module; `linux-modules-nvidia-580-open-gcp` and `nvidia-utils-580` are installed and Vulkan reports the L4 again. vast.ai is at −$4.33 and OVH's MCP API returns 401, so GCP is the only funded host |
 | Vulkan | **verified on the L4** | `VK_KHR_cooperative_matrix` revision 2 on the NVIDIA device, apiVersion 1.4.312. The driver's ICD initializes **only with an X display**: `libGLX_nvidia` returns `VK_ERROR_INITIALIZATION_FAILED` from `vk_icdNegotiateLoaderICDInterfaceVersion` headless. `Xvfb :99` runs as a systemd unit; commands run with `DISPLAY=:99` |
 | 36-layer block range | **fixed** | `tools/nq_campaign.sh` hardcoded `APEIRON_NQ_BLOCKS=0..28` (half-open, blocks 0–27); it now takes `--blocks`, and the 8B runs `--blocks 0..36` |
-| wall gate | needs the host | `tools/fit-budget.py --iteration-seconds <host> --iters 400 --cap-hours 24`; the only anchor for the GPU step is `down` at 2.4 s per 100 iterations (AGENTS.md), so 252 linears × 400 iterations is about 40 min of ADMM if the anchor holds — measure it, do not carry it |
+| wall gate | **measured, refuses 24 h** | `tools/fit-budget.py --iteration-seconds 418.5 --iters 400 --cap-hours 24` prints `refuse: 46.50 h > 24.00 h` (`bench/notes/q2-refit-logs/l4-fit-budget-24.out`). Block 0's 4650.3 s splits into 1823.0 s of ADMM over 400 iterations (4.56 s per iteration for its seven linears) and 2827.3 s of fixed nonfact/fact tuning. Over 36 layers that is 164.1 s per outer iteration (18.23 h at T=400) plus 28.27 h of tuning = **46.50 h**. The `down` anchor of 2.4 s per 100 iterations did not hold on this host: the measured `down` ADMM is 1.30 s/iteration, 54× the anchor |
+
+## Preflight
+
+Block 0 ran on the L4 at the campaign's T: 128 samples × 2048 tokens, `APEIRON_NQ_BLOCKS=0..1`,
+ADMM 400, eight epochs, host streams, `PACK_ONLY=0`. It exits 0 (`== stages done`), writes a
+24,011,584 B `pack-l0.nqp` at 0.995619 b/w (`74334122…`), and prints the 8-token smoke.
+
+| linear | recon norm | ADMM s |
+|---|---|---|
+| `q_proj` | 0.3219 | 131.48 |
+| `v_proj` | 0.3384 | 23.63 |
+| `o_proj` | 0.2878 | 120.65 |
+| `k_proj` | 0.3362 | 22.89 |
+| `gate_proj` | 0.2209 | 502.46 |
+| `up_proj` | 0.2422 | 503.14 |
+| `down_proj` | 0.3310 | 518.71 |
+
+Every norm lies in 0.22–0.35; `gate_proj` at 0.2209 is the low edge, 0.0009 above the floor. The
+8-token PPL (`6405.435194` on 7 tokens, the BF16 teacher and the base tokenizer) is an execution
+check, not a quality signal: the pack is one layer. The wall is `BT l00 round total 4650.3 s`;
+the full log is `bench/notes/q2-refit-logs/l4-preflight.log`.
+
+The wall refuses the 24 h cap (46.50 h), and the campaign is not launched. The faster-host route
+is closed: the project's only GPU quota is the L4, and the A100 request was denied. The options
+are a cap above 46.50 h on this L4, or a funded non-GCP host at the same T.
 
 ## Order
 
