@@ -8,7 +8,7 @@ as a read: the exact cut is the table and beats the CP fit by 2.85 bits/token; t
 a measured negative (§6.7). The product run uses the exact table: 551 MB, **1.6424** b/B on
 WritingPrompts, **1.78 GiB** inference; the paragraph and scene are key-limited (§6.8).
 
-Repo: `/home/lucas/Workspace/apeiron`, branch `main` at `84e158a5`, single worktree. `fold-fast`
+Repo: `/home/lucas/Workspace/apeiron`, branch `main` at `3e155e32`, single worktree. `fold-fast`
 was deleted (real work `080e9973`, 2026-11-04, 26 days old; checkpoint `ca7490ee` is dangling and
 recoverable with `git branch fold-fast ca7490ee` until gc). No push. One heavy job at a time.
 
@@ -41,7 +41,7 @@ References: `bench/notes/2026-12-01-paragraph-goal.md`,
 
 ## 2. `count_softmax.rs` is killed as a standalone mechanism
 
-File: `examples/token_bank/count_softmax.rs` (committed in `84e158a5`). It is a **mixture of `d`
+File: `examples/token_bank/count_softmax.rs` (committed in `3e155e32`). It is a **mixture of `d`
 multinomials** fitted by EM:
 
 ```text
@@ -78,7 +78,7 @@ Residual-on-KN is also dead: best held-out gain **−0.0019 bits** at ridge 0.1,
 
 **Disposition:** the mechanism is dead. Remove `count_softmax.rs` and the `--soft*` / `--kn-res*`
 wiring in the same change that lands the corrected definition, so the tree does not carry a dead
-path. Do not delete before the replacement is named; the file is recoverable from `84e158a5`.
+path. Do not delete before the replacement is named; the file is recoverable from `3e155e32`.
 
 ---
 
