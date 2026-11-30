@@ -116,8 +116,9 @@ tokens and needs no fit pass, so it stays in the stack on cost grounds.
 
 Two related corrections the measurement forced:
 
-- **Modified KN is worth 0.0048**, not the review's 0.015–0.025: `1.7082 → 1.7034` at 200 MB. The
-  three discounts are real but the single-discount fold was not far off.
+- The 0.0048 "modified KN" comparison was not a single-discount run: it used the three-bucket read
+  with `D2 = D3 = 0.9` pinned. Correct Chen–Goodman discounts give `1.5125` base / `1.4589` gated at
+  1.109B (`2026-11-29-chen-goodman.md`).
 - The bank's residual over KN barely moves when the base improves (0.0075 → 0.0073), so the heads
   and the base are not competing for the same mass; the heads simply have little left to add.
 

@@ -1,7 +1,9 @@
 //! The ADMM outer step of `factorize`: each side's step on its resident frame or the CPU, and the
 //! outer iterations on the device-resident iterate (`crate::gpu::limb::commit`).
 
-use super::{normalized_plane, rank1, x_update, NqConfig, NqError, Rng, INV_LIMBS};
+#[cfg(feature = "gpu")]
+use super::INV_LIMBS;
+use super::{normalized_plane, rank1, x_update, NqConfig, NqError, Rng};
 #[cfg(feature = "gpu")]
 use super::{spd_inverse, LIMBS};
 

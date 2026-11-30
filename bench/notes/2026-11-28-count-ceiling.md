@@ -14,7 +14,7 @@ half only.
 | arm | fit tokens | b/B | fit | RSS |
 |---|---:|---:|---:|---:|
 | 24-head hashed bank | 1.109B | 2.0885 | 350 s | 3.3 GB |
-| KN-3, single-discount | 1.109B | 1.5505 | 90.7 s | 11.1 GiB |
+| KN-3, discounts pinned at 0.9 | 1.109B | 1.5505 | 90.7 s | 11.1 GiB |
 | KN-3 + cache, window 64 | 1.109B | 1.5202 | 86.3 s | 11.3 GiB |
 | KN-3 + cache, window 1024 | 1.109B | 1.5044 | 89.2 s | 13.0 GiB |
 | KN-4 pruned (cut 12) + cache, window 1024 | 1.109B | **1.4661** | 159.5 s | 16.3 GB |
@@ -73,13 +73,17 @@ every mechanism measured so far lands at a fraction of its literature estimate:
 
 | mechanism | estimate | measured |
 |---|---:|---:|
-| modified KN (three discounts) | 0.015–0.025 | 0.0048 |
+| modified KN (Chen–Goodman discounts) | 0.015–0.025 | 0.0108 (200M) / 0.0072 (1.109B gated) |
 | document cache, window 64 | 0.08–0.16 | 0.0303 |
 | document cache, window 1024 | 0.08–0.16 | **0.0461** |
 | order 4, base read | 0.03–0.05 | **0.0291** |
 | order 4 + cache, whole stack | — | **0.0383** |
 | alphabet (32k → 151k) | 0.02–0.05 | 0.0050 |
 | positional match, order 8 | 0.02–0.05 | **−0.0002** |
+
+The old `0.0048` modified-KN entry was the pinned-`D2 = D3 = 0.9` read, not a single-discount
+control; `collapse_discounts` has never been called. With the Chen–Goodman discounts the measured
+gain is `0.0108` at 200M cut 12 and `0.0072` at 1.109B gated (`2026-11-29-chen-goodman.md`).
 
 The match head is the first mechanism measured *below* zero: 0.42% coverage, `λ = +0.012`, 1.6498
 against 1.6496 on the 200 MB pair (`2026-11-28-match-head.md`). Exact 8-token contexts do not repeat

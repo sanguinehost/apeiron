@@ -14,7 +14,7 @@
 //! |---|---|
 //! | algebra | `cell`, `scalar`, `numeric`, `kepler`, `carrier`, `exchange` |
 //! | finite state | `stream`, `streams` |
-//! | count fold | `count_fold`, `count_stream`, `token_bank`, `token_kn`, `doc_cache`, `match_head` |
+//! | count fold | `count_fold`, `count_stream`, `token_bank`, `token_kn`, `doc_cache`, `match_head`, `session` |
 //! | addressing and tables | `coord`, `fold`, `freq`, `table`, `keystore`, `merge`, `pepper` |
 //! | engine | `format` (GGUF, quant unpacking, BPE), `engine`, `attn_cut`, `learn` |
 //! | GPU | `simt`, `simt_nn`, `spirv`, `gpu` (feature `gpu`) |
@@ -27,6 +27,7 @@
 pub mod attn_cut;
 pub mod carrier;
 pub mod cell;
+pub mod class_read;
 pub mod count_fold;
 pub mod count_stream;
 /// AES-128, ChaCha20-Poly1305, SHA-3/SHAKE and SHA-256. Unaudited; see each module.
@@ -46,8 +47,12 @@ pub mod map;
 /// The positional match head: the last occurrence of a token context and its continuation.
 pub mod match_head;
 pub mod numeric;
+/// The elliptic read: rotated token phases bundled into a grid cell, counted.
+pub mod phase;
 pub mod policy;
 pub mod scalar;
+/// The session store: declared facts, gated implicit counts, a delta log and rollback.
+pub mod session;
 /// The trichotomy streaming states: the finite-state units over [`cell`].
 pub mod stream;
 /// Many [`stream`] states addressed by key, indexed by the hashtrinity table.

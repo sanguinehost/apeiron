@@ -15,6 +15,9 @@ assert_eq!(z.norm_form(Sigma::Parabolic), 9);   // a²       (σ =  0)
 assert_eq!(z.norm_form(Sigma::Hyperbolic), 5);  // a² - b²  (σ = +1)
 ```
 
+The count-memory layer — a generative count model for chat and prose, with a milestone plan — is
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Why one algebra and one path
 
 One ring `R[x]/(x² − σ)` with `σ ∈ {−1, 0, 1}` covers the complex (elliptic), dual (parabolic), and

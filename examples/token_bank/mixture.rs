@@ -1,0 +1,1304 @@
+//! Convex chunk, generation, the val pass and the EM step.
+
+use crate::*;
+
+/// The minimum held-out fires and precision a cascade head needs before admission.
+pub(crate) const HEAD_MIN_FIRES: u64 = 100;
+pub(crate) const HEAD_MIN_PRECISION: f64 = 0.90;
+
+/// Whether a head's held-out audit admits it into the cascade.
+pub(crate) fn head_admitted(fires: u64, precision: f64) -> bool {
+    fires >= HEAD_MIN_FIRES && precision >= HEAD_MIN_PRECISION
+}
+
+/// One worker's pass over the tune sample or the score half.
+pub(crate) struct ConvexChunk {
+    pub(crate) rows: Vec<[f32; MAX_EXPERTS]>,
+    /// The causal gate features of each sampled row, aligned with `rows`.
+    pub(crate) features: Vec<[f32; GATE_FEATURES]>,
+    pub(crate) buckets: Vec<u8>,
+    /// The kinesin load of the token before each sampled row: `log2(p_doc / p_base)` at `t - 1`.
+    pub(crate) deltas: Vec<f32>,
+    pub(crate) bits_base: f64,
+    pub(crate) bits_mix: f64,
+    pub(crate) bits_single: [f64; MAX_EXPERTS],
+    pub(crate) bytes: u64,
+    pub(crate) sample_bytes: u64,
+    pub(crate) sample_tokens: u64,
+    pub(crate) tokens: u64,
+    pub(crate) covered: [u64; MAX_EXPERTS],
+    pub(crate) bits_base_doc: f64,
+    pub(crate) bits_mix_doc: f64,
+    pub(crate) tokens_doc: u64,
+    /// The per-token best expert: the exact ceiling of any convex per-token weighting.
+    pub(crate) bits_oracle: f64,
+    pub(crate) wins: [u64; MAX_EXPERTS],
+    /// Scored tokens where the base read or the mixture assigned probability zero. Either makes
+    /// the reported bits/byte meaningless, so the count is printed instead of inferred from `inf`.
+    pub(crate) bad_base: u64,
+    pub(crate) bad_mix: u64,
+    pub(crate) bad_p: u64,
+    pub(crate) over_mix: u64,
+    /// Scored tokens and their bits in half-bit bins of `-log2 mix`, for sizing a surprise gate.
+    pub(crate) surprise_tokens: [u64; SURPRISE_BINS],
+    pub(crate) surprise_bits: [f64; SURPRISE_BINS],
+    /// Count attention by the read's precision: bucket 0 is no fire, 1..=4 split `[0,.25)`,
+    /// `[.25,.5)`, `[.5,.75)`, `[.75,1]`. Head bits and mixture bits are per token.
+    pub(crate) attn_tokens: [u64; 5],
+    pub(crate) attn_head_bits: [f64; 5],
+    pub(crate) attn_mix_bits: [f64; 5],
+    pub(crate) attn_right: [u64; 5],
+    /// Scored tokens as `u32 id, u16 bytes, f64 mix, f64 base`, for a reread by a hybrid head.
+    pub(crate) dump: Vec<u8>,
+}
+
+impl ConvexChunk {
+    pub(crate) fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            features: Vec::new(),
+            buckets: Vec::new(),
+            deltas: Vec::new(),
+            bits_base: 0.0,
+            bits_mix: 0.0,
+            bits_single: [0.0; MAX_EXPERTS],
+            bytes: 0,
+            sample_bytes: 0,
+            sample_tokens: 0,
+            tokens: 0,
+            covered: [0; MAX_EXPERTS],
+            bits_base_doc: 0.0,
+            bits_mix_doc: 0.0,
+            tokens_doc: 0,
+            bits_oracle: 0.0,
+            wins: [0; MAX_EXPERTS],
+            bad_base: 0,
+            bad_mix: 0,
+            bad_p: 0,
+            over_mix: 0,
+            surprise_tokens: [0; SURPRISE_BINS],
+            surprise_bits: [0.0; SURPRISE_BINS],
+            attn_tokens: [0; 5],
+            attn_head_bits: [0.0; 5],
+            attn_mix_bits: [0.0; 5],
+            attn_right: [0; 5],
+            dump: Vec::new(),
+        }
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.rows.extend(other.rows);
+        self.features.extend(other.features);
+        self.buckets.extend(other.buckets);
+        self.deltas.extend(other.deltas);
+        self.bits_base += other.bits_base;
+        self.bits_mix += other.bits_mix;
+        for k in 0..MAX_EXPERTS {
+            self.bits_single[k] += other.bits_single[k];
+            self.wins[k] += other.wins[k];
+            self.covered[k] += other.covered[k];
+        }
+        // These four are scalars; summing them inside the per-expert loop multiplied every count
+        // by MAX_EXPERTS and made an `INVALID` line report 24x the true number.
+        self.bad_base += other.bad_base;
+        self.bad_mix += other.bad_mix;
+        self.bad_p += other.bad_p;
+        self.over_mix += other.over_mix;
+        self.bytes += other.bytes;
+        self.sample_bytes += other.sample_bytes;
+        self.sample_tokens += other.sample_tokens;
+        self.tokens += other.tokens;
+        self.bits_base_doc += other.bits_base_doc;
+        self.bits_oracle += other.bits_oracle;
+        self.bits_mix_doc += other.bits_mix_doc;
+        self.tokens_doc += other.tokens_doc;
+        for bin in 0..SURPRISE_BINS {
+            self.surprise_tokens[bin] += other.surprise_tokens[bin];
+            self.surprise_bits[bin] += other.surprise_bits[bin];
+        }
+        for bucket in 0..5 {
+            self.attn_tokens[bucket] += other.attn_tokens[bucket];
+            self.attn_head_bits[bucket] += other.attn_head_bits[bucket];
+            self.attn_mix_bits[bucket] += other.attn_mix_bits[bucket];
+            self.attn_right[bucket] += other.attn_right[bucket];
+        }
+        self.dump.extend_from_slice(&other.dump);
+    }
+}
+
+/// One worker's convex pass; `collect` stores the tune rows instead of scoring.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one worker's slice: the token stream, the byte table, the expert timescales and the \
+              read parameters are separate pieces with no shared owner"
+)]
+pub(crate) fn convex_chunk(
+    kn: &TokenKn,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    len: &[u16],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    depth_experts: usize,
+    phase: Option<(&PhaseCells, &PhaseTable, f64)>,
+    class: Option<&ClassRead>,
+    reverse: Option<(&[f64], &[f64])>,
+    attn: Option<&CountAttn>,
+    low: Option<&LowRank>,
+    long_candidates: Option<usize>,
+    weights: &[[f64; MAX_EXPERTS]],
+    gate: Option<&TokenGate>,
+    experts: usize,
+    sample: usize,
+    buckets: usize,
+    bucket_mode: u8,
+    stall: Option<(f64, f64, bool)>,
+    collect: bool,
+    dump: bool,
+    read_cap: usize,
+    base: u64,
+) -> Result<ConvexChunk, String> {
+    let mut out = ConvexChunk::new();
+    let mut ctx = KnContext::default();
+    let mut doc_cache = DocCache::new(0);
+    let mut decays: Vec<DecayCache> = decay.iter().map(|&tau| DecayCache::new(tau)).collect();
+    let mut doc_orders = DocOrders::new(patterns);
+    let mut phase_fold = PhaseFold::new();
+    let mut p = [0.0f64; MAX_EXPERTS];
+    let class_index =
+        2 + decay.len() + patterns.len() + usize::from(phase.is_some()) + depth_experts;
+    let reverse_index = class_index + usize::from(class.is_some());
+    let attn_index = reverse_index + usize::from(reverse.is_some());
+    let low_index = attn_index + usize::from(attn.is_some());
+    let long_index = low_index + usize::from(low.is_some());
+    let mut long_head = long_candidates.map(LongHead::new);
+    let mut attn_doc = AttnDoc::default();
+    let mut attn_buf = Vec::new();
+    let mut low_logits = vec![0.0f32; kn.vocab() as usize];
+    let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    // The doc phase: which of the last eight tokens the document had already seen. `seen_rate`
+    // carries the rate, so the gate reads a causal per-document state, not the token being read.
+    let mut seen_ring;
+    let mut seen_at;
+    let mut seen_count;
+    let mut seen_rate;
+    let mut index = base;
+    for &(a, b) in ranges {
+        let doc = &tokens[a..b];
+        ctx.reset();
+        doc_cache.reset();
+        doc_orders.reset();
+        phase_fold.reset();
+        attn_doc.reset();
+        if let Some(head) = long_head.as_mut() {
+            head.reset();
+        }
+        let mut previous = u32::MAX;
+        seen_ring = [false; 8];
+        seen_at = 0;
+        seen_count = 0;
+        seen_rate = 0.0;
+        for cache in &mut decays {
+            cache.reset();
+        }
+        for (position, &y) in doc.iter().enumerate() {
+            let _ = position;
+            let view = kn.view_to(&ctx, read_cap);
+            let bucket = if bucket_mode == 0 {
+                0
+            } else if bucket_mode == 1 {
+                let load = usize::from(doc_cache.total() > 0)
+                    + decays.iter().filter(|cache| cache.mass() > 0.0).count()
+                    + (0..doc_orders.len())
+                        .filter(|&k| doc_orders.total(k) > 0)
+                        .count();
+                load.min(buckets - 1)
+            } else if bucket_mode == 2 {
+                (position / 256).min(buckets - 1)
+            } else {
+                // The KN load, as the depth the context matched: 0 (no match) through 4. The
+                // successor *count* is degenerate here because `--kn-deep-min-total` prunes every
+                // context below its threshold, so a matched context is always in the top bucket.
+                // Depth is the load the step gate actually has: how much of the suffix the exact
+                // table can vouch for.
+                view.depth_max().min(buckets - 1)
+            };
+            let attn_read = if let Some(attn) = attn {
+                if position > 0 {
+                    attn_doc.push(doc, position - 1);
+                }
+                attn.read(&attn_doc, doc, position, &mut attn_buf)
+            } else {
+                None
+            };
+            let long_read = if let Some(head) = long_head.as_ref() {
+                if !collect || index.is_multiple_of(sample as u64) {
+                    head.read(doc, position)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(head) = long_head.as_mut() {
+                head.push(doc, position);
+            }
+            // The gate reads the prefix only: depth, document load, decay mass, the count-attention
+            // cell and the position. The target is not a feature, so generation and the val pass
+            // compute the same vector.
+            let mut decay_mass = [0.0f64; 2];
+            for (slot, cache) in decays.iter().take(2).enumerate() {
+                decay_mass[slot] = cache.mass();
+            }
+            let feature = gate_features(
+                view.depth_max(),
+                u64::from(doc_cache.total()),
+                &decay_mass,
+                (0..doc_orders.len())
+                    .filter(|&k| doc_orders.total(k) > 0)
+                    .count(),
+                doc_orders.len().max(1),
+                position,
+                seen_rate,
+                attn_read,
+                previous,
+            );
+            let mut token_w = [0.0f64; MAX_EXPERTS];
+            if !collect {
+                match gate {
+                    Some(gate) => gate.weights(&feature, &mut token_w),
+                    None => token_w = weights[bucket],
+                }
+            }
+            let reads = kn
+                .reads_view(&view, y)
+                .ok_or("token outside the alphabet")?;
+            let p0 = reads[view.depth_max()];
+            p[0] = p0;
+            p[1] = (f64::from(doc_cache.count(y)) + alpha * p0)
+                / (f64::from(doc_cache.total()) + alpha);
+            let mut present = [false; MAX_EXPERTS];
+            present[0] = true;
+            present[1] = doc_cache.count(y) > 0;
+            for (k, cache) in decays.iter().enumerate() {
+                let held = cache.weight(y);
+                p[2 + k] = (held + alpha * p0) / (cache.mass() + alpha);
+                present[2 + k] = held > 0.0;
+            }
+            for k in 0..doc_orders.len() {
+                let held = doc_orders.count(k, y);
+                let total = doc_orders.total(k);
+                // Absolute discounting is exact on a doc-local table: every stored count is at
+                // least one, so `count - D` is non-negative for `D <= 1`, and the read leaves
+                // `D·types/total` for the base, exactly the mass the discounts remove.
+                p[2 + decay.len() + k] = if doc_discount > 0.0 && total > 0 {
+                    let kept = if held == 0 {
+                        0.0
+                    } else {
+                        (f64::from(held) - doc_discount) / f64::from(total)
+                    };
+                    let backoff = doc_discount * f64::from(doc_orders.types(k)) / f64::from(total);
+                    kept + backoff * p0
+                } else {
+                    (f64::from(held) + alpha * p0) / (f64::from(total) + alpha)
+                };
+                present[2 + decay.len() + k] = held > 0;
+            }
+            if let Some((lattice, grid, smoothing)) = phase {
+                let cell = phase_fold.cell(lattice);
+                let held = grid.count(cell, y);
+                let total = grid.total(cell);
+                p[2 + decay.len() + patterns.len()] =
+                    (f64::from(held) + smoothing * p0) / (total as f64 + smoothing);
+                present[2 + decay.len() + patterns.len()] = held > 0;
+            }
+            let depth_base = 2 + decay.len() + patterns.len() + usize::from(phase.is_some());
+            for depth in 0..depth_experts {
+                p[depth_base + depth] = reads[depth.min(view.depth_max())];
+                present[depth_base + depth] = true;
+            }
+            if let Some(class) = class {
+                p[class_index] = class.prob(previous, y);
+                present[class_index] = true;
+            }
+            if let Some((p1, z)) = reverse {
+                p[reverse_index] = kn.reverse_prob(p1, z, previous, y);
+                present[reverse_index] = previous != u32::MAX;
+            }
+            if attn.is_some() {
+                p[attn_index] = CountAttn::prob(attn_read, y, kn.vocab(), p0);
+                present[attn_index] = attn_read.is_some();
+            }
+            if let Some(model) = low {
+                // The tune pass only keeps one position in `sample`; the other reads are unused,
+                // and a full softmax per unused token is the val pass's dominant cost.
+                if !collect || index.is_multiple_of(sample as u64) {
+                    p[low_index] = model
+                        .prob_with(&doc[..position], y, &mut low_logits, &mut low_s)
+                        .unwrap_or(p0);
+                    present[low_index] = true;
+                }
+            }
+            if long_candidates.is_some() {
+                p[long_index] = match &long_read {
+                    Some(read) => LongHead::prob(read, y, kn.vocab(), p0),
+                    None => p0,
+                };
+                present[long_index] = long_read.is_some();
+            }
+            if collect {
+                if index.is_multiple_of(sample as u64) {
+                    let mut row = [0.0f32; MAX_EXPERTS];
+                    for k in 0..experts {
+                        row[k] = p[k] as f32;
+                    }
+                    out.rows.push(row);
+                    out.features.push(feature);
+                    out.buckets.push(bucket as u8);
+                    out.deltas.push(seen_rate as f32);
+                    out.sample_bytes += u64::from(len[y as usize]);
+                    out.sample_tokens += 1;
+                }
+            } else {
+                let w = &token_w;
+                let mix: f64 = (0..experts).map(|k| w[k] * p[k]).sum();
+                let mix = stall_gate(mix, p0, seen_rate, stall);
+                if attn.is_some() {
+                    let read_bucket = match attn_read {
+                        None => 0,
+                        Some((_, precision, _, _)) => 1 + ((precision * 4.0) as usize).min(3),
+                    };
+                    out.attn_tokens[read_bucket] += 1;
+                    out.attn_head_bits[read_bucket] -= p[attn_index].log2();
+                    out.attn_mix_bits[read_bucket] -= mix.log2();
+                    if let Some((candidate, _, _, _)) = attn_read {
+                        out.attn_right[read_bucket] += u64::from(candidate == y);
+                    }
+                }
+                if p0 <= 0.0 {
+                    out.bad_base += 1;
+                }
+                if mix <= 0.0 {
+                    out.bad_mix += 1;
+                }
+                if mix > 1.0 + 1e-9 {
+                    out.over_mix += 1;
+                }
+                out.bits_mix -= mix.log2();
+                if mix > 0.0 {
+                    let surprise = -mix.log2();
+                    let bin = ((surprise * 2.0) as usize).min(SURPRISE_BINS - 1);
+                    out.surprise_tokens[bin] += 1;
+                    out.surprise_bits[bin] += surprise;
+                }
+                if dump {
+                    out.dump.extend_from_slice(&y.to_le_bytes());
+                    out.dump.extend_from_slice(&len[y as usize].to_le_bytes());
+                    out.dump.extend_from_slice(&mix.to_le_bytes());
+                    out.dump.extend_from_slice(&p0.to_le_bytes());
+                }
+                let mut best = 0usize;
+                let mut best_bits = f64::INFINITY;
+                for k in 0..experts {
+                    let bits = -p[k].log2();
+                    out.bits_single[k] -= bits;
+                    // A per-token ceiling is only meaningful over valid probabilities: `p > 1`
+                    // gives negative bits and would make the ceiling beat the entropy bound.
+                    if !(0.0..=1.0).contains(&p[k]) {
+                        out.bad_p += 1;
+                        continue;
+                    }
+                    if bits < best_bits {
+                        best_bits = bits;
+                        best = k;
+                    }
+                }
+                // `best_bits` is already `-log2 p`, a positive code length; subtracting it made
+                // the 200M ceiling print as -1.1574 b/B instead of +1.1574.
+                if best_bits.is_finite() {
+                    out.bits_oracle += best_bits;
+                    out.wins[best] += 1;
+                }
+            }
+            out.bits_base -= p0.log2();
+            if present[1] {
+                out.bits_base_doc -= p0.log2();
+                if !collect {
+                    let mix: f64 = (0..experts).map(|k| token_w[k] * p[k]).sum::<f64>();
+                    let mix = stall_gate(mix, p0, seen_rate, stall);
+                    out.bits_mix_doc -= mix.log2();
+                }
+                out.tokens_doc += 1;
+            }
+            out.bytes += u64::from(len[y as usize]);
+            out.tokens += 1;
+            for k in 0..experts {
+                if present[k] {
+                    out.covered[k] += 1;
+                }
+            }
+            // The kinesin load: the doc phase over the last eight reads. A rate near one means the
+            // document has been repeating itself and its own tables are the better head; a rate
+            // near zero means the document is novel and the step stalls to the base.
+            if seen_ring[seen_at] {
+                seen_count -= 1;
+            }
+            seen_count += usize::from(present[1]);
+            seen_ring[seen_at] = present[1];
+            seen_at = (seen_at + 1) % seen_ring.len();
+            let width = f64::from(u32::try_from(seen_ring.len()).expect("eight slots"));
+            seen_rate = f64::from(u32::try_from(seen_count).expect("eight slots")) / width;
+            ctx.advance(y, kn.order(), kn.vocab());
+            doc_cache.push(y);
+            doc_orders.push(y);
+            for cache in &mut decays {
+                cache.push(y);
+            }
+            if phase.is_some() {
+                phase_fold.advance(y);
+            }
+            previous = y;
+            index += 1;
+        }
+    }
+    Ok(out)
+}
+
+/// The fitted retrieval index, the document ranges it indexes, the stream and the content mask.
+pub(crate) type RetrievalView<'a> = (
+    &'a RetrievalIndex,
+    &'a [(usize, usize)],
+    &'a [u32],
+    &'a [bool],
+);
+
+/// Draw from the fitted mixture one token at a time.
+///
+/// The mixture is a convex combination of proper distributions, so the per-candidate sum must be
+/// one. The caller prints the largest deviation it observed; a transcription error in any expert's
+/// normaliser shows up there instead of silently biasing every sample.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the same expert set as the score path, plus the sampling temperature; splitting it \
+              would let the generator and the scorer drift apart"
+)]
+pub(crate) fn generate_chunk(
+    kn: &TokenKn,
+    prompt: &[u32],
+    steps: usize,
+    temp: f64,
+    top_k: usize,
+    seed: u64,
+    vocab: u32,
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    depth_experts: usize,
+    phase: Option<(&PhaseCells, &PhaseTable, f64)>,
+    class: Option<&ClassRead>,
+    reverse: Option<(&[f64], &[f64])>,
+    attn: Option<&CountAttn>,
+    low: Option<&LowRank>,
+    long_candidates: Option<usize>,
+    session: Option<&[u32]>,
+    turns: Option<&TurnTable>,
+    corpus: Option<&[u32]>,
+    contradiction: bool,
+    attn_copy: bool,
+    stop: &[bool],
+    cue: &[bool],
+    token_bytes: &[Vec<u8>],
+    refuse: &[u32],
+    weights: &[f64; MAX_EXPERTS],
+    experts: usize,
+    show_top: usize,
+    no_repeat: usize,
+    no_abstain: bool,
+    prompt_weight: f64,
+    local_match_weight: f64,
+    retrieval: Option<RetrievalView<'_>>,
+    retrieval_weight: f64,
+    retrieval_k: usize,
+    retrieval_position_weight: f64,
+    retrieval_window: usize,
+    role_block: &[bool],
+    ledger: &mut Ledger,
+    threads: usize,
+) -> Result<GenRun, String> {
+    let mut ctx = KnContext::default();
+    let mut doc_cache = DocCache::new(0);
+    let mut decays: Vec<DecayCache> = decay.iter().map(|&tau| DecayCache::new(tau)).collect();
+    let mut doc_orders = DocOrders::new(patterns);
+    let mut phase_fold = PhaseFold::new();
+    let class_index =
+        2 + decay.len() + patterns.len() + usize::from(phase.is_some()) + depth_experts;
+    let reverse_index = class_index + usize::from(class.is_some());
+    let attn_index = reverse_index + usize::from(reverse.is_some());
+    let low_index = attn_index + usize::from(attn.is_some());
+    let long_index = low_index + usize::from(low.is_some());
+    let mut attn_doc = AttnDoc::default();
+    let mut attn_buf = Vec::new();
+    let mut low_probs = vec![0.0f32; kn.vocab() as usize];
+    let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    let mut long_head = long_candidates.map(LongHead::new);
+    let mut doc = prompt.to_vec();
+    if let Some(head) = long_head.as_mut() {
+        for position in 0..doc.len() {
+            head.push(&doc, position);
+        }
+    }
+    // The prompt is the only long-range state the decoder is given. `--prompt-weight` mixes its
+    // unigram distribution into every step, so a scene's nouns survive after the n-gram window has
+    // moved past them; zero leaves the fitted mixture unchanged.
+    let mut prompt_counts = vec![0u32; kn.vocab() as usize];
+    let empty_view = kn.view_to(&KnContext::default(), usize::MAX);
+    for &y in prompt {
+        // Keep content words: a token the fitted unigram already expects everywhere ("the", a
+        // number, a URL fragment) carries no topic and only feeds the decoder's repetition.
+        let common = kn
+            .reads_view(&empty_view, y)
+            .is_some_and(|reads| reads[0] >= 0.001);
+        if !common {
+            prompt_counts[y as usize] = prompt_counts[y as usize].saturating_add(1);
+        }
+    }
+    let prompt_total: f64 = prompt_counts.iter().map(|&count| f64::from(count)).sum();
+    // The retrieval read is fixed before sampling: the prompt selects the paragraphs, and a
+    // generated token cannot change what was asked.
+    let retrieval_counts = retrieval.map(|(index, ranges, stream, content)| {
+        index.counts(stream, ranges, prompt, content, retrieval_k, vocab)
+    });
+    // The positional read is also fixed before sampling: the prompt selects the stories and the
+    // story offset selects the token position. It reads a window around the aligned position,
+    // not the whole story, so the expert adds narrative progression rather than another bag.
+    let retrieval_docs =
+        retrieval.map(|(index, _, _, content)| index.top_k(prompt, content, retrieval_k));
+    let mut position_counts = if retrieval_position_weight > 0.0 {
+        vec![0u32; vocab as usize]
+    } else {
+        Vec::new()
+    };
+    let mut position_touched: Vec<u32> = Vec::new();
+    let mut pushed = 0usize;
+    let mut previous = u32::MAX;
+    for &y in prompt {
+        ctx.advance(y, kn.order(), kn.vocab());
+        doc_cache.push(y);
+        doc_orders.push(y);
+        for cache in &mut decays {
+            cache.push(y);
+        }
+        if phase.is_some() {
+            phase_fold.advance(y);
+        }
+        previous = y;
+    }
+    let mut out = Vec::with_capacity(steps);
+    let mut attn_steps = Vec::with_capacity(steps);
+    let mut model_bits = 0.0f64;
+    let mut model_steps = 0usize;
+    let mut worst_sum = 0.0f64;
+    // A raw small seed (`--seed 7`) leaves the xorshift's first draw near zero, so the inverse CDF
+    // lands on the first token id with any mass: usually a comma or a period. Mix the seed first.
+    let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut probs = vec![0.0f64; vocab as usize];
+    let mut blocked = vec![false; vocab as usize];
+    let mut p = [0.0f64; MAX_EXPERTS];
+    let mut top: Vec<(u32, f64)> = Vec::new();
+    let mut copy: Option<(Vec<u32>, usize)> = None;
+    // A ledger mention is a span the decoder resumes after, not an answer. The older copy
+    // stages end the generation when their span is finished; a mention must not.
+    let mut mention_copy = false;
+    // The stage that produced the answer, for the provenance tag: a copied span is `span`, the
+    // relation index is `tool`, a sampled continuation is `count`, and a refused answer is
+    // `unknown`.
+    let mut provenance = "count";
+    // The turn read is fixed before sampling: the question is the prompt's last user turn, and a
+    // generated token cannot change what was asked.
+    let turn_probe = turns.and_then(|table| table.read(last_question(&doc, token_bytes)));
+    let turn_span = turn_probe.as_ref().map(|probe| probe.span.clone());
+    let mut abstain: Option<(f64, f64)> = None;
+    for _ in 0..steps {
+        let attn_read = if let Some(attn) = attn {
+            while pushed < doc.len() {
+                attn_doc.push(&doc, pushed);
+                pushed += 1;
+            }
+            attn.read(&attn_doc, &doc, doc.len(), &mut attn_buf)
+        } else {
+            None
+        };
+        // A declaration the corpus contradicts is refused before any stage reads: the session's
+        // binding and the fitted relation disagree, and the cascade has no source to adjudicate.
+        if contradiction && out.is_empty() && copy.is_none() {
+            copy = Some((refuse.to_vec(), 0));
+            provenance = "unknown";
+        }
+        if (attn_copy || session.is_some() || turns.is_some()) && out.is_empty() && copy.is_none() {
+            if attn_copy {
+                if let Some(attn) = attn {
+                    if let Some((mut source, _)) =
+                        attn.span_source(&attn_doc, &doc, doc.len(), ATTN_COPY_MAX_COUNT)
+                    {
+                        if cue.get(doc[source] as usize).copied().unwrap_or(false) {
+                            source += 1;
+                        }
+                        let mut span = Vec::new();
+                        while source < doc.len() && span.len() < 16 {
+                            let token = doc[source];
+                            span.push(token);
+                            source += 1;
+                            if stop.get(token as usize).copied().unwrap_or(false) {
+                                break;
+                            }
+                        }
+                        if !span.is_empty() {
+                            copy = Some((span, 0));
+                            provenance = "span";
+                        }
+                    }
+                }
+            }
+            // The session fact is declared in an earlier turn; it wins over the corpus table
+            // because it is this session's binding, not a fitted answer.
+            if copy.is_none() {
+                if let Some(span) = session {
+                    if !span.is_empty() {
+                        copy = Some((span.to_vec(), 0));
+                        provenance = "span";
+                    }
+                }
+            }
+            // The document span is the stated fact; the turn table is the corpus answer. The
+            // document read wins when it fires, because it reads the text in front of it.
+            if copy.is_none() {
+                if let Some(span) = turn_span.as_ref() {
+                    if !span.is_empty() {
+                        copy = Some((span.clone(), 0));
+                        provenance = "span";
+                    }
+                }
+            }
+        }
+        // The corpus read is stage 4, after the turn table and before sampling. It answers only
+        // at an answer cue, and only with a sentence that exists in the fit corpus.
+        if out.is_empty() && copy.is_none() && answer_cue_at_end(&doc, token_bytes) {
+            if let Some(span) = corpus {
+                if !span.is_empty() {
+                    copy = Some((span.to_vec(), 0));
+                    provenance = "tool";
+                }
+            }
+        }
+        // A span read is the answer. Emit its tokens without building the mixture: the
+        // 151,646-way vocabulary loop is the decoder's cost, and a copied token does not use it.
+        let mut release_mention = false;
+        if let Some((span, cursor)) = copy.as_mut() {
+            let token = span[*cursor];
+            *cursor += 1;
+            let finished = *cursor >= span.len();
+            out.push(token);
+            attn_steps.push(None);
+            doc.push(token);
+            ctx.advance(token, kn.order(), kn.vocab());
+            doc_cache.push(token);
+            doc_orders.push(token);
+            for cache in &mut decays {
+                cache.push(token);
+            }
+            if phase.is_some() {
+                phase_fold.advance(token);
+            }
+            previous = token;
+            ledger.note(token, out.len());
+            if finished {
+                if mention_copy {
+                    release_mention = true;
+                } else {
+                    break;
+                }
+            }
+            if !release_mention {
+                continue;
+            }
+        }
+        if release_mention {
+            copy = None;
+            mention_copy = false;
+        }
+        // The ledger's one read: at a sentence boundary, if the focus has not been mentioned for
+        // `interval` tokens, copy its surface. The span is the prompt's entity, not a canned
+        // sentence; the base model still chooses every predicate around it.
+        let due = ledger
+            .entities
+            .get(ledger.focus)
+            .is_some_and(|entity| out.len() >= entity.last_at.saturating_add(ledger.interval));
+        if due {
+            let at_boundary = previous != u32::MAX && {
+                let bytes = &token_bytes[previous as usize];
+                bytes
+                    .iter()
+                    .rev()
+                    .find(|byte| !byte.is_ascii_whitespace() && **byte != b'"' && **byte != b'\'')
+                    .is_some_and(|byte| matches!(byte, b'.' | b'!' | b'?' | b'\n'))
+            };
+            if at_boundary {
+                let span = ledger
+                    .entities
+                    .get(ledger.focus)
+                    .filter(|entity| !entity.tokens.is_empty())
+                    .map(|entity| entity.tokens.clone());
+                if let Some(span) = span {
+                    copy = Some((span, 0));
+                    mention_copy = true;
+                    provenance = "ledger";
+                    continue;
+                }
+            }
+        }
+        // Hard no-repeat window: block any token that would complete an n-gram already in the
+        // generated output. This is a decoder control, not a change to the fitted counts.
+        if no_repeat >= 2 {
+            blocked.fill(false);
+            let n = no_repeat;
+            if out.len() >= n {
+                let suffix = &out[out.len() - (n - 1)..];
+                for i in 0..=out.len() - n {
+                    if &out[i..i + n - 1] == suffix {
+                        blocked[out[i + n - 1] as usize] = true;
+                    }
+                }
+            }
+        }
+        // Document-local match: the most recent earlier occurrence of the last four tokens. This
+        // is the cheap half of the match expert; it can only persist an entity already in the
+        // prompt or output, not introduce one the prompt names but the text has not used.
+        let local_match = if local_match_weight > 0.0 && doc.len() > 4 {
+            let end = doc.len();
+            let mut found = None;
+            for at in (4..end).rev() {
+                if doc[at - 4..at] == doc[end - 4..end] {
+                    found = Some(doc[at]);
+                    break;
+                }
+            }
+            found
+        } else {
+            None
+        };
+        let position_total = if retrieval_position_weight > 0.0 {
+            match (retrieval_docs.as_ref(), retrieval) {
+                (Some(docs), Some((index, ranges, stream, _))) => index.position_counts_into(
+                    docs,
+                    ranges,
+                    stream,
+                    out.len(),
+                    retrieval_window,
+                    &mut position_counts,
+                    &mut position_touched,
+                ),
+                _ => 0.0,
+            }
+        } else {
+            0.0
+        };
+        let view = kn.view_to(&ctx, usize::MAX);
+        if let Some(model) = low {
+            model.distribution(&doc, &mut low_probs, &mut low_s);
+        }
+        let long_read = long_head
+            .as_ref()
+            .and_then(|head| head.read(&doc, doc.len()));
+        let eval = |y: u32, p: &mut [f64; MAX_EXPERTS]| -> Result<f64, String> {
+            let reads = kn
+                .reads_view(&view, y)
+                .ok_or("generation read outside the alphabet")?;
+            let p0 = reads[view.depth_max()];
+            p[0] = p0;
+            p[1] = (f64::from(doc_cache.count(y)) + alpha * p0)
+                / (f64::from(doc_cache.total()) + alpha);
+            for (k, cache) in decays.iter().enumerate() {
+                let held = cache.weight(y);
+                p[2 + k] = (held + alpha * p0) / (cache.mass() + alpha);
+            }
+            for k in 0..doc_orders.len() {
+                let held = doc_orders.count(k, y);
+                let total = doc_orders.total(k);
+                p[2 + decay.len() + k] = if doc_discount > 0.0 && total > 0 {
+                    let kept = if held == 0 {
+                        0.0
+                    } else {
+                        (f64::from(held) - doc_discount) / f64::from(total)
+                    };
+                    let backoff = doc_discount * f64::from(doc_orders.types(k)) / f64::from(total);
+                    kept + backoff * p0
+                } else {
+                    (f64::from(held) + alpha * p0) / (f64::from(total) + alpha)
+                };
+            }
+            if let Some((lattice, grid, smoothing)) = phase {
+                let cell = phase_fold.cell(lattice);
+                let held = grid.count(cell, y);
+                let total = grid.total(cell);
+                p[2 + decay.len() + patterns.len()] =
+                    (f64::from(held) + smoothing * p0) / (total as f64 + smoothing);
+            }
+            let depth_base = 2 + decay.len() + patterns.len() + usize::from(phase.is_some());
+            for depth in 0..depth_experts {
+                p[depth_base + depth] = reads[depth.min(view.depth_max())];
+            }
+            if let Some(class) = class {
+                p[class_index] = class.prob(previous, y);
+            }
+            if let Some((p1, z)) = reverse {
+                p[reverse_index] = if previous == u32::MAX {
+                    0.0
+                } else {
+                    kn.reverse_prob(p1, z, previous, y)
+                };
+            }
+            if attn.is_some() {
+                p[attn_index] = CountAttn::prob(attn_read, y, vocab, p0);
+            }
+            if low.is_some() {
+                p[low_index] = f64::from(low_probs[y as usize]);
+            }
+            if long_candidates.is_some() {
+                p[long_index] = match &long_read {
+                    Some(read) => LongHead::prob(read, y, vocab, p0),
+                    None => p0,
+                };
+            }
+            let mix: f64 = (0..experts).map(|k| weights[k] * p[k]).sum();
+            let mix = if prompt_weight <= 0.0 {
+                mix
+            } else {
+                let prompt_p =
+                    (f64::from(prompt_counts[y as usize]) + alpha * p0) / (prompt_total + alpha);
+                (1.0 - prompt_weight) * mix + prompt_weight * prompt_p
+            };
+            let mix = if let Some((counts, total)) = retrieval_counts.as_ref() {
+                let retrieved = (f64::from(counts[y as usize]) + alpha * p0) / (total + alpha);
+                (1.0 - retrieval_weight) * mix + retrieval_weight * retrieved
+            } else {
+                mix
+            };
+            let mix = if retrieval_position_weight > 0.0 && position_total > 0.0 {
+                let held = f64::from(position_counts[y as usize]);
+                let aligned = (held + alpha * p0) / (position_total + alpha);
+                (1.0 - retrieval_position_weight) * mix + retrieval_position_weight * aligned
+            } else {
+                mix
+            };
+            if let Some(token) = local_match {
+                let matched = if y == token { 0.9 + 0.1 * p0 } else { 0.1 * p0 };
+                Ok((1.0 - local_match_weight) * mix + local_match_weight * matched)
+            } else {
+                Ok(mix)
+            }
+        };
+        let mut norm = 0.0f64;
+        if threads <= 1 || vocab < 4_096 {
+            for y in 0..vocab {
+                let mix = eval(y, &mut p)?;
+                probs[y as usize] = mix;
+                norm += mix;
+            }
+        } else {
+            let workers = threads.min(vocab as usize).max(1);
+            let chunk = (vocab as usize).div_ceil(workers);
+            let partials: Vec<Result<f64, String>> = std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(workers);
+                for (worker, part) in probs.chunks_mut(chunk).enumerate() {
+                    let eval = &eval;
+                    handles.push(scope.spawn(move || {
+                        let mut p = [0.0f64; MAX_EXPERTS];
+                        let base = worker * chunk;
+                        let mut sum = 0.0f64;
+                        for (offset, slot) in part.iter_mut().enumerate() {
+                            let mix = eval((base + offset) as u32, &mut p)?;
+                            *slot = mix;
+                            sum += mix;
+                        }
+                        Ok::<f64, String>(sum)
+                    }));
+                }
+                handles
+                    .into_iter()
+                    .map(|handle| handle.join().expect("generation worker"))
+                    .collect()
+            });
+            for partial in partials {
+                norm += partial?;
+            }
+        }
+        // The document's `User:`/`Assistant:` markers are format, not prose. Blocking their token
+        // ids keeps the decoder inside the story; the alternative is a continuation that ends in
+        // a role handoff the metrics would have to cut away.
+        if !role_block.is_empty() {
+            // The tokenizer splits `Assistant` into `Ass` + `istant`, so a static id mask misses
+            // the marker. At a newline boundary, block the first piece and the one-token
+            // continuation; the same boundary admits a paragraph that begins `Assassin`, which is
+            // the cost of not carrying a parser into the decoder.
+            let at_line_start =
+                previous != u32::MAX && token_bytes[previous as usize].ends_with(b"\n");
+            let after_ass =
+                previous != u32::MAX && token_bytes[previous as usize].as_slice() == b"Ass";
+            let blocked_at = |y: usize| -> bool {
+                if role_block[y] {
+                    return true;
+                }
+                let word = token_bytes[y].as_slice();
+                if at_line_start
+                    && matches!(
+                        word,
+                        b"Ass" | b"Assist" | b"Assistant" | b"Assistant:" | b"User" | b"User:"
+                    )
+                {
+                    return true;
+                }
+                after_ass && word == b"istant"
+            };
+            let allowed: f64 = probs
+                .iter()
+                .enumerate()
+                .filter(|(y, _)| !blocked_at(*y))
+                .map(|(_, &p)| p)
+                .sum();
+            if allowed > 0.0 {
+                for (y, p) in probs.iter_mut().enumerate() {
+                    *p = if blocked_at(y) { 0.0 } else { *p / allowed };
+                }
+                norm = 1.0;
+            }
+        }
+        if no_repeat >= 2 {
+            let allowed: f64 = probs
+                .iter()
+                .enumerate()
+                .filter(|(y, _)| !blocked[*y])
+                .map(|(_, &p)| p)
+                .sum();
+            if allowed > 0.0 {
+                for (y, p) in probs.iter_mut().enumerate() {
+                    *p = if blocked[y] { 0.0 } else { *p / allowed };
+                }
+                norm = 1.0;
+            }
+        }
+        if !(norm.is_finite() && norm > 0.0) {
+            return Err(format!("generation distribution sums to {norm}"));
+        }
+        worst_sum = worst_sum.max((norm - 1.0).abs());
+        if show_top > 0 && out.is_empty() {
+            top = probs
+                .iter()
+                .enumerate()
+                .map(|(y, &p)| (y as u32, p / norm))
+                .collect();
+            top.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            top.truncate(show_top);
+        }
+        // The answer cue is the decision point: a span read already answered; otherwise the
+        // mixture's own surprise decides whether it has an answer at all. The gate belongs to the
+        // mixture, not to the turn table: a cascade without that table still has to refuse.
+        // `--no-abstain` is the writing mode: a prose continuation has no single span to copy and
+        // a low-probability token is not a factual miss, so the gate and its sentence are off.
+        if !no_abstain && out.is_empty() && copy.is_none() && answer_cue_at_end(&doc, token_bytes) {
+            let top1 = probs.iter().copied().fold(0.0f64, f64::max) / norm;
+            let surprise = -top1.max(1e-12).log2();
+            if surprise > ABSTAIN_BITS {
+                abstain = Some((top1, surprise));
+                copy = Some((refuse.to_vec(), 0));
+                provenance = "unknown";
+                // The refusal replaces the answer's first token; sampling it would prepend one
+                // token of the answer the gate just rejected.
+                continue;
+            }
+        }
+        let chosen = if temp <= 0.0 {
+            let mut best = 0usize;
+            let mut best_value = f64::NEG_INFINITY;
+            for (y, &value) in probs.iter().enumerate() {
+                if value > best_value {
+                    best_value = value;
+                    best = y;
+                }
+            }
+            best
+        } else {
+            let inv = 1.0 / temp;
+            let mut cutoff = 0.0f64;
+            if top_k > 0 && top_k < probs.len() {
+                let mut vals = probs.clone();
+                vals.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+                cutoff = vals[top_k - 1];
+            }
+            let mut total = 0.0f64;
+            for &value in &probs {
+                if value >= cutoff {
+                    total += value.powf(inv);
+                }
+            }
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let u = (rng >> 11) as f64 / (1u64 << 53) as f64 * total;
+            let mut acc = 0.0f64;
+            let mut pick = 0usize;
+            for (y, &value) in probs.iter().enumerate() {
+                if value >= cutoff {
+                    acc += value.powf(inv);
+                    if acc >= u {
+                        pick = y;
+                        break;
+                    }
+                }
+            }
+            pick
+        };
+        let y = chosen as u32;
+        ledger.note(y, out.len());
+        model_bits -= (probs[chosen] / norm).log2();
+        model_steps += 1;
+        attn_steps.push(attn_read.map(|(candidate, precision, key_count, cell)| {
+            (
+                candidate,
+                precision,
+                key_count,
+                cell,
+                probs[candidate as usize] / norm,
+            )
+        }));
+        out.push(y);
+        doc.push(y);
+        if let Some(head) = long_head.as_mut() {
+            head.push(&doc, doc.len() - 1);
+        }
+        ctx.advance(y, kn.order(), kn.vocab());
+        doc_cache.push(y);
+        doc_orders.push(y);
+        for cache in &mut decays {
+            cache.push(y);
+        }
+        if phase.is_some() {
+            phase_fold.advance(y);
+        }
+        previous = y;
+    }
+    let bits = if model_steps == 0 {
+        0.0
+    } else {
+        model_bits / model_steps as f64
+    };
+    Ok((
+        out, bits, worst_sum, top, attn_steps, turn_probe, abstain, provenance,
+    ))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the read's parameters, the expert tables and the worker split have no shared owner; \
+              the pass form keeps one signature for both halves"
+)]
+pub(crate) fn convex_pass(
+    kn: &TokenKn,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    len: &[u16],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    depth_experts: usize,
+    phase: Option<(&PhaseCells, &PhaseTable, f64)>,
+    class: Option<&ClassRead>,
+    reverse: Option<(&[f64], &[f64])>,
+    attn: Option<&CountAttn>,
+    low: Option<&LowRank>,
+    long_candidates: Option<usize>,
+    weights: &[[f64; MAX_EXPERTS]],
+    gate: Option<&TokenGate>,
+    experts: usize,
+    sample: usize,
+    buckets: usize,
+    bucket_mode: u8,
+    stall: Option<(f64, f64, bool)>,
+    collect: bool,
+    dump: bool,
+    read_cap: usize,
+    workers: usize,
+) -> Result<ConvexChunk, Box<dyn Error>> {
+    let (bounds, bases) = split_ranges(ranges, workers);
+    let parts: Vec<Result<ConvexChunk, String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bounds
+            .windows(2)
+            .zip(&bases)
+            .map(|(pair, &base)| {
+                let slice = &ranges[pair[0]..pair[1]];
+                scope.spawn(move || {
+                    convex_chunk(
+                        kn,
+                        tokens,
+                        slice,
+                        len,
+                        decay,
+                        patterns,
+                        alpha,
+                        doc_discount,
+                        depth_experts,
+                        phase,
+                        class,
+                        reverse,
+                        attn,
+                        low,
+                        long_candidates,
+                        weights,
+                        gate,
+                        experts,
+                        sample,
+                        buckets,
+                        bucket_mode,
+                        stall,
+                        collect,
+                        dump,
+                        read_cap,
+                        base,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("convex worker"))
+            .collect()
+    });
+    let mut out = ConvexChunk::new();
+    for part in parts {
+        out.merge(part?);
+    }
+    Ok(out)
+}
+
+/// One EM step of the mixture weights on the sampled tune rows.
+pub(crate) fn em_step(
+    rows: &[[f32; MAX_EXPERTS]],
+    weights: &[f64; MAX_EXPERTS],
+    experts: usize,
+) -> [f64; MAX_EXPERTS] {
+    let mut sums = [0.0; MAX_EXPERTS];
+    for row in rows {
+        let mut z = 0.0;
+        for k in 0..experts {
+            z += weights[k] * f64::from(row[k]);
+        }
+        for k in 0..experts {
+            sums[k] += weights[k] * f64::from(row[k]) / z;
+        }
+    }
+    let n = rows.len() as f64;
+    let mut next = [0.0; MAX_EXPERTS];
+    for k in 0..experts {
+        next[k] = sums[k] / n;
+    }
+    next
+}
+
+/// The mixture bits of `rows` under `weights`.
+pub(crate) fn rows_bits(
+    rows: &[[f32; MAX_EXPERTS]],
+    weights: &[f64; MAX_EXPERTS],
+    experts: usize,
+) -> f64 {
+    let mut bits = 0.0;
+    for row in rows {
+        let mix: f64 = (0..experts).map(|k| weights[k] * f64::from(row[k])).sum();
+        bits -= mix.log2();
+    }
+    bits
+}
+
+/// The kinesin commit gate: a step commits the mixture unless the load crosses `threshold` in the
+/// stalling direction, where the head that is out of step is dropped for the base by `blend`.
+///
+/// `load` is `log₂(p_doc / p_base)` for the token just read: positive where the document's prefix
+/// puts more mass on the token than the corpus does, negative where the token is novel to the
+/// document. A stalled step is a convex combination of two proper distributions, so the read stays
+/// total.
+pub(crate) fn stall_gate(mix: f64, base: f64, load: f64, stall: Option<(f64, f64, bool)>) -> f64 {
+    let Some((threshold, blend, above)) = stall else {
+        return mix;
+    };
+    let fires = if above {
+        load > threshold
+    } else {
+        load < threshold
+    };
+    if fires {
+        (1.0 - blend) * mix + blend * base
+    } else {
+        mix
+    }
+}
+
+/// Gated bits over the tune rows for the same grid `fit_stall` searches.
+pub(crate) fn rows_bits_gated(
+    rows: &[[f32; MAX_EXPERTS]],
+    deltas: &[f32],
+    weights: &[f64; MAX_EXPERTS],
+    experts: usize,
+    stall: Option<(f64, f64, bool)>,
+) -> f64 {
+    let mut bits = 0.0;
+    for (row, &load) in rows.iter().zip(deltas) {
+        let mix: f64 = (0..experts).map(|k| weights[k] * f64::from(row[k])).sum();
+        bits -= stall_gate(mix, f64::from(row[0]), f64::from(load), stall).log2();
+    }
+    bits
+}
+
+/// Fit the stall threshold and blend on the tune rows over an absolute grid, one bit apart.
+///
+/// The load is not continuous where it matters: every token the document has not yet seen piles at
+/// one value (`log₂(alpha / (total + alpha))`), and every seen token sits above zero. A quantile
+/// grid spends all its thresholds inside the pile or above the gap; the absolute grid samples the
+/// gap, which is the gate's actual decision boundary.
+pub(crate) fn fit_stall(
+    tune: &ConvexChunk,
+    weights: &[f64; MAX_EXPERTS],
+    experts: usize,
+) -> Option<(f64, f64, bool)> {
+    if tune.rows.is_empty() || tune.deltas.len() != tune.rows.len() {
+        return None;
+    }
+    let ungated = rows_bits(&tune.rows, weights, experts);
+    let mut best_bits = ungated;
+    let mut best = None;
+    for above in [true, false] {
+        for step in 0..=8 {
+            let threshold = f64::from(step) / 8.0;
+            for blend in [0.25, 0.5, 0.75, 1.0] {
+                let stall = (threshold, blend, above);
+                let bits = rows_bits_gated(&tune.rows, &tune.deltas, weights, experts, Some(stall));
+                if bits < best_bits - 1e-6 {
+                    best_bits = bits;
+                    best = Some(stall);
+                }
+            }
+        }
+    }
+    let scale = tune.sample_bytes.max(1) as f64;
+    match best {
+        Some((threshold, blend, above)) => println!(
+            "  stall fit: load {} {threshold:.3}, blend {blend:.2}, tune {:.4} -> {:.4} b/B",
+            if above { "above" } else { "below" },
+            ungated / scale,
+            best_bits / scale
+        ),
+        None => println!("  stall fit: no gate beats tune {:.4} b/B", ungated / scale),
+    }
+    best
+}
