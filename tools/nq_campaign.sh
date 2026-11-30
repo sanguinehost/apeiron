@@ -24,12 +24,13 @@
 #     --base <calib.kld> --cache <stats-dir> --dump <dump-dir> --loop <checkpoint-root> \
 #     --tokenizer <tokenizer.json> --data <wiki.test.raw> \
 #     --iteration-seconds <s> [--iters 400] [--cap-hours 24] [--stages stats,dump,block,kd,ppl] \
-#     [--blocks 0..36]
+#     [--blocks 0..36] [--second-half]
 #
 # Reference defaults: 128 calibration samples of 2048 tokens drawn from wikitext2 **train**
 # (`prepare_dataset`, `data_utils.py:206-248`; `--base` must hold 128x2048 tokens), `online`
 # clipping, 2048-token attention chunks in the block loop, and the score on every 2048-token
-# window of `--data` (`--tokens 0`). `--blocks` defaults to `0..36`, the Qwen3-8B's 36 layers;
+# window of `--data` (`--tokens 0`); `--tokens 2048 --second-half` scores the llama.cpp span of
+# one window, the bar the Q4_K_M denominator uses. `--blocks` defaults to `0..36`;
 # pass it for any other depth. Every other flag has the tests' default. `--stages` is
 # resumable: a stage whose output exists is skipped by its test (diagonals, o_norm) or by this
 # driver (the pack, the score). The block stage imports the four calibration streams from host
@@ -43,7 +44,7 @@ cd "$(dirname "$0")/.."
 model=""; skeleton=""; base=""; cache=""; dump=""; loop=""; tokenizer=""; data=""
 tag="loop"; samples=128; strategy=online; shrink=0.4; ppm=1000000; iters=400; epochs=8
 iteration_seconds=""; cap_hours=24; stages="stats,dump,block,kd,ppl"; nctx=2048; ctx=2048
-tokens=0; head_batch=16; threads=0; blocks=0..36
+tokens=0; head_batch=16; threads=0; blocks=0..36; second_half=0
 
 while (($#)); do
   case $1 in
@@ -68,6 +69,7 @@ while (($#)); do
     --nctx) nctx=$2; shift 2 ;;
     --ctx) ctx=$2; shift 2 ;;
     --tokens) tokens=$2; shift 2 ;;
+    --second-half) second_half=1; shift ;;
     --head-batch) head_batch=$2; shift 2 ;;
     --threads) threads=$2; shift 2 ;;
     --blocks) blocks=$2; shift 2 ;;
@@ -157,6 +159,9 @@ if want ppl; then
   fi
   ppl=(target/release/examples/ppl --model "$skeleton" --pack "$pack" --tokenizer "$tokenizer"
     --data "$data" --tokens "$tokens" --ctx "$ctx" --head-batch "$head_batch" --kernel q8act)
+  if ((second_half)); then
+    ppl+=(--second-half)
+  fi
   if ((threads > 0)); then
     echo "== ppl on $threads threads"
     run_guarded taskset -c "0-$((threads - 1))" env "APEIRON_THREADS=$threads" "${ppl[@]}"
