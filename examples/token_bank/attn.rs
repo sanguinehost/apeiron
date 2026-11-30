@@ -1,4 +1,4 @@
-//! Count attention: precision cells over key length, offset and rarity.
+//! Count attention: the exact continuation row over a document-local key bank.
 
 use crate::*;
 
@@ -11,47 +11,42 @@ pub(crate) const SURPRISE_BINS: usize = 49;
 /// The count attention head: a document-local, content-keyed shifted copy.
 ///
 /// At position `t` a cell `(key length, query offset rho, read offset delta)` takes the key ending
-/// at `t - rho`, finds its most recent earlier occurrence `i` in the document, and predicts the
-/// token at `i + key length - 1 + delta`. A cell is scored by its precision on the fit corpus,
-/// conditioned on the key's corpus rarity; the head attends to the single highest-scoring firing
-/// cell. Precision and rarity are counts, so the fit has no gradient step.
+/// at `t - rho` and counts its earlier occurrences in the document. The cell that carries the
+/// largest continuation count selects the key; the read is that key's exact continuation row:
+///
+/// ```text
+/// p(y | key, delta) = c(key, delta, y) / c(key, delta, ·)
+///                  = softmax_y(log c(key, delta, y))
+/// ```
+///
+/// Softmax attention over log-count logits is count attention at temperature 1: the score is the
+/// count, the normalization is the row total, and no fitted statistic enters the read. The row is
+/// smoothed by the base row with one pseudo-count so an unseen continuation keeps base mass.
 pub(crate) const ATTN_KEY_LEN_MAX: usize = 2;
 pub(crate) const ATTN_RHO: usize = 12;
 pub(crate) const ATTN_DELTA: usize = 6;
 pub(crate) const ATTN_CELLS: usize = ATTN_KEY_LEN_MAX * ATTN_RHO * ATTN_DELTA;
-/// Rarity buckets over the key's corpus count: a repeated common n-gram is noise, a repeated rare
-/// key is a pointer.
-pub(crate) const ATTN_BUCKETS: [(u32, u32); 8] = [
-    (0, 10),
-    (10, 100),
-    (100, 1_000),
-    (1_000, 3_000),
-    (3_000, 10_000),
-    (10_000, 30_000),
-    (30_000, 100_000),
-    (100_000, u32::MAX),
-];
-/// The uniform floor mixed into the head's read, so a wrong candidate cannot veto the mixture.
-pub(crate) const ATTN_EPS: f64 = 0.15;
+/// The most recent earlier occurrences a cell's row counts. A key repeated more often keeps its
+/// most recent continuations; the cut is exact over that support, the same read dial as the long
+/// head's candidate cap.
+pub(crate) const ATTN_MAX_CANDIDATES: usize = 32;
+/// The additive base mass of the read, one pseudo-count. The row is `c / (total + 1)` and the
+/// base supplies `base / (total + 1)`, so an unseen continuation keeps mass instead of zero.
+pub(crate) const ATTN_ALPHA: f64 = 1.0;
 /// A chat answer cue with less than this much mass on its best first token abstains: the mixture
 /// has no answer, and continuing would replay the question.
 pub(crate) const ABSTAIN_BITS: f64 = 2.0;
 /// A copy key must be at most this common in the corpus; a common key is not a pointer.
 pub(crate) const ATTN_COPY_MAX_COUNT: u32 = 30_000;
-/// The precision fit samples every this many positions of the fit corpus.
-pub(crate) const ATTN_FIT_STRIDE: usize = 8;
 
-/// Fitted count attention: the precision table and the corpus counts that set a key's rarity.
+/// The corpus counts the head reads for the gate's key-count feature and the span copy.
 pub(crate) struct CountAttn {
-    /// `ATTN_CELLS * ATTN_BUCKETS.len()`, precision per cell and rarity bucket.
-    pub(crate) precision: Vec<f64>,
     pub(crate) unigram: Vec<u32>,
     pub(crate) bigram: HashMap<u64, u32>,
-    pub(crate) total: u64,
 }
 
-/// The per-document key index: every key occurrence in order, so a query can bisect for the most
-/// recent occurrence before the query key.
+/// The per-document key index: every key occurrence in order, so a query can bisect for the
+/// occurrences of its key.
 #[derive(Default)]
 pub(crate) struct AttnDoc {
     pub(crate) unigram: HashMap<u32, Vec<u32>>,
@@ -80,20 +75,30 @@ pub(crate) fn pack_pair(first: u32, second: u32) -> u64 {
     (u64::from(first) << 32) | u64::from(second)
 }
 
+/// The count-attention read: the selected key's exact continuation row.
+///
+/// `candidates` is `(token, count)` in descending count, most recent first on ties; `total` is the
+/// row's count sum, the denominator of the cut. `agreement` is `candidate[0].1 / total`, the row's
+/// top-1 share; `key_count` and `cell` are the selected cell's, carried for the gate.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AttnRead {
+    pub(crate) candidates: Vec<(u32, u32)>,
+    pub(crate) total: u32,
+    pub(crate) agreement: f64,
+    pub(crate) key_count: u32,
+    pub(crate) cell: usize,
+}
+
 pub(crate) fn attn_cell(key_len: usize, rho: usize, delta: usize) -> usize {
     ((key_len - 1) * ATTN_RHO + (rho - 1)) * ATTN_DELTA + (delta - 1)
 }
 
-pub(crate) fn attn_bucket(count: u32) -> usize {
-    ATTN_BUCKETS
-        .iter()
-        .position(|&(low, high)| count >= low && count < high)
-        .unwrap_or(ATTN_BUCKETS.len() - 1)
-}
-
 impl CountAttn {
-    /// Count the corpus, then fit each cell's precision over sampled fit positions.
-    pub(crate) fn fit(docs: &[&[u32]], vocab: u32, threads: usize) -> Self {
+    /// Count the corpus unigrams and bigrams.
+    ///
+    /// The read itself is document-local and needs none of these counts; they are the gate's
+    /// `key_count` observable and the span copy's rarity filter.
+    pub(crate) fn fit(docs: &[&[u32]], vocab: u32) -> Self {
         let mut unigram = vec![0u32; vocab as usize];
         let mut bigram: HashMap<u64, u32> = HashMap::new();
         for &doc in docs {
@@ -104,82 +109,32 @@ impl CountAttn {
                 *bigram.entry(pack_pair(pair[0], pair[1])).or_insert(0) += 1;
             }
         }
-        let total: u64 = unigram.iter().map(|&count| u64::from(count)).sum();
-        let slots = ATTN_CELLS * ATTN_BUCKETS.len();
-        let mut attn = Self {
-            precision: vec![0.0; slots],
-            unigram,
-            bigram,
-            total,
-        };
-        let workers = threads.max(1).min(docs.len().max(1));
-        let parts: Vec<(Vec<u64>, Vec<u64>)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..workers)
-                .map(|worker| {
-                    let attn = &attn;
-                    scope.spawn(move || {
-                        let mut fires = vec![0u64; slots];
-                        let mut hits = vec![0u64; slots];
-                        let mut index = AttnDoc::default();
-                        let mut buf = Vec::new();
-                        let mut doc_index = worker;
-                        while doc_index < docs.len() {
-                            let doc = docs[doc_index];
-                            index.reset();
-                            let mut pushed = 0usize;
-                            for t in (1..doc.len()).step_by(ATTN_FIT_STRIDE) {
-                                while pushed < t {
-                                    index.push(doc, pushed);
-                                    pushed += 1;
-                                }
-                                attn.fires(&index, doc, t, &mut buf);
-                                let y = doc[t];
-                                for &(cell, candidate, key_count) in &buf {
-                                    let slot = cell * ATTN_BUCKETS.len() + attn_bucket(key_count);
-                                    fires[slot] += 1;
-                                    hits[slot] += u64::from(candidate == y);
-                                }
-                            }
-                            doc_index += workers;
-                        }
-                        (hits, fires)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| handle.join().expect("count attention worker"))
-                .collect()
-        });
-        let mut hits = vec![0u64; slots];
-        let mut fires = vec![0u64; slots];
-        for (part_hits, part_fires) in parts {
-            for slot in 0..slots {
-                hits[slot] += part_hits[slot];
-                fires[slot] += part_fires[slot];
-            }
-        }
-        for slot in 0..slots {
-            // Add-one prior: a cell that fired three times cannot outrank one that fired
-            // thousands, and no cell is exactly certain.
-            attn.precision[slot] = (hits[slot] as f64 + 0.5) / (fires[slot] as f64 + 1.0);
-        }
-        attn
+        Self { unigram, bigram }
     }
 
-    /// All firing `(cell, candidate, key corpus count)` triples at position `t`.
-    pub(crate) fn fires(
-        &self,
-        index: &AttnDoc,
-        doc: &[u32],
-        t: usize,
-        out: &mut Vec<(usize, u32, u32)>,
-    ) {
-        out.clear();
+    /// The exact cut of the strongest cell: the continuation counts at the selected read offset
+    /// over the key's earlier occurrences, in descending count.
+    ///
+    /// Each cell `(key length, rho, delta)` counts the continuation at offset `delta` over the
+    /// most recent [`ATTN_MAX_CANDIDATES`] occurrences of its key before the query key. The cell
+    /// with the largest single continuation count selects the key; ties go to the larger row,
+    /// then to the earlier cell. The read is the selected cell's row, the exact conditional at
+    /// temperature 1.
+    ///
+    /// # Complexity
+    ///
+    /// `O(ATTN_CELLS · ATTN_MAX_CANDIDATES)` worst-case time for the key scan plus
+    /// `O(ATTN_MAX_CANDIDATES)` to rebuild the selected row; space is `O(distinct continuations)`
+    /// per key.
+    pub(crate) fn read(&self, index: &AttnDoc, doc: &[u32], t: usize) -> Option<AttnRead> {
+        // Keyed by `(delta, token)` for one key at a time; clearing per key keeps one allocation.
+        let mut scratch: HashMap<u64, u32> = HashMap::new();
+        // `(max continuation count, row total, cell, corpus key count)`.
+        let mut best: Option<(u32, u32, usize, u32)> = None;
         for key_len in 1..=ATTN_KEY_LEN_MAX {
             for rho in 1..=ATTN_RHO {
                 let Some(end) = t.checked_sub(rho) else {
-                    break;
+                    continue;
                 };
                 if end + 1 < key_len {
                     continue;
@@ -204,42 +159,93 @@ impl CountAttn {
                 if cut == 0 {
                     continue;
                 }
-                let occurrence = positions[cut - 1] as usize;
+                scratch.clear();
+                let mut totals = [0u32; ATTN_DELTA];
+                let mut maxes = [0u32; ATTN_DELTA];
+                let mut taken = 0usize;
+                for &position in positions[..cut].iter().rev() {
+                    let base = position as usize + key_len - 1;
+                    let mut counted = false;
+                    for delta in 1..=ATTN_DELTA {
+                        let read = base + delta;
+                        if read >= t {
+                            continue;
+                        }
+                        let slot = ((delta as u64) << 32) | u64::from(doc[read]);
+                        let count = scratch.entry(slot).or_insert(0);
+                        *count += 1;
+                        totals[delta - 1] += 1;
+                        maxes[delta - 1] = maxes[delta - 1].max(*count);
+                        counted = true;
+                    }
+                    if counted {
+                        taken += 1;
+                        if taken >= ATTN_MAX_CANDIDATES {
+                            break;
+                        }
+                    }
+                }
                 for delta in 1..=ATTN_DELTA {
-                    let read = occurrence + key_len - 1 + delta;
-                    if read < t {
-                        out.push((attn_cell(key_len, rho, delta), doc[read], key_count));
+                    if maxes[delta - 1] == 0 {
+                        continue;
+                    }
+                    let candidate = (maxes[delta - 1], totals[delta - 1]);
+                    let better = match best {
+                        None => true,
+                        Some((best_max, best_total, _, _)) => candidate > (best_max, best_total),
+                    };
+                    if better {
+                        best = Some((
+                            candidate.0,
+                            candidate.1,
+                            attn_cell(key_len, rho, delta),
+                            key_count,
+                        ));
                     }
                 }
             }
         }
-    }
-
-    /// The selected candidate, its precision, the key's corpus count and the winning cell.
-    pub(crate) fn read(
-        &self,
-        index: &AttnDoc,
-        doc: &[u32],
-        t: usize,
-        buf: &mut Vec<(usize, u32, u32)>,
-    ) -> Option<(u32, f64, u32, usize)> {
-        self.fires(index, doc, t, buf);
-        let mut best: Option<(f64, u32, f64, u32, usize)> = None;
-        for &(cell, candidate, key_count) in buf.iter() {
-            let slot = cell * ATTN_BUCKETS.len() + attn_bucket(key_count);
-            let precision = self.precision[slot];
-            let rarity = -(f64::from(key_count.max(1)) / self.total as f64).log2();
-            let score = rarity + precision.max(1e-6).log2();
-            let better = match best {
-                None => true,
-                Some((best_score, _, _, _, _)) => score > best_score,
-            };
-            if better {
-                best = Some((score, candidate, precision, key_count, cell));
+        let (_, _, cell, key_count) = best?;
+        let key_len = cell / (ATTN_RHO * ATTN_DELTA) + 1;
+        let rem = cell % (ATTN_RHO * ATTN_DELTA);
+        let rho = rem / ATTN_DELTA + 1;
+        let delta = rem % ATTN_DELTA + 1;
+        let end = t.checked_sub(rho)?;
+        let start = end + 1 - key_len;
+        let positions = if key_len == 1 {
+            index.unigram.get(&doc[end])?
+        } else {
+            index.bigram.get(&pack_pair(doc[start], doc[end]))?
+        };
+        let cut = positions.partition_point(|&position| (position as usize) < start);
+        let mut candidates: Vec<(u32, u32)> = Vec::new();
+        let mut total = 0u32;
+        let mut taken = 0usize;
+        for &position in positions[..cut].iter().rev() {
+            let read = position as usize + key_len - 1 + delta;
+            if read >= t {
+                continue;
+            }
+            let token = doc[read];
+            match candidates.iter_mut().find(|(seen, _)| *seen == token) {
+                Some((_, count)) => *count += 1,
+                None => candidates.push((token, 1)),
+            }
+            total += 1;
+            taken += 1;
+            if taken >= ATTN_MAX_CANDIDATES {
+                break;
             }
         }
-        best.map(|(_, candidate, precision, key_count, cell)| {
-            (candidate, precision, key_count, cell)
+        // Descending count; the sort is stable, so ties keep the most recent continuation first.
+        candidates.sort_by(|a, b| b.1.cmp(&a.1));
+        let best_count = candidates.first()?.1;
+        Some(AttnRead {
+            candidates,
+            total,
+            agreement: f64::from(best_count) / f64::from(total),
+            key_count,
+            cell,
         })
     }
 
@@ -300,18 +306,25 @@ impl CountAttn {
         best.map(|(_, occurrence, key_len)| (occurrence + key_len, key_len))
     }
 
-    /// The head's read at `y` as a calibrated correction on the base distribution.
+    /// The exact row at `y`, smoothed by the base row with one pseudo-count.
     ///
-    /// The residual `1 - precision` goes to `p0`, not to the uniform floor. Spread over 16k tokens
-    /// a 70%-precise candidate costs ~16 bits when wrong, so the convex mixture cannot give the
-    /// head a weight that pays for itself; against `p0` the wrong case costs the base model's own
-    /// bits, and the weight buys the precision the cell actually measured.
-    pub(crate) fn prob(read: Option<(u32, f64, u32, usize)>, y: u32, vocab: u32, base: f64) -> f64 {
-        let Some((candidate, precision, _, _)) = read else {
+    /// `(c(y) + base(y)) / (total + 1)` is a proper distribution whenever `base` is: the observed
+    /// counts supply `total/(total + 1)` and the base supplies the remaining `1/(total + 1)`.
+    /// Unlike a one-hot with a uniform floor, a token the row did not name keeps the base model's
+    /// own density, and a token the row named often keeps its count share.
+    ///
+    /// # Complexity
+    ///
+    /// `O(distinct continuations)` time for the linear lookup and `O(1)` space.
+    pub(crate) fn prob(read: Option<&AttnRead>, y: u32, base: f64) -> f64 {
+        let Some(read) = read else {
             return base;
         };
-        let candidate_mass = if y == candidate { precision } else { 0.0 };
-        let residual = (1.0 - precision).mul_add(base, candidate_mass);
-        (1.0 - ATTN_EPS).mul_add(residual, ATTN_EPS / f64::from(vocab))
+        let count = read
+            .candidates
+            .iter()
+            .find_map(|&(token, count)| (token == y).then_some(count))
+            .unwrap_or(0);
+        (f64::from(count) + ATTN_ALPHA * base) / (f64::from(read.total) + ATTN_ALPHA)
     }
 }
