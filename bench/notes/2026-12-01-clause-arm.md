@@ -407,5 +407,5 @@ Metric commands: `prose_metrics.py`, `entity_metrics.py --names bench/wp20dev-na
 `--story-opener 8 --story-clause 16 --story-run-cap 15`.
 
 The generation read is the proved `read_exact_view_at` / `read_exact_count_at` path; this arm
-changes only the decoder's choice among the row's tokens, so the count refinement in `a5be8b3f`
+changes only the decoder's choice among the row's tokens, so the count refinement in `498e21f8`
 is unchanged.
