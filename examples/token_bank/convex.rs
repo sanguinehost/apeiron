@@ -603,7 +603,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         fit_vec = read_u32s(&fit_path)?;
         &fit_vec
     };
-    let val = read_u32s(&val_path)?;
+    let mut val = read_u32s(&val_path)?;
     let max_id = fit
         .iter()
         .chain(val.iter())
@@ -1268,6 +1268,14 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         );
     }
     if let Some(path) = gen_prompt_file.as_deref() {
+        // The fit and the evaluation are done. Generation keeps the table, the tokenizer and the
+        // decoder state; the tune rows and the score half are not part of the inference footprint.
+        // Freeing them here reports that footprint and leaves the table itself uncompressed.
+        drop(tune);
+        drop(score);
+        drop(fit_docs);
+        val.clear();
+        val.shrink_to_fit();
         // One fit, many prompts: the fixed-protocol run would otherwise refit the whole count
         // table for every prompt. Each line is one prompt; the output is JSONL so the metrics
         // harness can read the continuation without splitting the printed generation log.

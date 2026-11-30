@@ -425,7 +425,7 @@ per-token weight will be fit), but it is not the lever to 0.758.
 - [ ] position expert: token-level dropped; sentence-level open
 - [ ] blind verdict: `blind_ledger_i40_s1.html` (Qwen), `blind_tiny33_vs_count_s1.html`
       (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
-- [ ] scene (Phase 2): blocked on paragraph coherence and the constraint decision
+- [ ] scene (Phase 2): 1000 tokens generated on the exact table; no plot (see Exact table)
 - [ ] restart with the fixed 50 test prompts only after config and gates are fixed
 
 ## Bake-off: count stack vs a small transformer
@@ -550,11 +550,59 @@ retains 0.107 prompt content, late retention 0.061, annotated name late 0.000, a
 simple-story words; the count ledger retains 0.153 / 0.103 / 0.800. Blind pages:
 `blind_tiny33_vs_count_s1.html` (TinyStories corpus) and `blind_wp_ledger_vs_tiny33.html` (WP).
 
+## Exact table: the owner decision, measured
+
+After the cut probe (`2026-11-30-count-softmax-trichotomy-thread.md` §6.7), the product read is the
+exact count table. The only compression is `TokenKn::compact`, which drops empty hash slots; the
+deep-level prune (`--kn-deep-min-total 12`) is off, so every context the 48.4M-token fit saw is in
+the table.
+
+```sh
+token_bank convex --fit ~/corpus/wp_train.tok --val ~/corpus/wp_val.tok \
+  --tokenizer ~/models/qwen3-0.6b-base-e8/tokenizer.json \
+  --kn 4 --kn-deep-min-total 1 --decay 64,512 --doc-discount 0.5 --alpha 0.5 \
+  --sample 4 --threads 8 --prompt-file ~/corpus/wp20dev.txt --gen 200 \
+  --temp 0.7 --top-k 50 --seed 1 --no-abstain --block-role \
+  --ledger --ledger-interval 40 --out ~/corpus/wp_exact_o4_s1.jsonl
+```
+
+| quantity | value |
+|---|---|
+| fit tokens | 48,418,277 |
+| live pairs | 52,437,506 (24,957 + 3,541,221 + 16,705,283 + 32,166,045) |
+| compacted table | 551,338,468 B (551 MB) |
+| fit | 9.0 s |
+| val b/B, base | **1.6424** (5,937,490 scored tokens) |
+| val b/B, doc/decay mix | **1.6103** |
+| prior order-4 baseline | 1.6420 |
+| retention / late | **0.1578 / 0.0996** |
+| annotated name late | **0.800** |
+| distinct-3 / copy-8 | 0.9883 / 0.000 |
+| generation | 314.7 tok/s |
+| inference peak `VmRSS` | **1,779.7 MiB** |
+
+The full table reproduces the order-4 baseline and passes the human-relative proxy gates on seed 1
+(retention 0.147, late 0.065, name 0.60); the blind preference is unread. The text is still word
+salad: `The ground shook as I reached out to touch the ground... The world has been raining for a
+split second, the woman.` The exact table settles the read; it does not supply the key.
+
+The whole harness peaks at 2,233 MiB during the tune pass, before generation. The generation phase
+frees the tune rows and the score half, so the inference footprint is the 1,779.7 MiB row above;
+the table itself is 551 MB.
+
+Scene: the Elon Musk/Prometheus dev prompt, 1000 tokens, seed 1, same table. **1000 tokens in
+3.14 s (319.0 tok/s); inference peak `VmRSS` 1,778.2 MiB, `RssAnon` 1,774.4 MiB.** Metrics:
+retention 0.1765, late 0.1176, name late 1.000 (heuristic), distinct-3 0.9245, copy-8 0.000. The
+ledger keeps `Elon Musk` in the text every 40 tokens; the 4-gram read supplies generic clauses
+(`Elon Musk is actually a small child`, `Elon Musk is convinced that we live in a world`), not a
+plot. The scene gate stays red.
+
 ## Status
 
 - [x] normalized corpus and baseline
 - [x] metric corrected; Phase 1 pass disproved
 - [x] human ceiling measured; absolute 0.60 gates replaced by human-relative gates (owner)
+- [x] exact table: order-4 full table, 551 MB, 1.6424 b/B, 1.78 GiB inference
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB
@@ -571,5 +619,5 @@ simple-story words; the count ledger retains 0.153 / 0.103 / 0.800. Blind pages:
       reference wins its home corpus, the count model wins WP prompt adherence
 - [ ] blind verdict: `blind_ledger_i40_s1.html` (Qwen), `blind_tiny33_vs_count_s1.html`
       (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
-- [ ] scene (Phase 2): blocked on paragraph coherence
+- [ ] scene (Phase 2): 1000 tokens at 319 tok/s, 1778 MiB; generated, no plot (the key gap)
 - [ ] restart with the fixed 50 test prompts only after config and gates are fixed
