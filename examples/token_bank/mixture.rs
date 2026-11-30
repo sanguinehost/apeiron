@@ -542,6 +542,11 @@ pub(crate) type RetrievalView<'a> = (
     reason = "the same expert set as the score path, plus the sampling temperature; splitting it \
               would let the generator and the scorer drift apart"
 )]
+#[allow(
+    clippy::fn_params_excessive_bools,
+    reason = "the decoder dials are a flat argument list; folding them into a struct would \
+              restate every call site for no behavioural gain"
+)]
 pub(crate) fn generate_chunk(
     kn: &TokenKn,
     prompt: &[u32],
@@ -592,6 +597,16 @@ pub(crate) fn generate_chunk(
     story_anchor_gap: usize,
     story_anchor_depth: usize,
     story_opener: usize,
+    story_opener_chunks: bool,
+    story_clause: usize,
+    story_lead: f64,
+    story_content_depth: usize,
+    story_run_cap: usize,
+    story_content_gate: bool,
+    story_force_open: bool,
+    story_bag_force: bool,
+    story_cursor: bool,
+    story_cursor_boost: f64,
     story_kn: bool,
     story_content: &[bool],
     prompt_weight: f64,
@@ -661,12 +676,35 @@ pub(crate) fn generate_chunk(
         retrieval.map(|(index, _, _, content)| index.top_k(prompt, content, retrieval_k));
     let mut story_read = match (story, retrieval_docs.as_ref(), retrieval) {
         (Some((span, _, beta, window)), Some(docs), Some((index, ranges, stream, _))) => {
-            let read = StoryRead::fit(index, ranges, stream, docs, span)
-                .map(|read| read.with_content(beta, window));
-            if story_anchor {
+            let read = StoryRead::fit(index, ranges, stream, docs, span).map(|read| {
+                if story_cursor {
+                    read.with_cursor(beta, story_content)
+                } else {
+                    read.with_content(beta, window)
+                }
+            });
+            if story_cursor {
+                read
+            } else if story_anchor {
                 read.map(|read| read.with_anchor(token_bytes))
             } else if story_opener >= 2 {
-                read.map(|read| read.with_opener(token_bytes, story_opener))
+                read.map(|read| {
+                    let read = read
+                        .with_lead(story_lead)
+                        .with_run_cap(story_run_cap, token_bytes);
+                    if story_clause >= 2 {
+                        read.with_opener_clauses(
+                            token_bytes,
+                            story_content,
+                            story_opener,
+                            story_clause,
+                        )
+                    } else if story_opener_chunks {
+                        read.with_opener_chunks(token_bytes, story_content, story_opener)
+                    } else {
+                        read.with_opener(token_bytes, story_content, story_opener)
+                    }
+                })
             } else if story_stitch {
                 read.map(|read| read.with_stitch(token_bytes))
             } else if story_slot {
@@ -965,7 +1003,10 @@ pub(crate) fn generate_chunk(
                 } else {
                     read.content_tilt(
                         |token| {
-                            kn.read_exact_view_at(&view, token, exact_depth)
+                            // The plan's word can be absent at the deepest exact cut while a
+                            // shallower exact cut supports it; the content dial selects the
+                            // support the plan is allowed to steer.
+                            kn.read_exact_view_at(&view, token, story_content_depth)
                                 .unwrap_or(0.0)
                         },
                         &mut content_tilt,
@@ -974,13 +1015,32 @@ pub(crate) fn generate_chunk(
             }
             _ => false,
         };
+        if content && std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
+            if let Some(read) = story_read.as_ref() {
+                if let Some(head) = read.bag_head() {
+                    let bytes = token_bytes
+                        .get(head as usize)
+                        .map_or([].as_slice(), Vec::as_slice);
+                    let support = kn
+                        .read_exact_view_at(&view, head, story_content_depth)
+                        .unwrap_or(0.0);
+                    println!(
+                        "tilt bag head {:?} exact {support:.6} lead {:.1}",
+                        String::from_utf8_lossy(bytes),
+                        read.lead
+                    );
+                }
+            }
+        }
         let slot = if story_slot && previous != u32::MAX && determiner[previous as usize] {
             story_read.as_mut().and_then(|read| {
                 read.slot_word(
                     |token| {
-                        kn.read_exact_view_at(&view, token, story_slot_depth)
-                            .unwrap_or(0.0)
-                            > 0.0
+                        !role_blocked(role_block, token_bytes, previous, token as usize)
+                            && kn
+                                .read_exact_view_at(&view, token, story_slot_depth)
+                                .unwrap_or(0.0)
+                                > 0.0
                     },
                     story_content,
                 )
@@ -998,9 +1058,11 @@ pub(crate) fn generate_chunk(
         let anchor = if story_anchor {
             story_read.as_mut().and_then(|read| {
                 read.anchor_word(at_slot, |token| {
-                    kn.read_exact_view_at(&view, token, story_anchor_depth)
-                        .unwrap_or(0.0)
-                        > 0.0
+                    !role_blocked(role_block, token_bytes, previous, token as usize)
+                        && kn
+                            .read_exact_view_at(&view, token, story_anchor_depth)
+                            .unwrap_or(0.0)
+                            > 0.0
                 })
             })
         } else {
@@ -1019,10 +1081,19 @@ pub(crate) fn generate_chunk(
                     .get(previous as usize)
                     .map_or(&[], Vec::as_slice),
             );
+        let clause_end = story_clause >= 2
+            && previous != u32::MAX
+            && crate::story::ends_clause(
+                token_bytes
+                    .get(previous as usize)
+                    .map_or(&[], Vec::as_slice),
+            );
         let opener = if story_opener >= 2 {
             story_read.as_mut().and_then(|read| {
-                read.opener_word(out.is_empty() || sentence_end, |token| {
-                    kn.read_exact_view_at(&view, token, 1).unwrap_or(0.0) > 0.0
+                read.opener_word(out.is_empty() || sentence_end || clause_end, |token| {
+                    !role_blocked(role_block, token_bytes, previous, token as usize)
+                        && (story_force_open
+                            || kn.read_exact_view_at(&view, token, 1).unwrap_or(0.0) > 0.0)
                 })
             })
         } else {
@@ -1032,9 +1103,11 @@ pub(crate) fn generate_chunk(
             story_read.as_mut().and_then(|read| {
                 let last = &doc[doc.len().saturating_sub(8)..];
                 read.stitch_token(story_content, last, |token| {
-                    kn.read_exact_view_at(&view, token, story_gate_depth)
-                        .unwrap_or(0.0)
-                        > 0.0
+                    !role_blocked(role_block, token_bytes, previous, token as usize)
+                        && kn
+                            .read_exact_view_at(&view, token, story_gate_depth)
+                            .unwrap_or(0.0)
+                            > 0.0
                 })
             })
         } else {
@@ -1056,6 +1129,16 @@ pub(crate) fn generate_chunk(
             let p0 = match suffix_read.as_ref() {
                 Some(read) => read.prob(y, exact, alpha),
                 None => exact,
+            };
+            // The plan expert steers the exact cut its support was tested at, so its tilted
+            // distribution is `row_at(content_depth) · tilt / Z`, a proper distribution. Using
+            // the deeper base leaves the plan word at zero whenever the deeper row lacks it,
+            // and the tilt's normaliser no longer matches the row it multiplies.
+            let content_base = if content && story.is_some() {
+                kn.read_exact_view_at(&view, y, story_content_depth)
+                    .ok_or("generation read outside the alphabet")?
+            } else {
+                0.0
             };
             p[0] = p0;
             p[1] = (f64::from(doc_cache.count(y)) + alpha * p0)
@@ -1129,9 +1212,25 @@ pub(crate) fn generate_chunk(
                     let base = if story_kn {
                         reads[view.depth_max()]
                     } else {
-                        p0
+                        content_base
                     };
-                    base * content_tilt[y as usize]
+                    let tilted = base * content_tilt[y as usize];
+                    if story_bag_force {
+                        // The plan expert holds one unit of mass on the bag's head, so a word the
+                        // row's cut does not support is still reachable. The held mass is inside
+                        // the expert, mixed with its own tilted row, not blended after the
+                        // mixture; `lead_word` releases it at the stall and the run cap.
+                        // A small held mass keeps the head reachable when the cut has no
+                        // mass for it; the gate then lifts it over the row's other content
+                        // (`×0.02`). The hold is small because the story expert is the whole
+                        // generation distribution: a large one starves the row's glue (`'t`
+                        // after `doesn`, `to` after `talk`). `Σ 0.95·tilted + 0.05·held = 1`.
+                        let target = story_read.as_ref().and_then(StoryRead::lead_word);
+                        let held = if Some(y) == target { 1.0 } else { 0.0 };
+                        0.95 * tilted + 0.05 * held
+                    } else {
+                        tilted
+                    }
                 } else {
                     story_read
                         .as_ref()
@@ -1212,25 +1311,7 @@ pub(crate) fn generate_chunk(
             // the marker. At a newline boundary, block the first piece and the one-token
             // continuation; the same boundary admits a paragraph that begins `Assassin`, which is
             // the cost of not carrying a parser into the decoder.
-            let at_line_start =
-                previous != u32::MAX && token_bytes[previous as usize].ends_with(b"\n");
-            let after_ass =
-                previous != u32::MAX && token_bytes[previous as usize].as_slice() == b"Ass";
-            let blocked_at = |y: usize| -> bool {
-                if role_block[y] {
-                    return true;
-                }
-                let word = token_bytes[y].as_slice();
-                if at_line_start
-                    && matches!(
-                        word,
-                        b"Ass" | b"Assist" | b"Assistant" | b"Assistant:" | b"User" | b"User:"
-                    )
-                {
-                    return true;
-                }
-                after_ass && word == b"istant"
-            };
+            let blocked_at = |y: usize| role_blocked(role_block, token_bytes, previous, y);
             let allowed: f64 = probs
                 .iter()
                 .enumerate()
@@ -1242,6 +1323,82 @@ pub(crate) fn generate_chunk(
                     *p = if blocked_at(y) { 0.0 } else { *p / allowed };
                 }
                 norm = 1.0;
+            } else {
+                // Every token with mass is a role marker. A flat distribution over the
+                // unblocked tokens keeps the step from writing the marker; the row recovers
+                // on the next token, whose context is the prompt or the last good output.
+                let mut open = 0usize;
+                for (y, p) in probs.iter_mut().enumerate() {
+                    if blocked_at(y) {
+                        *p = 0.0;
+                    } else {
+                        *p = 1.0;
+                        open += 1;
+                    }
+                }
+                norm = open as f64;
+            }
+        }
+        // The plan clause's content is gated: while a bag word is live, the other content words
+        // are penalised. Function words and punctuation stay free, so the row writes the
+        // clause's glue and the plan writes its content in order. The gate depends on the bag,
+        // not on the head's current exact support: the contraction gap (`doesn` then `'t` then
+        // `matter`) would release a support test and the row would write its own predicate. The
+        // head's held mass keeps it reachable when the cut has no mass for it, and `lead_word`
+        // drops the gate at the stall or the run cap. The mask applies to the final mixture, so
+        // no expert can leak content the plan did not put next.
+        if story_content_gate {
+            if let Some(target) = story_read.as_ref().and_then(StoryRead::lead_word) {
+                if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
+                    let support = kn
+                        .read_exact_view_at(&view, target, story_content_depth)
+                        .unwrap_or(0.0);
+                    println!(
+                        "content gate: target {target} support {support:.6} mass {:.6}",
+                        probs[target as usize]
+                    );
+                }
+                // The bag's content words are the clause's content. Function words stay free so
+                // the row can write the glue that reaches each word, and a non-bag content word
+                // is penalised rather than removed: when the bag word has no mass the row keeps
+                // its own grammar instead of collapsing to punctuation. `lead_word` releases
+                // the gate after `BAG_STALL` tokens.
+                for (y, p) in probs.iter_mut().enumerate() {
+                    let gated = token_bytes.get(y).is_some_and(|bytes| {
+                        crate::story::bag_content(bytes) || bytes.iter().any(u8::is_ascii_digit)
+                    });
+                    if gated && y as u32 != target {
+                        *p *= 0.02;
+                    }
+                }
+                norm = probs.iter().sum();
+            }
+        }
+        // The content cursor is a decoder control: only the plan's next content word may enter
+        // the output, and it is boosted while the row supports it. Function words and punctuation
+        // are the row's. The mask applies to the final mixture, so no expert can leak a content
+        // word the plan did not put next.
+        if story_cursor {
+            if let Some(target) = story_read.as_ref().and_then(StoryRead::cursor_target) {
+                let mut allowed = 0.0f64;
+                for (y, p) in probs.iter_mut().enumerate() {
+                    if story_content.get(y).copied().unwrap_or(false) && y as u32 != target {
+                        *p = 0.0;
+                    } else {
+                        allowed += *p;
+                    }
+                }
+                if allowed > 0.0 {
+                    let target_slot = target as usize;
+                    probs[target_slot] *= story_cursor_boost.max(1.0);
+                    let total: f64 = probs.iter().sum();
+                    if total > 0.0 {
+                        for p in &mut *probs {
+                            *p /= total;
+                        }
+                        norm = 1.0;
+                    }
+                }
             }
         }
         if no_repeat >= 2 {
@@ -1330,7 +1487,9 @@ pub(crate) fn generate_chunk(
         };
         let y = chosen as u32;
         ledger.note(y, out.len());
-        model_bits -= (probs[chosen] / norm).log2();
+        // A masked or top-k-truncated distribution can leave the chosen token at zero mass; the
+        // record's bits must stay finite, so the floor stands in for the undefined log.
+        model_bits -= (probs[chosen] / norm).max(1e-12).log2();
         model_steps += 1;
         attn_steps.push(attn_read.map(|(candidate, precision, key_count, cell)| {
             (
@@ -1343,6 +1502,14 @@ pub(crate) fn generate_chunk(
         }));
         out.push(y);
         if let Some(read) = story_read.as_mut() {
+            // A sampled content word that is not the bag head releases the plan's clause; the
+            // forced opening tokens are the plan's own and do not count.
+            if story_content_gate && opener.is_none() {
+                let is_content = token_bytes
+                    .get(y as usize)
+                    .is_some_and(|bytes| crate::story::bag_content(bytes));
+                read.note_content(y, is_content);
+            }
             read.observe(y, &out);
         }
         doc.push(y);
@@ -1588,4 +1755,59 @@ pub(crate) fn fit_stall(
         None => println!("  stall fit: no gate beats tune {:.4} b/B", ungated / scale),
     }
     best
+}
+
+/// True when the candidate token would write a chat-role marker.
+///
+/// The tokenizer splits `Assistant` into `Ass` + `istant`, so a static id mask misses the marker.
+/// At a newline boundary, block the first piece and the one-token continuation; the same boundary
+/// admits a paragraph that begins `Assassin`, which is the cost of not carrying a parser into the
+/// decoder.
+///
+/// # Complexity
+///
+/// `O(word)` time and `O(1)` space.
+fn role_blocked(role_block: &[bool], token_bytes: &[Vec<u8>], previous: u32, y: usize) -> bool {
+    if role_block.get(y).copied().unwrap_or(false) {
+        return true;
+    }
+    let previous_bytes = previous
+        .checked_sub(0)
+        .filter(|&id| id != u32::MAX)
+        .and_then(|id| token_bytes.get(id as usize))
+        .map_or([].as_slice(), Vec::as_slice);
+    let at_line_start = previous_bytes.ends_with(b"\n");
+    let after_ass = previous_bytes == b"Ass";
+    let raw = token_bytes.get(y).map_or([].as_slice(), Vec::as_slice);
+    let word = raw
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .map_or([].as_slice(), |first| &raw[first..]);
+    if at_line_start
+        && matches!(
+            word,
+            b"Ass" | b"Assist" | b"Assistant" | b"Assistant:" | b"User" | b"User:"
+        )
+    {
+        return true;
+    }
+    after_ass && word == b"istant"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::role_blocked;
+
+    #[test]
+    fn the_role_block_stops_assistant_after_a_newline() {
+        let mut bytes = vec![Vec::new(); 4];
+        bytes[0] = b".\n\n".to_vec();
+        bytes[1] = b"Ass".to_vec();
+        bytes[2] = b"istant".to_vec();
+        bytes[3] = b":".to_vec();
+        let role = vec![false; 4];
+        assert!(role_blocked(&role, &bytes, 0, 1));
+        assert!(role_blocked(&role, &bytes, 1, 2));
+        assert!(!role_blocked(&role, &bytes, 3, 1));
+    }
 }
