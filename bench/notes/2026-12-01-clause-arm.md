@@ -277,8 +277,8 @@ invariant still failed and the branch now divides by `0.95 + held_mass`. Blind p
 
 ### Debt
 
-`story.rs` is 1,889 lines, over the 1,500-line rule; the clause, lead, close, run cap and gate work
-grew it. `mixture.rs` (1,845) and `convex.rs` (2,183) were already debt. The split of `story.rs`
+`story.rs` is 1,948 lines, over the 1,500-line rule; the clause, lead, close, run cap and gate work
+grew it. `mixture.rs` (1,865) and `convex.rs` (2,183) were already debt. The split of `story.rs`
 into the read and the clause schedule is the next refactor.
 
 ## Content cursor: refused before grading
@@ -350,19 +350,19 @@ row writes the between-clause glue and any clause the piece does not reach.
 
 | metric | value | gate | verdict |
 |---|---:|---:|---|
-| retention | 0.2432 | >= 0.147 | pass |
-| late retention | 0.1564 | >= 0.065 | pass |
+| retention | 0.2383 | >= 0.147 | pass |
+| late retention | 0.1536 | >= 0.065 | pass |
 | annotated name late | 0.8667 (13/15) | >= 0.60 | pass |
-| distinct-3 | 0.9927 | >= 0.8968 | pass |
+| distinct-3 | 0.9926 | >= 0.8968 | pass |
 | copy-8 vs prompt | 0.0000 | < 0.15 | pass |
-| `plan_copy8` | 0.2748 | < 0.50 | pass |
+| `plan_copy8` | 0.2788 | < 0.50 | pass |
 | longest plan run, mean | 14.72 words | not the guard | informational |
 | longest plan run, per record | 14..15 words; max 15; 0 of 60 at or above 16 | < 16 | pass |
 | role escape | 0.0000 | 0 | pass |
-| inference peak `VmRSS` | 1078.7..1362.5 MiB | <= 2048 | pass |
-| `RssAnon` peak | 1074.8..1358.6 MiB | <= 2048 | pass |
-| whole-run `VmHWM` | 1518.0..1520.2 MiB | <= 2048 | pass |
-| wall, 20 x 200 tokens plus fit | 57.68..58.39 s | >= 50 tok/s | >= 68.5 tok/s lower bound |
+| inference peak `VmRSS` | 1115.7..1355.2 MiB | <= 2048 | pass |
+| `RssAnon` peak | 1111.8..1351.4 MiB | <= 2048 | pass |
+| whole-run `VmHWM` | 1511.3..1534.5 MiB | <= 2048 | pass |
+| wall, 20 x 200 tokens plus fit | 57.94..58.67 s | >= 50 tok/s | >= 68.1 tok/s lower bound |
 | blind preference | page prepared, not judged | >= 60% | open |
 
 The per-record run distribution is 14..15 over all sixty records. The cap is the binding control,
@@ -371,24 +371,27 @@ run 14 is the residual path past it. No record in this row takes that path.
 
 The key clause now holds end to end: plan `The rain doesn't matter, the hospital certainly doesn't
 matter.` gives the same sentence, where the clause-4 row gave `... doesn't happen much.` The
-paragraph continues `Slowly I regain composure, with small fits of giggles coming out.` / `"I
-should go talk to him, let him know the hospital..."` / `The laughter starts again before I can
-finish my thought.` / `I shamble into the main entrance, some older volunteer asking if I had.` /
-`Through fits of laughter I ask where we were ER, looking rather confused, points down a hallway.`
+paragraph then reads `Slipping cautiously to Mrs. with small fits of giggles coming out.` / `"I
+should go talk to him, he knew, let him know the hospital..."` / `The man on the other side of the
+door, The laughter starts again before I can finish my thought.` / `I shamble into the main
+entrance, some older volunteer asking if I'm not.` / `Through fits of laughter I ask where we're at
+it.` The plan's clause order and content words survive; the row writes each clause's head and part of
+its tail.
 
 The dog-diary prompt holds its plan's event order (`I slept`, `got up to pee`, `went back to
 sleep`, `my sissies got up`, `bacon`, `they gave me the milk`, `went for a ride`). This is the
 first row where a whole paragraph follows the plan rather than a clause and a row tail.
 
 It is **partial, not closed**. Across the twenty prompts the read is uneven: records 12 (`My wife
-died a few years back...`) and 17 (`Mr. President...`) hold through their opening paragraphs, while
-record 10 (`He was goin' on betraying my displeasure`) and record 15 (`a downp above me`) still show
-the row's non-words. The row writes substitutions and non-words at the seams: `Slipping cautiously to Mrs.`,
-`I should go talk to him to be a`, `and he his`, `a shallow, in the time trade`, `America is in my
-day`. Name late is 0.8667, two annotated prompts missing. The blind pairs are
+died a few years back...`) and 17 (`Mr. President, there's something that you have to see...`) open
+on the plan verbatim, then substitute inside the paragraph (`six months` for `sixty-seven years`),
+while record 10 (`I just " happened"<pre`, `the land of the brlord`) and record 15 (`a downp above
+me`) still show the row's non-words. The row writes substitutions and non-words at the seams:
+`and he his`, `a shallow, in the time trade`, `America is in my day`. Name late is 0.8667, two
+annotated prompts missing. The blind pairs are
 `bench/runs/wp-dev-store/blind_c16_vs_o5.html` (against order-5 seed 2) and
-`blind_c16_vs_cl3.html` (against the previous clause-4 arm, seed 1), keys beside them, 20 pairs
-each; the owner's >=60% judgment is the open Q2 row. This row is a 0.6B fixture legibility result,
+`blind_c16_vs_cl3.html` (against the previous opener-4, clause-3 arm, seed 1), keys beside them, 20
+pairs each; the owner's >=60% judgment is the open Q2 row. This row is a 0.6B fixture legibility result,
 not the product's quality.
 
 ### The earlier cap rows

@@ -80,10 +80,12 @@ def main():
         print(f"records {skipped} without a plan field; nothing scored")
         return
     mean = lambda key: sum(r[key] for r in rows) / len(rows)
+    runs = [r["plan_run"] for r in rows]
     print(
         f"records {len(rows)} (+{skipped} skipped), "
         f"plan_copy8 {mean('plan_copy8'):.4f}, "
-        f"plan_run {mean('plan_run'):.2f} words, "
+        f"plan_run {mean('plan_run'):.2f} words "
+        f"(min {min(runs)}, max {max(runs)}, at-or-above-16 {sum(r >= 16 for r in runs)}), "
         f"plan_head {mean('plan_head'):.3f}, "
         f"plan_words {mean('plan_words'):.0f}"
     )
