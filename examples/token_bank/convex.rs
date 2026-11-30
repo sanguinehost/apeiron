@@ -66,6 +66,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut plan_dims = 16usize;
     let mut plan_iters = 3usize;
     let mut plan_alpha = 1.0f64;
+    let mut tape_order = 0usize;
+    let mut tape_stop = 256usize;
+    let mut tape_top = 8usize;
+    let mut tape_min = 2u32;
+    let mut tape_alpha = 0.5f64;
     let mut reverse = false;
     let mut count_attn = false;
     let mut token_gate_flag = false;
@@ -204,6 +209,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--plan-dims" => plan_dims = value()?.parse()?,
             "--plan-iters" => plan_iters = value()?.parse()?,
             "--plan-alpha" => plan_alpha = value()?.parse()?,
+            "--tape-order" => tape_order = value()?.parse()?,
+            "--tape-stop" => tape_stop = value()?.parse()?,
+            "--tape-top" => tape_top = value()?.parse()?,
+            "--tape-min" => tape_min = value()?.parse()?,
+            "--tape-alpha" => tape_alpha = value()?.parse()?,
             "--reverse" => reverse = true,
             "--count-attn" => count_attn = true,
             "--token-gate" => token_gate_flag = true,
@@ -416,10 +426,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(reverse)
         + usize::from(count_attn)
         + usize::from(plan_k != 0)
+        + usize::from(tape_order != 0)
         > MAX_EXPERTS
     {
         return Err(format!(
-            "--decay, --orders/--patterns and --phase exceed {MAX_EXPERTS} experts"
+            "--decay, --orders/--patterns, --phase, --plan and --tape exceed {MAX_EXPERTS} experts"
         )
         .into());
     }
@@ -432,6 +443,19 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         return Err(
             "--plan-k wants 2..=4096 states, --plan-dims/--plan-iters positive, \
              --plan-alpha finite and non-negative"
+                .into(),
+        );
+    }
+    if tape_order != 0
+        && (tape_order > crate::tape::MAX_TAPE_ORDER
+            || tape_top == 0
+            || tape_top > crate::tape::MAX_TAPE_TOP
+            || tape_min == 0
+            || !(tape_alpha.is_finite() && tape_alpha >= 0.0))
+    {
+        return Err(
+            "--tape-order 1..=4, --tape-top 1..=16, --tape-min positive, \
+             --tape-alpha finite and non-negative"
                 .into(),
         );
     }
@@ -572,7 +596,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(count_attn)
         + usize::from(low_rank_flag)
         + usize::from(long_head_flag)
-        + usize::from(plan_k != 0);
+        + usize::from(plan_k != 0)
+        + usize::from(tape_order != 0);
     let names: Vec<String> = std::iter::once("base".to_string())
         .chain(std::iter::once("doc".to_string()))
         .chain(decay.iter().map(|tau| format!("decay {tau}")))
@@ -621,6 +646,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             None
         } else {
             Some(format!("plan {plan_k}"))
+        })
+        .chain(if tape_order == 0 {
+            None
+        } else {
+            Some(format!("tape {tape_order}"))
         })
         .take(experts)
         .collect();
@@ -803,6 +833,34 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             plan_started.elapsed().as_secs_f64()
         );
     }
+    let tape_started = Instant::now();
+    let tape_read = if tape_order == 0 {
+        None
+    } else {
+        Some(
+            TapeRead::fit(
+                &fit_docs,
+                &token_bytes,
+                vocab,
+                tape_order,
+                tape_stop,
+                tape_top,
+                tape_min,
+                tape_alpha,
+            )
+            .ok_or("tape fit outside its domain")?,
+        )
+    };
+    if let Some(tape) = tape_read.as_ref() {
+        println!(
+            "tape read: order {}, stop {}, {:.1}% events, {} keys, {:.1}s",
+            tape.order(),
+            tape_stop,
+            100.0 * tape.events() as f64 / tape.tokens() as f64,
+            tape.rows(),
+            tape_started.elapsed().as_secs_f64()
+        );
+    }
     let mut kn = TokenKn::with_shards(
         kn_order,
         vocab,
@@ -952,6 +1010,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         phase_expert,
         class_read.as_ref(),
         plan_read.as_ref(),
+        tape_read.as_ref(),
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1084,6 +1143,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         phase_expert,
         class_read.as_ref(),
         plan_read.as_ref(),
+        tape_read.as_ref(),
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1255,6 +1315,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             phase_expert,
             class_read.as_ref(),
             plan_read.as_ref(),
+            tape_read.as_ref(),
             reverse_read
                 .as_ref()
                 .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1420,6 +1481,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 phase_expert,
                 class_read.as_ref(),
                 plan_read.as_ref(),
+                tape_read.as_ref(),
                 reverse_read
                     .as_ref()
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
@@ -1655,6 +1717,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 phase_expert,
                 class_read.as_ref(),
                 plan_read.as_ref(),
+                tape_read.as_ref(),
                 reverse_read
                     .as_ref()
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),

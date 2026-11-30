@@ -53,6 +53,7 @@ import Substrate.Algebra.Neural.KneserNey
 import Substrate.Algebra.Neural.ModifiedKneserNey
 import Substrate.Algebra.Neural.CountLMFloor
 import Count.TokenKn
+import Count.CountState
 import Substrate.Algebra.Neural.AttentionSpinor
 import Substrate.Algebra.Neural.MLPrimitivesBridge
 import Substrate.Algebra.Neural.TrainingCollapse
@@ -817,6 +818,20 @@ elab "#audit " id:ident : command => do
 #audit Sanguine.ModifiedKneserNey.histogram_update
 #audit Apeiron.TokenKn.increment_spec
 #audit Apeiron.TokenKn.increment_refines_histogram
+#audit Apeiron.TokenKn.increment_swap_of_ne
+
+-- The count model's conditioning state (`Count/CountState.lean`; sources `src/doc_cache.rs`,
+-- `src/token_kn.rs`). The bag-plus-suffix state is invariant under permutation of the prefix;
+-- the witness pair has one state and two event orders, so no state-only decoder is
+-- plot-coherent on both, and the event tape does not factor through the state.
+#audit Apeiron.CountState.stateOf_eq_of_perm
+#audit Apeiron.CountState.score_eq_of_perm
+#audit Apeiron.CountState.witness_state
+#audit Apeiron.CountState.no_state_decoder_is_coherent
+#audit Apeiron.CountState.no_state_function_outputs_both
+#audit Apeiron.CountState.eventTape_separates
+#audit Apeiron.CountState.no_state_factors_eventTape
+#audit Apeiron.CountState.exactRow_of_singleton
 
 #audit Sanguine.CountLMFloor.refine_gap_zero_of_kappa_sufficient
 #audit Sanguine.AttentionSpinor.attention_is_spinor_scan

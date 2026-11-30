@@ -685,6 +685,91 @@ loses late retention. The read, the key and the topic state are measured. The ne
 event/agent state: a relation tuple (subject, verb, object) and its transition, not another sentence
 bag.
 
+### 6.14 Pre-registration: the ordered event tape
+
+The four probes leave one state unmeasured: the order of events. The exact row keys on the last few
+surface tokens; the doc and decay caches are bags; the long head copies a self-match; the class key
+is a soft bag; the plan is a sentence topic. `proof/corpus/Count/CountState.lean` states the gap:
+`stateOf` is the suffix plus the bag, `score_eq_of_perm` shows every read of that state is invariant
+under a permutation of the earlier text, and `no_state_decoder_is_coherent` exhibits two texts with
+the same state and opposite plots. The repair the file specifies is an ordered tape.
+
+`examples/token_bank/tape.rs` fits it. A token is an *event* when it is outside the top-`stop`
+unigram head and its piece has an alphanumeric byte. The key is the last `order` event ids, oldest
+first, padded at the document start with `0xFFFF`; `[draws, dies]` and `[dies, draws]` are different
+keys. The fit counts successors with a Misra-Gries heavy-hitter list of `top` per row and keeps the
+residual mass for the base row. The read is
+`p(y) = (c(y) + (r + a)·p0(y)) / (total + a)` with `c` the stored count, `r` the residual and `p0`
+the exact row; an unseen key returns `p0`. The expert is a proper distribution by construction.
+
+- **Statistic.** The same 20 dev prompts x 3 seeds, 200 tokens, exact table and `--exact-base`, with
+  `--tape-order 2 --tape-stop 256 --tape-top 8 --tape-min 2 --tape-alpha 0.5`. Retention, late,
+  name, distinct-3, copy-8, the text, the tape expert's EM weight and sole b/B, the val b/B of the
+  enlarged mixture, the tape fit time, generation tok/s, and the generation-phase RSS.
+- **Threshold.** Tape weight **> 0.01**, mix at most 0.02 b/B above the exact-base control's 1.6103,
+  retention **>= 0.147** with **copy-8 < 0.15**, tape fit **< 60 s**.
+- **Falsifier.** Weight <= 0.01 (the EM drops it), mix worse by > 0.02, retention < 0.147, or
+  unchanged salad with no event-order link.
+- **Scope.** One expert added; the table, prompts, seeds and exact row base are unchanged. The fit
+  is counts and a sort, not a gradient or a token-stream fit. The key is a surface token id, so a
+  paraphrase of the same event is a different key; this arm measures order over surface events, not
+  over typed events. The fixed 50 test prompts stay unused.
+
+### 6.14 Result: the tape carries order, the mixture ignores it
+
+Same protocol, `--tape-order 2 --tape-stop 256 --tape-top 8 --tape-min 2 --tape-alpha 0.5`:
+
+```sh
+token_bank convex --fit ~/corpus/wp_train.tok --val ~/corpus/wp_val.tok \
+  --tokenizer ~/models/qwen3-0.6b-base-e8/tokenizer.json \
+  --kn 4 --kn-deep-min-total 1 --decay 64,512 --doc-discount 0.5 --alpha 0.5 \
+  --sample 4 --threads 8 --exact-base \
+  --tape-order 2 --tape-stop 256 --tape-top 8 --tape-min 2 --tape-alpha 0.5 \
+  --prompt-file ~/corpus/wp20dev.txt --gen 200 --temp 0.7 --top-k 50 --seed <1..3> \
+  --no-abstain --block-role --ledger --ledger-interval 40 \
+  --out ~/corpus/wp_tape_o2_s<seed>.jsonl
+```
+
+| quantity | exact row | + tape 2 |
+|---|---:|---:|
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / **1.6076** |
+| tape weight / coverage | - | 0.0108 / 0.704 |
+| tape sole b/B | - | -1.8817 |
+| tape fit | - | 9.4 s (5,413,207 keys, 40.7% events) |
+| retention, seed 1 / 2 / 3 | 0.1647 / 0.2005 / 0.1533 | 0.1424 / 0.1743 / 0.1753 |
+| retention, mean | 0.1728 | 0.1640 |
+| late retention | 0.1393 | 0.1324 |
+| annotated name late | 0.9333 | 1.0000 |
+| distinct-3 / copy-8 | 0.9955 / 0.000 | 0.9954 / 0.000 |
+| generation, 3 seeds | 286.6 tok/s | 283.2 tok/s |
+| max raw sum error | 0.000 | 7.0e-14 |
+
+The tape is a real ordered state at the table level: `tape::tests::the_tape_key_carries_order`
+fits `[a,b] -> c` and `[b,a] -> d` and reads `c` after `a,b` and `d` after `b,a`, and the fitted
+table's 5.4M keys cover 70.4% of scored tokens. The mixture still gives it **0.0108**, and the
+0.0027 b/B gain is the smallest of the four experts; the tape's sole read is -1.8817, i.e. 1.8817
+b/B, worse than the base's 1.6424 (the table keeps the log's sign, as §6.12/§6.13 do). The prose does not move: retention 0.1640 is 0.0088 below the control, seed 1 is **0.1424**,
+below the 0.147 human mean, and the text is the same salad (`It was a good man. He looked down at
+the table, the doctor snatched away ... Powers were passed down through the ground and the knee on
+the bottom of the pool party`). Late retention is 0.0069 lower. Name late is 1.0000 on the 5
+annotated prompts.
+
+The numeric threshold is mixed: weight 0.0108 (> 0.01) and mix 1.6076 are green, the fit is 16x
+inside its budget, but seed 1 misses the retention floor and the mean does not beat the control.
+The qualitative gain fails outright. The verdict is a refusal at the surface: order over token ids
+is measurable and nearly valueless, because the corpus rarely revisits a two-event surface key and
+the successor distribution under that key is close to the base. The proof's witness uses event
+symbols; the fitted tape uses token ids, so the plot is only separated when the same two surface
+tokens recur. The next arm is the same tape keyed on typed events (subject, verb, object), not a
+longer surface order.
+
+Artifacts: `bench/runs/wp-tape/run.log`, `bench/runs/wp-tape/rss.log` and
+`bench/runs/wp-tape/wp_tape_o2_s{1,2,3}.jsonl`.
+
+Inference footprint on the tape run: **1,999.0 MiB `VmRSS`, 1,995.2 MiB `RssAnon`** sampled at the
+generation-phase boundary, 49 MiB under the 2 GiB cap. The tape table is the 220 MiB difference over
+the 1,779.7 MiB exact-base run; a longer key or a larger `top` does not fit.
+
 ## 7. Next actions
 
 1. The cut is measured (§6.7): exact table **3.6514** bits/token against CP **6.5031**; low-rank
@@ -695,13 +780,17 @@ bag.
    `--soft*` / `--kn-res*` wiring in one change; update
    `bench/notes/2026-12-01-paragraph-goal.md` with the CP and residual negative results. Remove the
    `--cut` ALS probe with them.
-3. The key probes are measured: long head (§6.11) and class bigram (§6.12). The next measured
-   expert is the sentence-state filter (§6.13); the fixed 50 test prompts stay unused until the
-   configuration is frozen.
-4. Proof lane remains open: in-tree `cd proof/corpus && lake build AxiomAudit` has not run. The
-   box has warm Mathlib at `~/lean31/packages/mathlib`; scratch packages `~/lean31/mknproof` and
-   `~/lean31/tokenproof`; `~/bin/adg` is the heavy-job guard. The box copy
-   `~/Workspace/apeiron-nq` predates the proof files.
+3. The key probes are measured: long head (§6.11), class bigram (§6.12), sentence-state filter
+   (§6.13) and the ordered event tape (§6.14). The tape carries order at the table level and buys
+   0.0027 b/B at weight 0.0108, but it does not move the prose: retention 0.1640, seed 1 below the
+   0.147 floor. The next arm is the same tape keyed on typed events, not a longer surface order.
+   The fixed 50 test prompts stay unused until the configuration is frozen.
+4. Proof lane: `Count.CountState` and `Count.TokenKn` build, and the scoped `#audit` probe is green
+   on `{propext, Classical.choice, Quot.sound}`. The full `cd proof/corpus && lake build
+   AxiomAudit` is running on the box; at 3,956 of 3,960 jobs it had no error, and its `CountState`
+   rows were not yet printed. The next receipt records the completed build. The box has warm
+   Mathlib at `~/lean31/packages/mathlib`; scratch packages `~/lean31/mknproof` and
+   `~/lean31/tokenproof`; `~/bin/adg` is the heavy-job guard.
 5. The next quality lever is the state, not the read or the key: the exact row clears retention,
    the class key covers every token and improves b/B by only 0.0093, and the long key fires on 1.9%
    of tokens and buys repetition. The table's **0.8982** b/B against TinyStories-33M's **0.4782** is
@@ -712,8 +801,14 @@ bag.
 - `examples/token_bank/count_softmax.rs` — the rejected CP mixture.
 - `examples/token_bank/kn_residual.rs` — the rejected residual.
 - `examples/token_bank/factor.rs` — cell snapshot and factorized fits/probes.
-- `examples/token_bank/convex.rs` — CLI flags and orchestration (1,717 lines, over the 1,500 limit).
+- `examples/token_bank/convex.rs` — CLI flags and orchestration (1,857 lines, over the 1,500 limit;
+  the argument block is the extraction candidate for the next change).
 - `examples/token_bank/mixture.rs` — expert indices, `convex_pass`, generation.
+- `examples/token_bank/tape.rs` — the ordered event tape, fit/read and its three tests.
+- `proof/corpus/Count/CountState.lean` — the permutation invariant, the P/Q witness and
+  `no_state_decoder_is_coherent`.
+- `proof/corpus/Count/TokenKn.lean` — `increment_swap_of_ne`: the extracted `ContextStat::increment`
+  reaches the same count state under either order of two distinct observations.
 - `src/token_kn.rs` — real MKN read and extraction source.
 - `src/map/coord.rs` — `Addr`, `id = x·PHI`, `place = rotl(hi,32)^lo`, `unspread`; the
   `Z/2^64` ring and the one-`mulx` split.

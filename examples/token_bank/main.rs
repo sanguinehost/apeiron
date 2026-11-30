@@ -73,6 +73,7 @@ pub(crate) use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Wr
 pub(crate) use std::ops::Range;
 pub(crate) use std::os::unix::io::AsRawFd;
 pub(crate) use std::time::Instant;
+pub(crate) use tape::TapeRead;
 
 /// The add-`alpha` smoothing of every head's conditional, in count units.
 pub(crate) const ALPHA: f64 = 1.0;
@@ -309,6 +310,7 @@ mod long_head;
 pub(crate) use long_head::*;
 mod low_rank;
 mod plan;
+mod tape;
 pub(crate) use low_rank::*;
 mod gate_tune;
 pub(crate) use gate_tune::*;

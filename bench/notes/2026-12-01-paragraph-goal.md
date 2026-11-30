@@ -645,6 +645,7 @@ Two count-fitted keys, same 20 dev prompts x 3 seeds, exact row base:
 | + long head | 1.6037 | 0.1812 | 0.1432 | 1.0000 | 3.30 | salad, self-repeat |
 | + class 128 | 1.6010 | 0.1564 | 0.1225 | 0.9333 | 2.67 | salad |
 | + plan 32 | 1.6053 | 0.1683 | 0.1083 | 0.9333 | 2.52 | salad, topic drift |
+| + tape 2 | 1.6076 | 0.1640 | 0.1324 | 1.0000 | — | salad |
 
 The long head's gain is self-repetition: repeated 8-grams 0 -> 0.117 per text, the longest prompt
 run stays 1.8 words. The class bigram is the best val b/B (weight 0.0469, full coverage) but loses
@@ -654,9 +655,13 @@ retention drops 0.0310 and the text is the same salad.
 
 The read is not the bottleneck. More data lowers the local b/B; the long key repeats; the class key
 predicts and loses retention; the sentence-topic state predicts a little and loses late retention.
-The missing piece is an event state: who does what to whom, and what changes. The next arm is a
-relation-tuple (subject, verb, object) event expert with a counted transition, not another sentence
-bag.
+The ordered event tape is the state the word-salad theorem specifies: a key over the last content
+events in time order, `p(y) = (c(y) + (r + a)·p0(y)) / (total + a)`. It fits in 9.4 s, 5.4M keys,
+covers 70.4% of scored tokens, carries order at the table level, and the EM gives it **0.0108**;
+the mix gains 0.0027 b/B and the prose does not move (retention 0.1640, seed 1 0.1424 below the
+0.147 floor). Order over surface token ids is measurable and nearly valueless. The next arm keys
+the same tape on typed events (subject, verb, object), where the proof's witness lives; a longer
+surface order is not the lever.
 
 ## Status
 
@@ -671,7 +676,9 @@ bag.
       (3.30-word repeated span), no plot
 - [x] class bigram generation: corrected, retention 0.1564, late 0.1225, name late 0.9333
 - [x] sentence-state filter: 1.0 s fit, b/B 1.6053, retention 0.1683, late 0.1083; no plot
-- [ ] event/agent state: next arm (relation tuple + counted transition)
+- [x] ordered event tape: order 2, 9.4 s fit, 5.4M keys, weight 0.0108, mix 1.6076, retention
+      0.1640 (seed 1 0.1424), no prose move; order over surface ids is measured and nearly valueless
+- [ ] typed event tape: key on (subject, verb, object) transitions; the next arm
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB

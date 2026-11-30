@@ -116,6 +116,20 @@ word equality.
 read for counts `≥ 255` and `f64` rounding are outside. The tool-identity caveat is in
 `proof/token_extract/README.md`.
 
+`ContextStat::increment` reaches the same count state under either order of two distinct
+observations (`increment_swap_of_ne`). That is the extracted demonstration that a count histogram
+cannot carry the order of its observations.
+
+`proof/corpus/Count/CountState.lean` states the consequence for the count model's conditioning
+state. `stateOf` is the suffix plus the bag; `stateOf_eq_of_perm` and `score_eq_of_perm` show every
+read of that state is invariant under a permutation of the earlier text; `witness_state` and
+`witness_plot` exhibit two texts with the same state and opposite successor plots;
+`no_state_decoder_is_coherent` and `no_state_function_outputs_both` prove no decoder from that state
+reproduces both, and `eventTape_separates` / `no_state_factors_eventTape` show the ordered tape is
+the separating state. `exactRow_of_singleton` is the specification of the exact-row read; the Rust
+`read_exact_view` is outside the extraction root, so that theorem is a specification, not an
+extracted body. The checked axioms are `{propext, Classical.choice, Quot.sound}`.
+
 ```sh
 proof/token_extract/extract.sh
 cd proof/corpus && lake build AxiomAudit

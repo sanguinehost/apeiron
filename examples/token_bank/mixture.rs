@@ -145,6 +145,7 @@ pub(crate) fn convex_chunk(
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
     plan: Option<&PlanRead>,
+    tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -175,6 +176,7 @@ pub(crate) fn convex_chunk(
     let low_index = attn_index + usize::from(attn.is_some());
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
+    let tape_index = plan_index + usize::from(plan.is_some());
     let mut long_head = long_candidates.map(LongHead::new);
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
@@ -198,6 +200,7 @@ pub(crate) fn convex_chunk(
             head.reset();
         }
         let mut plan_state = plan.map(PlanRead::state);
+        let mut tape_state = tape.map(TapeRead::state);
         let mut previous = u32::MAX;
         seen_ring = [false; 8];
         seen_at = 0;
@@ -355,6 +358,10 @@ pub(crate) fn convex_chunk(
                 p[plan_index] = state.prob(plan, y);
                 present[plan_index] = true;
             }
+            if let (Some(tape), Some(state)) = (tape, tape_state.as_ref()) {
+                p[tape_index] = state.prob(tape, y, p0);
+                present[tape_index] = state.covered();
+            }
             if collect {
                 if index.is_multiple_of(sample as u64) {
                     let mut row = [0.0f32; MAX_EXPERTS];
@@ -469,6 +476,9 @@ pub(crate) fn convex_chunk(
             if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
                 state.observe(plan, y);
             }
+            if let (Some(tape), Some(state)) = (tape, tape_state.as_mut()) {
+                state.observe(tape, y);
+            }
             previous = y;
             index += 1;
         }
@@ -510,6 +520,7 @@ pub(crate) fn generate_chunk(
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
     plan: Option<&PlanRead>,
+    tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -552,6 +563,7 @@ pub(crate) fn generate_chunk(
     let low_index = attn_index + usize::from(attn.is_some());
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
+    let tape_index = plan_index + usize::from(plan.is_some());
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
@@ -598,6 +610,7 @@ pub(crate) fn generate_chunk(
     let mut pushed = 0usize;
     let mut previous = u32::MAX;
     let mut plan_state = plan.map(PlanRead::state);
+    let mut tape_state = tape.map(TapeRead::state);
     for &y in prompt {
         ctx.advance(y, kn.order(), kn.vocab());
         doc_cache.push(y);
@@ -610,6 +623,9 @@ pub(crate) fn generate_chunk(
         }
         if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
             state.observe(plan, y);
+        }
+        if let (Some(tape), Some(state)) = (tape, tape_state.as_mut()) {
+            state.observe(tape, y);
         }
         previous = y;
     }
@@ -728,6 +744,9 @@ pub(crate) fn generate_chunk(
             }
             if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
                 state.observe(plan, token);
+            }
+            if let (Some(tape), Some(state)) = (tape, tape_state.as_mut()) {
+                state.observe(tape, token);
             }
             ctx.advance(token, kn.order(), kn.vocab());
             doc_cache.push(token);
@@ -908,6 +927,9 @@ pub(crate) fn generate_chunk(
             }
             if let (Some(plan), Some(state)) = (plan, plan_state.as_ref()) {
                 p[plan_index] = state.prob(plan, y);
+            }
+            if let (Some(tape), Some(state)) = (tape, tape_state.as_ref()) {
+                p[tape_index] = state.prob(tape, y, p0);
             }
             let mix: f64 = (0..experts).map(|k| weights[k] * p[k]).sum();
             let mix = if prompt_weight <= 0.0 {
@@ -1120,6 +1142,9 @@ pub(crate) fn generate_chunk(
         if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
             state.observe(plan, y);
         }
+        if let (Some(tape), Some(state)) = (tape, tape_state.as_mut()) {
+            state.observe(tape, y);
+        }
         ctx.advance(y, kn.order(), kn.vocab());
         doc_cache.push(y);
         doc_orders.push(y);
@@ -1159,6 +1184,7 @@ pub(crate) fn convex_pass(
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
     plan: Option<&PlanRead>,
+    tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -1196,6 +1222,7 @@ pub(crate) fn convex_pass(
                         phase,
                         class,
                         plan,
+                        tape,
                         reverse,
                         attn,
                         low,
