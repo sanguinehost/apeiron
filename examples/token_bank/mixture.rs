@@ -150,6 +150,7 @@ pub(crate) fn convex_chunk(
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
     long_candidates: Option<usize>,
+    story: Option<&StoryView<'_>>,
     weights: &[[f64; MAX_EXPERTS]],
     gate: Option<&TokenGate>,
     experts: usize,
@@ -161,6 +162,7 @@ pub(crate) fn convex_chunk(
     dump: bool,
     read_cap: usize,
     base: u64,
+    doc_base: usize,
 ) -> Result<ConvexChunk, String> {
     let mut out = ConvexChunk::new();
     let mut ctx = KnContext::default();
@@ -177,6 +179,7 @@ pub(crate) fn convex_chunk(
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
+    let story_index = tape_index + usize::from(tape.is_some());
     let mut long_head = long_candidates.map(LongHead::new);
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
@@ -189,8 +192,13 @@ pub(crate) fn convex_chunk(
     let mut seen_count;
     let mut seen_rate;
     let mut index = base;
-    for &(a, b) in ranges {
+    for (range_offset, &(a, b)) in ranges.iter().enumerate() {
         let doc = &tokens[a..b];
+        let doc_index = doc_base + range_offset;
+        let story_offset = story
+            .and_then(|view| view.val_story.get(doc_index).copied())
+            .unwrap_or(0) as usize;
+        let mut story_read = story.and_then(|view| view.read(doc, story_offset));
         ctx.reset();
         doc_cache.reset();
         doc_orders.reset();
@@ -362,6 +370,14 @@ pub(crate) fn convex_chunk(
                 p[tape_index] = state.prob(tape, y, p0);
                 present[tape_index] = state.covered();
             }
+            if let Some(view) = story {
+                let in_story = story_offset > 0 && position >= story_offset;
+                p[story_index] = match story_read.as_ref() {
+                    Some(read) if in_story => read.prob(y, p0, view.alpha),
+                    _ => p0,
+                };
+                present[story_index] = in_story && story_read.is_some();
+            }
             if collect {
                 if index.is_multiple_of(sample as u64) {
                     let mut row = [0.0f32; MAX_EXPERTS];
@@ -479,6 +495,11 @@ pub(crate) fn convex_chunk(
             if let (Some(tape), Some(state)) = (tape, tape_state.as_mut()) {
                 state.observe(tape, y);
             }
+            if story_offset > 0 && position >= story_offset {
+                if let Some(read) = story_read.as_mut() {
+                    read.observe(y, &doc[..=position]);
+                }
+            }
             previous = y;
             index += 1;
         }
@@ -540,6 +561,11 @@ pub(crate) fn generate_chunk(
     no_repeat: usize,
     no_abstain: bool,
     exact_base: bool,
+    suffix: Option<&SuffixIndex<'_>>,
+    suffix_order: usize,
+    suffix_floor: usize,
+    suffix_min: u32,
+    story: Option<(usize, f64)>,
     prompt_weight: f64,
     local_match_weight: f64,
     retrieval: Option<RetrievalView<'_>>,
@@ -556,6 +582,8 @@ pub(crate) fn generate_chunk(
     let mut decays: Vec<DecayCache> = decay.iter().map(|&tau| DecayCache::new(tau)).collect();
     let mut doc_orders = DocOrders::new(patterns);
     let mut phase_fold = PhaseFold::new();
+    let suffix_trace = std::env::var_os("APEIRON_SUFFIX_TRACE").is_some();
+    let mut suffix_orders: Vec<u16> = Vec::new();
     let class_index =
         2 + decay.len() + patterns.len() + usize::from(phase.is_some()) + depth_experts;
     let reverse_index = class_index + usize::from(class.is_some());
@@ -564,6 +592,7 @@ pub(crate) fn generate_chunk(
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
+    let story_index = tape_index + usize::from(tape.is_some());
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
@@ -601,6 +630,12 @@ pub(crate) fn generate_chunk(
     // not the whole story, so the expert adds narrative progression rather than another bag.
     let retrieval_docs =
         retrieval.map(|(index, _, _, content)| index.top_k(prompt, content, retrieval_k));
+    let mut story_read = match (story, retrieval_docs.as_ref(), retrieval) {
+        (Some((span, _)), Some(docs), Some((index, ranges, stream, _))) => {
+            StoryRead::fit(index, ranges, stream, docs, span)
+        }
+        _ => None,
+    };
     let mut position_counts = if retrieval_position_weight > 0.0 {
         vec![0u32; vocab as usize]
     } else {
@@ -857,11 +892,18 @@ pub(crate) fn generate_chunk(
         let long_read = long_head
             .as_ref()
             .and_then(|head| head.read(&doc, doc.len()));
+        // The longest exact suffix with corpus evidence, computed once per token. `None` leaves
+        // the base read unchanged; `Some` smooths it over the longest match's successors.
+        let suffix_read =
+            suffix.and_then(|index| index.read(&doc, suffix_order, suffix_floor, suffix_min));
+        if suffix_trace {
+            suffix_orders.push(suffix_read.as_ref().map_or(0, |read| read.order as u16));
+        }
         let eval = |y: u32, p: &mut [f64; MAX_EXPERTS]| -> Result<f64, String> {
             let reads = kn
                 .reads_view(&view, y)
                 .ok_or("generation read outside the alphabet")?;
-            let p0 = if exact_base {
+            let exact = if exact_base {
                 // The exact row at the deepest observed context, with context-level backoff.
                 // This is the generation read; `reads` stays the depth experts' and the
                 // document experts' smoothed prior.
@@ -869,6 +911,10 @@ pub(crate) fn generate_chunk(
                     .ok_or("generation read outside the alphabet")?
             } else {
                 reads[view.depth_max()]
+            };
+            let p0 = match suffix_read.as_ref() {
+                Some(read) => read.prob(y, exact, alpha),
+                None => exact,
             };
             p[0] = p0;
             p[1] = (f64::from(doc_cache.count(y)) + alpha * p0)
@@ -930,6 +976,11 @@ pub(crate) fn generate_chunk(
             }
             if let (Some(tape), Some(state)) = (tape, tape_state.as_ref()) {
                 p[tape_index] = state.prob(tape, y, p0);
+            }
+            if let Some((_, story_alpha)) = story {
+                p[story_index] = story_read
+                    .as_ref()
+                    .map_or(p0, |read| read.prob(y, p0, story_alpha));
             }
             let mix: f64 = (0..experts).map(|k| weights[k] * p[k]).sum();
             let mix = if prompt_weight <= 0.0 {
@@ -1135,6 +1186,9 @@ pub(crate) fn generate_chunk(
             )
         }));
         out.push(y);
+        if let Some(read) = story_read.as_mut() {
+            read.observe(y, &out);
+        }
         doc.push(y);
         if let Some(head) = long_head.as_mut() {
             head.push(&doc, doc.len() - 1);
@@ -1155,6 +1209,9 @@ pub(crate) fn generate_chunk(
             phase_fold.advance(y);
         }
         previous = y;
+    }
+    if suffix_trace {
+        eprintln!("suffix orders: {suffix_orders:?}");
     }
     let bits = if model_steps == 0 {
         0.0
@@ -1189,6 +1246,7 @@ pub(crate) fn convex_pass(
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
     long_candidates: Option<usize>,
+    story: Option<&StoryView<'_>>,
     weights: &[[f64; MAX_EXPERTS]],
     gate: Option<&TokenGate>,
     experts: usize,
@@ -1227,6 +1285,7 @@ pub(crate) fn convex_pass(
                         attn,
                         low,
                         long_candidates,
+                        story,
                         weights,
                         gate,
                         experts,
@@ -1238,6 +1297,7 @@ pub(crate) fn convex_pass(
                         dump,
                         read_cap,
                         base,
+                        pair[0],
                     )
                 })
             })

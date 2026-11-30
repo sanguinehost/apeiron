@@ -73,6 +73,8 @@ pub(crate) use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Wr
 pub(crate) use std::ops::Range;
 pub(crate) use std::os::unix::io::AsRawFd;
 pub(crate) use std::time::Instant;
+pub(crate) use story::{StoryRead, StoryView};
+pub(crate) use suffix::SuffixIndex;
 pub(crate) use tape::TapeRead;
 
 /// The add-`alpha` smoothing of every head's conditional, in count units.
@@ -310,6 +312,8 @@ mod long_head;
 pub(crate) use long_head::*;
 mod low_rank;
 mod plan;
+mod story;
+mod suffix;
 mod tape;
 pub(crate) use low_rank::*;
 mod gate_tune;

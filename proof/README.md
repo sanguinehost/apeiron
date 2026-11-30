@@ -126,9 +126,19 @@ read of that state is invariant under a permutation of the earlier text; `witnes
 `witness_plot` exhibit two texts with the same state and opposite successor plots;
 `no_state_decoder_is_coherent` and `no_state_function_outputs_both` prove no decoder from that state
 reproduces both, and `eventTape_separates` / `no_state_factors_eventTape` show the ordered tape is
-the separating state. `exactRow_of_singleton` is the specification of the exact-row read; the Rust
-`read_exact_view` is outside the extraction root, so that theorem is a specification, not an
-extracted body. The checked axioms are `{propext, Classical.choice, Quot.sound}`.
+the separating state. `witness_state16` and `no_state_decoder_is_coherent16` repeat the witness with
+a shared sixteen-token tail, so the suffix-array base (order up to 16) is covered by the same
+impossibility: a longer surface suffix still does not carry the older event order. `SuffixRead` is
+the specification of the longest-match read: `prob_sum` proves the smoothed read is a distribution
+and `prob_eq_zero` proves it cannot invent an unseen successor. `PlanRead` is the same
+specification for the prompt-selected plan expert `(held + alpha * base) / (mass + alpha)`:
+`held_sum` counts each live plan at its cursor, `prob_sum` proves the read is a distribution, and
+`prob_eq_zero` proves it cannot invent an unseen successor. `exactRow_of_singleton` is the
+specification of the exact-row read; the Rust `read_exact_view`, `SuffixIndex::read` and
+`StoryRead::prob` are outside the extraction root, so those theorems are specifications, not
+extracted bodies. `PairTable::get` consults a `HashMap` for counts saturated at 255, which Aeneas
+does not model; the extracted count histogram is the integer core. The checked axioms are
+`{propext, Classical.choice, Quot.sound}`.
 
 ```sh
 proof/token_extract/extract.sh
