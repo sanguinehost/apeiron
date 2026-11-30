@@ -23,14 +23,18 @@
 #   tools/nq_campaign.sh --model <teacher.gguf> --skeleton <skeleton.gguf> \
 #     --base <calib.kld> --cache <stats-dir> --dump <dump-dir> --loop <checkpoint-root> \
 #     --tokenizer <tokenizer.json> --data <wiki.test.raw> \
-#     --iteration-seconds <s> [--iters 400] [--cap-hours 24] [--stages stats,dump,block,kd,ppl]
+#     --iteration-seconds <s> [--iters 400] [--cap-hours 24] [--stages stats,dump,block,kd,ppl] \
+#     [--blocks 0..36]
 #
 # Reference defaults: 128 calibration samples of 2048 tokens drawn from wikitext2 **train**
 # (`prepare_dataset`, `data_utils.py:206-248`; `--base` must hold 128x2048 tokens), `online`
 # clipping, 2048-token attention chunks in the block loop, and the score on every 2048-token
-# window of `--data` (`--tokens 0`). Every other flag has the tests' default. `--stages` is
+# window of `--data` (`--tokens 0`). `--blocks` defaults to `0..36`, the Qwen3-8B's 36 layers;
+# pass it for any other depth. Every other flag has the tests' default. `--stages` is
 # resumable: a stage whose output exists is skipped by its test (diagonals, o_norm) or by this
-# driver (the pack, the score). Each heavy stage runs through `agent-guard` when it is executable
+# driver (the pack, the score). The block stage imports the four calibration streams from host
+# memory (`APEIRON_NQ_HOST_STREAMS=1`): 17.2 GB at 128 samples does not fit the L4 heap beside
+# the tape. Each heavy stage runs through `agent-guard` when it is executable
 # (`$AGENT_GUARD`, default `~/Workspace/tools/agent-guard`); without it the command runs bare.
 set -euo pipefail
 
@@ -39,7 +43,7 @@ cd "$(dirname "$0")/.."
 model=""; skeleton=""; base=""; cache=""; dump=""; loop=""; tokenizer=""; data=""
 tag="loop"; samples=128; strategy=online; shrink=0.4; ppm=1000000; iters=400; epochs=8
 iteration_seconds=""; cap_hours=24; stages="stats,dump,block,kd,ppl"; nctx=2048; ctx=2048
-tokens=0; head_batch=16; threads=0
+tokens=0; head_batch=16; threads=0; blocks=0..36
 
 while (($#)); do
   case $1 in
@@ -66,7 +70,8 @@ while (($#)); do
     --tokens) tokens=$2; shift 2 ;;
     --head-batch) head_batch=$2; shift 2 ;;
     --threads) threads=$2; shift 2 ;;
-    -h | --help) sed -n '2,34p' "$0"; exit 0 ;;
+    --blocks) blocks=$2; shift 2 ;;
+    -h | --help) sed -n '2,/^set -euo/p' "$0" | head -n -1; exit 0 ;;
     *) echo "unknown flag $1" >&2; exit 2 ;;
   esac
 done
@@ -79,6 +84,10 @@ for v in model base cache dump loop tokenizer data; do
 done
 if [[ $strategy != online && $strategy != two_phase ]]; then
   echo "--strategy is online|two_phase, got $strategy" >&2
+  exit 2
+fi
+if [[ ! $blocks =~ ^[0-9]+\.\.[0-9]+$ ]] || (( 10#${blocks%%.*} >= 10#${blocks##*.} )); then
+  echo "--blocks is a half-open range a..b with a < b, got $blocks" >&2
   exit 2
 fi
 pack=$loop/$tag/pack.nqp
@@ -108,8 +117,9 @@ dumpenv=(
 )
 loopenv=(
   "APEIRON_NQ_MODEL=$model" "APEIRON_NQ_DUMP=$dump" "APEIRON_NQ_LOOP=$loop"
-  "APEIRON_NQ_TAG=$tag" "APEIRON_NQ_BLOCKS=0..28" "APEIRON_NQ_SAMPLES=$samples"
-  "APEIRON_NQ_NCTX=$nctx" "APEIRON_NQ_PACK=$pack"
+  "APEIRON_NQ_TAG=$tag" "APEIRON_NQ_BLOCKS=$blocks" "APEIRON_NQ_SAMPLES=$samples"
+  "APEIRON_NQ_NCTX=$nctx" "APEIRON_NQ_PACK=$pack" "APEIRON_NQ_HOST_STREAMS=1"
+  "APEIRON_BT_ADMM_ITERS=$iters"
 )
 kdenv=(
   "APEIRON_NQ_MODEL=$model" "APEIRON_KD_STUDENT=$loop/$tag" "APEIRON_NQ_DUMP=$dump"

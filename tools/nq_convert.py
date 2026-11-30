@@ -310,7 +310,7 @@ def write_section(out, layer, kind, f, r0, r1, version, group, ref, residual, de
 
 
 def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, share_qkv=False,
-               drop_salient=False, trim=0):
+               drop_salient=False, trim=0, trim_map=None):
     """Write the pack, omitting every `(layer, kind)` in `keep_dense`.
 
     With `residual` layers, writes version 3: every section carries `out × ceil(inn/32)` sign
@@ -318,7 +318,8 @@ def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, 
     version 4: the `k`/`v` sections bind `V`, `s_pre`, `s_mid` and `salient_idx` to the layer's
     `q` head and store them once. With `drop_salient`, every section writes `k = 0`: the factor is
     `U·V` without the sparse correction. With `trim`, every fused linear drops its last `trim`
-    rank components and the sparse values are refit at their columns.
+    rank components and the sparse values are refit at their columns; `trim_map` gives a
+    per-`(layer, kind)` value that overrides `trim`.
     """
     tensors = {t["name"]: t for t in src["tensors"]}
     q_out, kv_out = qkv_split(src["meta"], dims_of(tensors, "blk.0.attn_qkv.nq_u")[1])
@@ -337,8 +338,9 @@ def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, 
         for layer in range(layers):
             for prefix, kinds in PREFIXES:
                 f = linear_payload(src, tensors, f"blk.{layer}.{prefix}")
-                if trim:
-                    trim_rank(f, trim)
+                cut = trim_of(layer, kinds, trim, trim_map)
+                if cut:
+                    trim_rank(f, cut)
                 if drop_salient:
                     f["k"] = 0
                     f["idx"] = b""
@@ -427,6 +429,57 @@ def parse_keep(items, layers):
     return keep
 
 
+def parse_trim_map(path, layers):
+    """Per-section overrides of `--trim-rank`, from `layer kind trim` lines.
+
+    `kind` is one of `KINDS` or `*` for all seven. A listed section is trimmed by its own
+    value; an unlisted section keeps the `--trim-rank` default. The q/k/v kinds of one layer
+    share one fused block and must agree, which `trim_of` checks.
+    """
+    table = {}
+    with open(path, encoding="utf-8") as handle:
+        for n, line in enumerate(handle, 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) != 3:
+                raise SystemExit(f"--trim-map {path}:{n}: want 'layer kind trim'")
+            layer_s, kind, trim_s = parts
+            try:
+                layer, trims = int(layer_s), int(trim_s)
+            except ValueError:
+                raise SystemExit(
+                    f"--trim-map {path}:{n}: layer and trim must be integers, got {line!r}") from None
+            if not 0 <= layer < layers:
+                raise SystemExit(f"--trim-map {path}:{n}: layer outside 0..{layers - 1}")
+            if trims < 0 or trims % 32:
+                raise SystemExit(
+                    f"--trim-map {path}:{n}: trim {trims} is not a non-negative multiple of 32")
+            if kind == "*":
+                kinds = range(len(KINDS))
+            elif kind in KINDS:
+                kinds = (KINDS.index(kind),)
+            else:
+                raise SystemExit(f"--trim-map {path}:{n}: kind {kind!r} not in {KINDS} or '*'")
+            for k in kinds:
+                if (layer, k) in table:
+                    raise SystemExit(f"--trim-map {path}:{n}: ({layer}, {KINDS[k]}) listed twice")
+                table[(layer, k)] = trims
+    return table
+
+
+def trim_of(layer, kinds, default, trim_map):
+    """The trim for one fused/split prefix; every kind it writes must agree on the rank."""
+    if not trim_map:
+        return default
+    values = {k: trim_map.get((layer, k), default) for k in kinds}
+    if len(set(values.values())) != 1:
+        raise SystemExit(f"layer {layer} kinds {kinds}: trim {values} disagree; "
+                         "one fused block shares one rank")
+    return values[kinds[0]]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True)
@@ -442,6 +495,8 @@ def main():
                     help="write k=0 in every section (no sparse salient correction)")
     ap.add_argument("--trim-rank", type=int, default=0,
                     help="drop this many rank components per fused linear (multiple of 32)")
+    ap.add_argument("--trim-map", default="",
+                    help="file of 'layer kind trim' overrides of --trim-rank; '*' for all kinds")
     args = ap.parse_args()
     if args.residual < 0:
         raise SystemExit("--residual must be non-negative")
@@ -465,10 +520,12 @@ def main():
           f"{args.residual} residual layers", flush=True)
 
     pack_path = os.path.join(args.out_dir, "model.nqp")
-    if args.trim_rank and args.drop_salient:
+    trim_map = parse_trim_map(args.trim_map, layers) if args.trim_map else {}
+    if (args.trim_rank or trim_map) and args.drop_salient:
         raise SystemExit("--trim-rank and --drop-salient are different arms; pick one")
     total, weights, bits = write_pack(pack_path, src, layers, keep, ref, args.residual,
-                                      args.share_qkv, args.drop_salient, args.trim_rank)
+                                      args.share_qkv, args.drop_salient, args.trim_rank,
+                                      trim_map=trim_map)
     version = VERSION_SHARED if args.share_qkv else (VERSION if args.residual else VERSION_BASE)
     print(f"pack: {pack_path} {total} B, {layers * 7 - len(keep)} linears, "
           f"{bits / weights:.6f} b/w on {weights} fitted weights, version {version}",
