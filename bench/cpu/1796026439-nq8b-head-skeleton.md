@@ -11,7 +11,7 @@ The rank-64 pack (`66d63fd2…`, 0.996410 b/w) serves on two skeletons from the 
 The raw skeleton (`3927454c…`, 1,329,625,696 B, `Q8_0` head) scores **14.165598**. The Q6_K/Q4_K
 skeleton (`4a1978ce…`, 867,740,256 B, `Q6_K` head, `Q4_K` embeddings) scores **14.171265** on the
 same binary, token stream and window. The Q4_K_M denominator is 7.570416 from
-`ppl-q4km-2048.out` (`d98cdcbd…`) on the same binary and token stream:
+`1796019241-nq8b-share-logs/ppl-q4km-2048.out` (`d98cdcbd…`) on the same binary and token stream:
 
 | skeleton | B | PPL ctx 2048 | nll | × Q4_K_M 7.570416 | peak RSS |
 |---|---:|---:|---:|---:|---:|
