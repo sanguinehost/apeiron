@@ -425,7 +425,8 @@ per-token weight will be fit), but it is not the lever to 0.758.
 - [x] span read: story plan implemented as an expert; 10M smoke legible, 48.4M graded run open
 - [ ] position expert: token-level dropped; sentence-level open
 - [ ] blind verdict: `blind_ledger_i40_s1.html` (Qwen), `blind_tiny33_vs_count_s1.html`
-      (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
+      (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP), `blind_open4_vs_o5.html` (opener
+      arm); owner not yet judged, so the ≥60% gate is open
 - [ ] scene (Phase 2): 1000 tokens generated on the exact table; no plot (see Exact table)
 - [ ] restart with the fixed 50 test prompts only after config and gates are fixed
 
@@ -836,7 +837,8 @@ legibility baseline it must beat on copy.
 - [x] TinyStories-33M reference: 20 held-out beginnings; b/B 0.4782 vs count 1.0189; the
       reference wins its home corpus, the count model wins WP prompt adherence
 - [ ] blind verdict: `blind_ledger_i40_s1.html` (Qwen), `blind_tiny33_vs_count_s1.html`
-      (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
+      (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP), `blind_open4_vs_o5.html` (opener
+      arm); owner not yet judged, so the ≥60% gate is open
 - [ ] scene (Phase 2): 1000 tokens at 319 tok/s, 1778 MiB; generated, no plot (the key gap)
 - [ ] restart with the fixed 50 test prompts only after config and gates are fixed
 
@@ -875,7 +877,23 @@ peak 1366.2 MiB `VmRSS` / 1362.3 MiB `RssAnon`, 313 tok/s generation. `min_total
 singleton contexts, the memory bulk, for 0.0027 b/B. The full table and commands are in
 [`2026-12-01-open4-arm.md`](2026-12-01-open4-arm.md).
 
+Two dial checks on the same 20 dev prompts × 3 seeds, same command except the named flag. They are
+development rows, not new arms: interval 40 and opener 4 stay the adopted settings.
+
+| setting | retention | late | name late | distinct-3 | copy-8 | `plan_copy8` / run | text |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **opener 4, ledger 40** | **0.2047** | **0.1390** | **1.0000** | **0.9964** | **0.0000** | **0.0005 / 5.72** | adopted |
+| opener 4, ledger 80 | 0.1985 | 0.1299 | 0.8667 | 0.9970 | 0.0000 | 0.0007 / 5.72 | fewer entity refrains |
+| opener 6, ledger 40 | 0.2221 | 0.1387 | 0.8667 | 0.9948 | 0.0000 | 0.0211 / 9.12 | drifts more |
+
+Interval 80 loses 0.0062 retention and 0.1333 name late for no copy gain; opener 6 raises retention
+0.0174 but halves the name-late rate and quadruples `plan_copy8`, so neither replaces the adopted
+row. The retentions here are the repaired-corpus means; the pre-repair ledger row (0.1728) is not
+comparable without the corpus change.
+
 The arm is sentence-coherent, not story-coherent. The clause stitch remains the only arm that
 reads as a paragraph, and it is extractive: it emits the plan's clauses at punctuation boundaries
 (`plan_copy8` 0.0513, longest run 10.85 words) and is refused as generation. The blind page
-`blind-open4-vs-o5.html` is prepared; the owner has not judged it.
+`bench/runs/wp-dev-store/blind_open4_vs_o5.html` (key
+`bench/runs/wp-dev-store/blind_open4_vs_o5-key.json`) is prepared, arm against order-5, seed 2;
+the owner has not judged it, so preference is not measured.
