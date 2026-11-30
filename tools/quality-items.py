@@ -41,6 +41,7 @@ TASKS = {
     "winogrande": ("allenai/winogrande", "winogrande_xl", "validation", "acc"),
     "arc_easy": ("allenai/ai2_arc", "ARC-Easy", "test", "acc_norm"),
     "arc_challenge": ("allenai/ai2_arc", "ARC-Challenge", "test", "acc_norm"),
+    "mmlu": ("cais/mmlu", "all", "test", "acc"),
 }
 
 
@@ -150,6 +151,26 @@ def item_arc(row: dict) -> tuple[int, list[tuple[str, str, int]]]:
     return gold, [(prompt, " " + text, len(text)) for text in row["choices"]["text"]]
 
 
+def item_mmlu(row: dict) -> tuple[int, list[tuple[str, str, int]]]:
+    """MMLU's four-choice test row, zero-shot.
+
+    The choices are labelled A-D in the prompt, so the continuation is the label letter. The
+    letter is one character and `norm_len` is one, which is the lm-eval `acc` arm; MMLU's primary
+    metric is `acc`, not `acc_norm`.
+    """
+    choices = row["choices"]
+    if len(choices) != 4:
+        raise ValueError(f"mmlu item has {len(choices)} choices")
+    labels = "ABCD"
+    lines = [f"Question: {row['question']}"]
+    lines.extend(f"{labels[i]}. {text}" for i, text in enumerate(choices))
+    lines.append("Answer:")
+    prompt = "\n".join(lines)
+    return int(row["answer"]), [
+        (prompt, " " + labels[i], 1) for i in range(len(choices))
+    ]
+
+
 BUILDERS = {
     "boolq": item_boolq,
     "piqa": item_piqa,
@@ -157,6 +178,7 @@ BUILDERS = {
     "winogrande": item_winogrande,
     "arc_easy": item_arc,
     "arc_challenge": item_arc,
+    "mmlu": item_mmlu,
 }
 
 

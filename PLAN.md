@@ -5,6 +5,9 @@ This file tracks state. It is not a receipt. Every number names the artifact beh
 CPU-only on the ThinkPad L13 Yoga 20R6 (i5-10210U, 4 cores / 8 threads, 6.6 GiB); no GPU path is
 planned, built or measured here. Mobile and training from scratch are later horizons.
 
+The memory and selection layer — the count stack, its key families and its milestone ladder — is
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
+
 The rate target is **1.00 b/w**, with **0.80 b/w** as the sub-1-bit point — the two rows NanoQuant
 publishes. The target is **20 tok/s at 2k and at 1M**, decode, with context state near-flat. `GOAL.md` T1's
 30 tok/s at 2k and 24 at 200k stay the formal thresholds; this plan reaches 20 first and states
