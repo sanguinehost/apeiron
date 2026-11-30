@@ -16,12 +16,18 @@ import numpy as np
 def parse(path):
     f = open(path, "rb")
     mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    if mm[:8] != b"APNQPK01":
+        raise SystemExit(f"{path}: not an APNQPK01 file")
     version, header_bytes, layers, kinds, linears, _ = struct.unpack_from("<6I", mm, 8)
+    if version != 4 or header_bytes != 32 or kinds != 7:
+        raise SystemExit(f"{path}: version {version}, header {header_bytes} B, kinds {kinds}")
     at = 32
     sections = []
     for i in range(linears):
         layer, kind, out, inn, rank, uw, vw, k, res, group = struct.unpack_from("<10I", mm, at)
         at += 40
+        if group not in (0, 1):
+            raise SystemExit(f"{path}: section {i} has group {group}")
         payload = {"u": (at, out * uw * 4)}
         at += payload["u"][1]
         if group == 0:
@@ -36,8 +42,8 @@ def parse(path):
         payload["sal"] = (at, out * k * 2)
         at += payload["sal"][1]
         sections.append({"i": i, "layer": layer, "kind": kind, "out": out, "inn": inn,
-                         "rank": rank, "u_words": uw, "v_words": vw, "k": k, "group": group,
-                         "payload": payload})
+                         "rank": rank, "u_words": uw, "v_words": vw, "k": k, "res": res,
+                         "group": group, "payload": payload})
     if at != len(mm):
         raise SystemExit(f"{path}: {len(mm) - at} trailing bytes")
     return {"mm": mm, "sections": sections}
@@ -68,10 +74,17 @@ def main():
         head = heads.get(a["layer"]) if a["group"] else a
         if a["group"] == 0:
             heads[a["layer"]] = a
-        for key in ("layer", "kind", "out", "inn", "v_words", "k", "group"):
+        elif head is None:
+            print(f"section {a['i']}: member precedes its head")
+            bad += 1
+            continue
+        for key in ("layer", "kind", "out", "inn", "v_words", "k", "group", "res"):
             if a[key] != b[key]:
                 print(f"section {a['i']}: {key} {a[key]} != {b[key]}")
                 bad += 1
+        if a["res"] != 0:
+            print(f"section {a['i']}: residual layers {a['res']} != 0")
+            bad += 1
         if a["rank"] - b["rank"] != 64 or a["u_words"] - b["u_words"] != 2:
             print(f"section {a['i']}: rank {a['rank']}->{b['rank']}, words "
                   f"{a['u_words']}->{b['u_words']}")
@@ -93,10 +106,13 @@ def main():
                     print(f"section {a['i']}: {name} is not a prefix")
                     bad += 1
                 dropped += len(x) - len(y)
-            for name in ("pre", "post", "idx"):
+            for name in ("pre", "idx"):
                 if plane(full, a, name) != plane(cut, b, name):
                     print(f"section {a['i']}: {name} differs")
                     bad += 1
+        if plane(full, a, "post") != plane(cut, b, "post"):
+            print(f"section {a['i']}: post differs")
+            bad += 1
         if plane(full, a, "sal") != plane(cut, b, "sal"):
             print(f"section {a['i']}: salient values differ")
             bad += 1
