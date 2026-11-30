@@ -172,10 +172,10 @@ pub(crate) fn gate_features(
         f[12] = 1.0;
         f[13] = agreement as f32;
         f[14] = ((1.0 + f64::from(key_count)).ln() / 12.0) as f32;
-        let key_len = cell / (ATTN_RHO * ATTN_DELTA) + 1;
-        let delta = cell % ATTN_DELTA + 1;
+        let key_len = cell / ATTN_RHO + 1;
+        let rho = cell % ATTN_RHO + 1;
         f[15] = key_len as f32 / ATTN_KEY_LEN_MAX as f32;
-        f[16] = delta as f32 / ATTN_DELTA as f32;
+        f[16] = rho as f32 / ATTN_RHO as f32;
         f[21] = if agreement >= 0.5 { 1.0 } else { 0.0 };
     }
     f[17] = if previous != u32::MAX { 1.0 } else { 0.0 };

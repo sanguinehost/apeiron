@@ -203,8 +203,11 @@ fn count_attention_reads_the_exact_row_not_a_one_hot() {
     let mut unigram = vec![1u32; 8];
     unigram[0] = 3;
     let attn = CountAttn {
+        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
         unigram,
         bigram: std::collections::HashMap::new(),
+        total: 10,
+        alpha: 1.0,
     };
     // The key `0` occurs at 1, 4 and 6; the earlier two continuations are 3 and 4.
     let doc = [9u32, 0, 3, 8, 0, 4, 0, 7];
@@ -232,10 +235,53 @@ fn count_attention_reads_the_exact_row_not_a_one_hot() {
 }
 
 #[test]
+fn the_read_offset_is_one_token() {
+    // The key `0` at 1 is followed by `3`; at read offset two the row would name `8` and `5`.
+    let attn = CountAttn {
+        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
+        unigram: vec![1; 8],
+        bigram: std::collections::HashMap::new(),
+        total: 8,
+        alpha: 1.0,
+    };
+    let doc = [9u32, 0, 3, 8, 0, 5, 0, 7];
+    let mut index = AttnDoc::default();
+    for position in 0..7 {
+        index.push(&doc, position);
+    }
+    let read = attn.read(&index, &doc, 7).expect("the repeated key fires");
+    let mut named: Vec<u32> = read.candidates.iter().map(|&(token, _)| token).collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        vec![3, 5],
+        "the row is the next token, not the token after it"
+    );
+}
+
+#[test]
+fn the_pseudo_count_sets_the_base_share() {
+    let read = AttnRead {
+        candidates: vec![(3, 2)],
+        total: 2,
+        agreement: 1.0,
+        key_count: 3,
+        cell: 0,
+        alpha: 8.0,
+    };
+    // The row supplies 2/10 of the mass and the base supplies 8/10.
+    assert!((CountAttn::prob(Some(&read), 3, 0.25) - (0.2 + 0.8 * 0.25)).abs() < 1e-12);
+    assert!((CountAttn::prob(Some(&read), 4, 0.25) - 0.8 * 0.25).abs() < 1e-12);
+}
+
+#[test]
 fn an_empty_fire_set_backs_off_to_the_base() {
     let attn = CountAttn {
+        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
         unigram: vec![0; 8],
         bigram: std::collections::HashMap::new(),
+        total: 1,
+        alpha: 1.0,
     };
     let doc = [0u32, 1, 2, 3];
     let mut index = AttnDoc::default();
