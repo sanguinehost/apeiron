@@ -145,6 +145,41 @@ def linear_payload(src, tensors, prefix):
                 u=u, v=v, pre=pre, mid=mid, post=post, idx=idx, sal=sal)
 
 
+def trim_rank(f, trim):
+    """Drop the last `trim` rank components and refit the sparse values at their columns.
+
+    The salient columns store `S = W_sal - (U·V)_sal` in f16. Truncating the factor changes
+    `(U·V)_sal`, so the stored `S` is shifted by the difference to keep those columns at their
+    fitted value: `S' = S + (U·V)_sal - (U'·V')_sal`. `trim` is a multiple of 32 so the packed
+    `U` loses whole words.
+    """
+    if trim == 0:
+        return
+    import numpy as np
+    if trim % 32 or trim >= f["rank"]:
+        raise ValueError(f"rank trim {trim} on rank {f['rank']} is not a multiple of 32")
+    out, rank, inn, words = f["out"], f["rank"], f["inn"], trim // 32
+    idx = np.frombuffer(f["idx"], "<u4").astype(np.int64)
+    u = np.unpackbits(np.frombuffer(f["u"], np.uint8).reshape(out, f["u_words"] * 4),
+                      axis=1, bitorder="little")[:, :rank].astype(np.float32) * 2 - 1
+    v = np.unpackbits(np.frombuffer(f["v"], np.uint8).reshape(rank, f["v_words"] * 4),
+                      axis=1, bitorder="little")[:, :inn].astype(np.float32) * 2 - 1
+    bf = lambda b: (np.frombuffer(b, "<u2").astype(np.uint32) << 16).view(np.float32)
+    pre, mid, post = bf(f["pre"]), bf(f["mid"]), bf(f["post"])
+    full = (u @ (v[:, idx] * mid[:, None])) * post[:, None] * pre[idx][None, :]
+    keep = rank - trim
+    cut = (u[:, :keep] @ (v[:keep, idx] * mid[:keep, None])) * post[:, None] * pre[idx][None, :]
+    sal_old = np.frombuffer(f["sal"], "<f2").astype(np.float32).reshape(out, len(idx))
+    delta = full - cut
+    if np.any(delta):
+        f["sal"] = (sal_old + delta).astype("<f2").tobytes()
+    row = f["u_words"] * 4
+    f["u"] = np.frombuffer(f["u"], np.uint8).reshape(out, row)[:, : row - words * 4].tobytes()
+    f["v"] = f["v"][: keep * f["v_words"] * 4]
+    f["mid"] = f["mid"][: keep * 2]
+    f["rank"], f["u_words"] = keep, f["u_words"] - words
+
+
 def row_slice(raw, rows_total, row_bytes, r0, r1):
     if r0 < 0 or r1 > rows_total or r0 >= r1:
         raise ValueError(f"rows [{r0},{r1}) outside {rows_total}")
@@ -274,13 +309,16 @@ def write_section(out, layer, kind, f, r0, r1, version, group, ref, residual, de
     return out_rows, rel
 
 
-def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, share_qkv=False):
+def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, share_qkv=False,
+               drop_salient=False, trim=0):
     """Write the pack, omitting every `(layer, kind)` in `keep_dense`.
 
     With `residual` layers, writes version 3: every section carries `out × ceil(inn/32)` sign
     words and `out` binary16 row scales per layer, fitted against `ref`. With `share_qkv`, writes
     version 4: the `k`/`v` sections bind `V`, `s_pre`, `s_mid` and `salient_idx` to the layer's
-    `q` head and store them once.
+    `q` head and store them once. With `drop_salient`, every section writes `k = 0`: the factor is
+    `U·V` without the sparse correction. With `trim`, every fused linear drops its last `trim`
+    rank components and the sparse values are refit at their columns.
     """
     tensors = {t["name"]: t for t in src["tensors"]}
     q_out, kv_out = qkv_split(src["meta"], dims_of(tensors, "blk.0.attn_qkv.nq_u")[1])
@@ -299,6 +337,12 @@ def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, 
         for layer in range(layers):
             for prefix, kinds in PREFIXES:
                 f = linear_payload(src, tensors, f"blk.{layer}.{prefix}")
+                if trim:
+                    trim_rank(f, trim)
+                if drop_salient:
+                    f["k"] = 0
+                    f["idx"] = b""
+                    f["sal"] = b""
                 if len(kinds) == 3:
                     # The fused qkv: q rows, then k, then v, each 32-word aligned.
                     if (f["out"] - q_out) % 2:
@@ -394,6 +438,10 @@ def main():
                     help="dense sign-residual layers written into the pack (needs --dense-ref)")
     ap.add_argument("--share-qkv", action="store_true",
                     help="write version 4: the q section carries the fused qkv block once")
+    ap.add_argument("--drop-salient", action="store_true",
+                    help="write k=0 in every section (no sparse salient correction)")
+    ap.add_argument("--trim-rank", type=int, default=0,
+                    help="drop this many rank components per fused linear (multiple of 32)")
     args = ap.parse_args()
     if args.residual < 0:
         raise SystemExit("--residual must be non-negative")
@@ -417,8 +465,10 @@ def main():
           f"{args.residual} residual layers", flush=True)
 
     pack_path = os.path.join(args.out_dir, "model.nqp")
+    if args.trim_rank and args.drop_salient:
+        raise SystemExit("--trim-rank and --drop-salient are different arms; pick one")
     total, weights, bits = write_pack(pack_path, src, layers, keep, ref, args.residual,
-                                      args.share_qkv)
+                                      args.share_qkv, args.drop_salient, args.trim_rank)
     version = VERSION_SHARED if args.share_qkv else (VERSION if args.residual else VERSION_BASE)
     print(f"pack: {pack_path} {total} B, {layers * 7 - len(keep)} linears, "
           f"{bits / weights:.6f} b/w on {weights} fitted weights, version {version}",

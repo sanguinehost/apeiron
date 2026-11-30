@@ -1,0 +1,3 @@
+ppl 9.208895 on 1020 tokens (4 windows of <= 512, kernel Q8Act): mean nll 2.220170, 18.0 tok/s in 56.6 s
+peak rss 4951.5 MiB
+wall 57.38 s maxrss 5069408 KB
