@@ -22,9 +22,14 @@ def parse(path):
     version, header_bytes, layers, kinds, linears, _ = struct.unpack_from("<6I", mm, 8)
     if header_bytes != 32:
         raise SystemExit(f"{path}: header {header_bytes}")
+    if version not in (2, 3, 4):
+        raise SystemExit(f"{path}: version {version}")
+    if kinds != 7:
+        raise SystemExit(f"{path}: {kinds} kinds")
     header = 40 if version == 4 else (36 if version == 3 else 32)
     at = 32
     sections = []
+    previous = None
     for i in range(linears):
         fields = struct.unpack_from("<" + "I" * (header // 4), mm, at)
         if version == 2:
@@ -35,6 +40,13 @@ def parse(path):
             group = 0
         else:
             layer, kind, out, inn, rank, u_words, v_words, k, res, group = fields
+        if group not in (0, 1):
+            raise SystemExit(f"{path}: section {i} group {group}")
+        if kind >= kinds:
+            raise SystemExit(f"{path}: section {i} kind {kind}")
+        if previous is not None and (layer, kind) <= previous:
+            raise SystemExit(f"{path}: section {i} out of order")
+        previous = (layer, kind)
         at += header
         if u_words != (rank + 31) // 32 or v_words != (inn + 31) // 32:
             raise SystemExit(f"{path}: section {i} stride")
