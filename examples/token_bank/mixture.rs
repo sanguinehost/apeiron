@@ -42,8 +42,8 @@ pub(crate) struct ConvexChunk {
     /// Scored tokens and their bits in half-bit bins of `-log2 mix`, for sizing a surprise gate.
     pub(crate) surprise_tokens: [u64; SURPRISE_BINS],
     pub(crate) surprise_bits: [f64; SURPRISE_BINS],
-    /// Count attention by the read's precision: bucket 0 is no fire, 1..=4 split `[0,.25)`,
-    /// `[.25,.5)`, `[.5,.75)`, `[.75,1]`. Head bits and mixture bits are per token.
+    /// Count attention by the exact row's top-1 agreement: bucket 0 is no fire, 1..=4 split
+    /// `[0,.25)`, `[.25,.5)`, `[.5,.75)`, `[.75,1]`. Head bits and mixture bits are per token.
     pub(crate) attn_tokens: [u64; 5],
     pub(crate) attn_head_bits: [f64; 5],
     pub(crate) attn_mix_bits: [f64; 5],
@@ -182,7 +182,6 @@ pub(crate) fn convex_chunk(
     let story_index = tape_index + usize::from(tape.is_some());
     let mut long_head = long_candidates.map(LongHead::new);
     let mut attn_doc = AttnDoc::default();
-    let mut attn_buf = Vec::new();
     let mut low_logits = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
     let mut story_tilt = vec![0.0f64; kn.vocab() as usize];
@@ -244,7 +243,7 @@ pub(crate) fn convex_chunk(
                 if position > 0 {
                     attn_doc.push(doc, position - 1);
                 }
-                attn.read(&attn_doc, doc, position, &mut attn_buf)
+                attn.read(&attn_doc, doc, position)
             } else {
                 None
             };
@@ -277,7 +276,14 @@ pub(crate) fn convex_chunk(
                 doc_orders.len().max(1),
                 position,
                 seen_rate,
-                attn_read,
+                attn_read.as_ref().map(|read| {
+                    (
+                        read.candidates[0].0,
+                        read.agreement,
+                        read.key_count,
+                        read.cell,
+                    )
+                }),
                 previous,
             );
             let mut token_w = [0.0f64; MAX_EXPERTS];
@@ -343,7 +349,7 @@ pub(crate) fn convex_chunk(
                 present[reverse_index] = previous != u32::MAX;
             }
             if attn.is_some() {
-                p[attn_index] = CountAttn::prob(attn_read, y, kn.vocab(), p0);
+                p[attn_index] = CountAttn::prob(attn_read.as_ref(), y, p0);
                 present[attn_index] = attn_read.is_some();
             }
             if let Some(model) = low {
@@ -413,15 +419,15 @@ pub(crate) fn convex_chunk(
                 let mix: f64 = (0..experts).map(|k| w[k] * p[k]).sum();
                 let mix = stall_gate(mix, p0, seen_rate, stall);
                 if attn.is_some() {
-                    let read_bucket = match attn_read {
+                    let read_bucket = match attn_read.as_ref() {
                         None => 0,
-                        Some((_, precision, _, _)) => 1 + ((precision * 4.0) as usize).min(3),
+                        Some(read) => 1 + ((read.agreement * 4.0) as usize).min(3),
                     };
                     out.attn_tokens[read_bucket] += 1;
                     out.attn_head_bits[read_bucket] -= p[attn_index].log2();
                     out.attn_mix_bits[read_bucket] -= mix.log2();
-                    if let Some((candidate, _, _, _)) = attn_read {
-                        out.attn_right[read_bucket] += u64::from(candidate == y);
+                    if let Some(read) = attn_read.as_ref() {
+                        out.attn_right[read_bucket] += u64::from(read.candidates[0].0 == y);
                     }
                 }
                 if p0 <= 0.0 {
@@ -450,7 +456,7 @@ pub(crate) fn convex_chunk(
                 let mut best_bits = f64::INFINITY;
                 for k in 0..experts {
                     let bits = -p[k].log2();
-                    out.bits_single[k] -= bits;
+                    out.bits_single[k] += bits;
                     // A per-token ceiling is only meaningful over valid probabilities: `p > 1`
                     // gives negative bits and would make the ceiling beat the entropy bound.
                     if !(0.0..=1.0).contains(&p[k]) {
@@ -637,7 +643,6 @@ pub(crate) fn generate_chunk(
     let tape_index = plan_index + usize::from(plan.is_some());
     let story_index = tape_index + usize::from(tape.is_some());
     let mut attn_doc = AttnDoc::default();
-    let mut attn_buf = Vec::new();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
     let mut content_tilt = vec![0.0f64; vocab as usize];
@@ -759,6 +764,16 @@ pub(crate) fn generate_chunk(
     let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut probs = vec![0.0f64; vocab as usize];
     let mut blocked = vec![false; vocab as usize];
+    // The tokenizer's artifacts are a property of the vocabulary, not of the step: index them
+    // once so the final mask is a lookup.
+    let artifact_mask: Vec<bool> = token_bytes
+        .iter()
+        .map(|bytes| html_artifact(bytes) || letter_fragment(bytes))
+        .collect();
+    let opener_mask: Vec<bool> = token_bytes
+        .iter()
+        .map(|bytes| sentence_opener(bytes))
+        .collect();
     let mut p = [0.0f64; MAX_EXPERTS];
     let mut top: Vec<(u32, f64)> = Vec::new();
     let mut copy: Option<(Vec<u32>, usize)> = None;
@@ -780,7 +795,7 @@ pub(crate) fn generate_chunk(
                 attn_doc.push(&doc, pushed);
                 pushed += 1;
             }
-            attn.read(&attn_doc, &doc, doc.len(), &mut attn_buf)
+            attn.read(&attn_doc, &doc, doc.len())
         } else {
             None
         };
@@ -1186,7 +1201,7 @@ pub(crate) fn generate_chunk(
                 };
             }
             if attn.is_some() {
-                p[attn_index] = CountAttn::prob(attn_read, y, vocab, p0);
+                p[attn_index] = CountAttn::prob(attn_read.as_ref(), y, p0);
             }
             if low.is_some() {
                 p[low_index] = f64::from(low_probs[y as usize]);
@@ -1308,6 +1323,17 @@ pub(crate) fn generate_chunk(
         // The raw sum is the mixture's completeness check: the role and repeat blocks
         // renormalise by design, so measuring after them hides a missing expert's mass.
         worst_sum = worst_sum.max((norm - 1.0).abs());
+        // The base read every mask falls back to when it empties the distribution: the exact row
+        // at `exact_depth` under `--exact-base`, else the depth read.
+        let base_of = |y: usize| {
+            if exact_base {
+                kn.read_exact_view_at(&view, y as u32, exact_depth)
+                    .unwrap_or(0.0)
+            } else {
+                kn.reads_view(&view, y as u32)
+                    .map_or(0.0, |reads| reads[view.depth_max()])
+            }
+        };
         // The run cap is a copy bound, not only a steering release: at the cap the exact base can
         // still follow the plan verbatim. Zero the plan tokens that would extend the longest run
         // until a different token breaks it; every other token stays available, so the row keeps
@@ -1320,50 +1346,7 @@ pub(crate) fn generate_chunk(
                         .get(y)
                         .is_some_and(|bytes| crate::story::token_has_word(bytes, &blocks))
                 };
-                let rest: f64 = probs
-                    .iter()
-                    .enumerate()
-                    .filter(|(y, _)| !hit(*y))
-                    .map(|(_, &p)| p)
-                    .sum();
-                for (y, p) in probs.iter_mut().enumerate() {
-                    if hit(y) {
-                        *p = 0.0;
-                    }
-                }
-                if rest > 0.0 {
-                    norm = rest;
-                } else {
-                    // The blocked word is the whole distribution (a forced opener or the held
-                    // bag head). Fall back to the base row so the break is the row's token, not
-                    // a zero distribution.
-                    let mut total = 0.0f64;
-                    for y in 0..vocab {
-                        let p = if hit(y as usize) {
-                            0.0
-                        } else if exact_base {
-                            kn.read_exact_view_at(&view, y, exact_depth).unwrap_or(0.0)
-                        } else {
-                            kn.reads_view(&view, y)
-                                .map_or(0.0, |reads| reads[view.depth_max()])
-                        };
-                        probs[y as usize] = p;
-                        total += p;
-                    }
-                    if total > 0.0 {
-                        norm = total;
-                    } else {
-                        // Every token is blocked; a flat unblocked row keeps the step finite and
-                        // the next token (without the blocked suffix) recovers.
-                        let mut open = 0usize;
-                        for (y, p) in probs.iter_mut().enumerate() {
-                            let blocked = hit(y);
-                            *p = if blocked { 0.0 } else { 1.0 };
-                            open += usize::from(!blocked);
-                        }
-                        norm = open as f64;
-                    }
-                }
+                let rest = masked_row(&mut probs, hit, base_of);
                 if std::env::var_os("APEIRON_RUN_TRACE").is_some() {
                     println!(
                         "run {} blocks {:?} rest {rest:.6}",
@@ -1395,21 +1378,13 @@ pub(crate) fn generate_chunk(
                 for (y, p) in probs.iter_mut().enumerate() {
                     *p = if blocked_at(y) { 0.0 } else { *p / allowed };
                 }
-                norm = 1.0;
             } else {
                 // Every token with mass is a role marker. A flat distribution over the
                 // unblocked tokens keeps the step from writing the marker; the row recovers
                 // on the next token, whose context is the prompt or the last good output.
-                let mut open = 0usize;
                 for (y, p) in probs.iter_mut().enumerate() {
-                    if blocked_at(y) {
-                        *p = 0.0;
-                    } else {
-                        *p = 1.0;
-                        open += 1;
-                    }
+                    *p = if blocked_at(y) { 0.0 } else { 1.0 };
                 }
-                norm = open as f64;
             }
         }
         // The plan clause's content is gated: while a bag word is live, the other content words
@@ -1444,7 +1419,6 @@ pub(crate) fn generate_chunk(
                         *p *= 0.02;
                     }
                 }
-                norm = probs.iter().sum();
             }
         }
         if no_repeat >= 2 {
@@ -1458,9 +1432,23 @@ pub(crate) fn generate_chunk(
                 for (y, p) in probs.iter_mut().enumerate() {
                     *p = if blocked[y] { 0.0 } else { *p / allowed };
                 }
-                norm = 1.0;
             }
         }
+        // The tokenizer's artifacts are not prose: an HTML piece (`<pre`, `<|endoftext|>`), a
+        // one-letter continuation glued to a finished word (`down` + `p`), or a capitalized
+        // determiner that restarts a sentence inside a comma clause. The mask is the last one
+        // applied, so no expert or upstream mask can leak one past it, and an emptied row takes
+        // the run cap's fallback to the base read. It is also the only mask that sets `norm`:
+        // the others renormalise `probs` in place, and `worst_sum` above keeps the raw mass.
+        let at_comma = previous != u32::MAX
+            && token_bytes
+                .get(previous as usize)
+                .is_some_and(|bytes| after_comma(bytes));
+        let artifact = |y: usize| {
+            artifact_mask.get(y).copied().unwrap_or(false)
+                || (at_comma && opener_mask.get(y).copied().unwrap_or(false))
+        };
+        norm = masked_row(&mut probs, artifact, base_of);
         if !(norm.is_finite() && norm > 0.0) {
             return Err(format!("generation distribution sums to {norm}"));
         }
@@ -1537,12 +1525,13 @@ pub(crate) fn generate_chunk(
         // record's bits must stay finite, so the floor stands in for the undefined log.
         model_bits -= (probs[chosen] / norm).max(1e-12).log2();
         model_steps += 1;
-        attn_steps.push(attn_read.map(|(candidate, precision, key_count, cell)| {
+        attn_steps.push(attn_read.as_ref().map(|read| {
+            let candidate = read.candidates[0].0;
             (
                 candidate,
-                precision,
-                key_count,
-                cell,
+                read.agreement,
+                read.key_count,
+                read.cell,
                 probs[candidate as usize] / norm,
             )
         }));
@@ -1846,9 +1835,119 @@ fn role_blocked(role_block: &[bool], token_bytes: &[Vec<u8>], previous: u32, y: 
     after_ass && word == b"istant"
 }
 
+/// True when the token opens an HTML-like artifact: a tag fragment (`<pre`), a control token
+/// (`<|endoftext|>`), an SGML entity (`& nbsp;`, `&amp;`) or any other piece whose first non-space
+/// byte is `<` or `&`. Prose carries neither; the row writes `and` where `&` would stand.
+///
+/// # Complexity
+///
+/// `O(bytes)` time and `O(1)` space.
+fn html_artifact(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| matches!(byte, b'<' | b'&'))
+}
+
+/// True when the token is a one-letter continuation: a lone ASCII letter with no leading
+/// whitespace that is not a word of its own. The tokenizer emits `down` + `p` for a word it cannot
+/// spell, and the `p` glues onto the finished word. `a` and `I` are words, and `s` is the plural
+/// and third-person suffix, so it survives.
+///
+/// The shape is not always an artifact: `un` + `b` + `ek` + `nown` + `st` completes a word the
+/// vocabulary does not spell whole, and this filter removes that path with the defect. The byte
+/// test cannot tell the two apart; a word-level check would need a lexicon.
+///
+/// # Complexity
+///
+/// `O(1)` time and `O(1)` space.
+fn letter_fragment(bytes: &[u8]) -> bool {
+    bytes.len() == 1 && bytes[0].is_ascii_alphabetic() && !matches!(bytes[0], b'a' | b'I' | b's')
+}
+
+/// True when the token's word is a capitalized determiner: the word class that opens a sentence
+/// and never names a thing. The rest of the sentence-start pronouns stay free after a comma,
+/// where `, I ...` and `, She ...` can open an independent clause. A determiner is closed-class,
+/// so it cannot block a proper noun; the cost is a title that opens with one (`..., The Hague`).
+///
+/// # Complexity
+///
+/// `O(bytes)` time and `O(1)` space.
+fn sentence_opener(bytes: &[u8]) -> bool {
+    let word = bytes.strip_prefix(b" ").unwrap_or(bytes);
+    matches!(
+        word,
+        b"The" | b"A" | b"An" | b"This" | b"That" | b"These" | b"Those"
+    )
+}
+
+/// True when the previous token ends a comma clause on the same line. A comma is a clause
+/// boundary where the next word is lower case, so a capitalized determiner there restarts a
+/// sentence inside the comma. A line break is a real sentence boundary and a capital is correct
+/// after it, so it is not a comma clause.
+///
+/// # Complexity
+///
+/// `O(bytes)` time and `O(1)` space.
+fn after_comma(previous: &[u8]) -> bool {
+    !previous.contains(&b'\n')
+        && previous
+            .iter()
+            .rev()
+            .find(|byte| !byte.is_ascii_whitespace() && **byte != b'"' && **byte != b'\'')
+            .is_some_and(|byte| *byte == b',')
+}
+
+/// Zero the blocked tokens in `probs` and return the surviving mass.
+///
+/// A mask that removes every token with mass would leave the step undefined. The row falls back
+/// to the base read without the blocked ids, and to a flat row over the open ids when the base
+/// read is blocked too: the same route the run cap takes. The returned mass is what the caller
+/// divides by, so the step stays finite and normalised whatever the mask removed. A non-finite
+/// sum is returned unchanged, so the caller's finiteness check refuses a broken row instead of
+/// reading it as an empty mask.
+///
+/// # Complexity
+///
+/// `O(vocab)` time and `O(1)` space beyond `probs`; at most three passes over the row.
+fn masked_row(
+    probs: &mut [f64],
+    blocked: impl Fn(usize) -> bool,
+    base: impl Fn(usize) -> f64,
+) -> f64 {
+    let mut rest = 0.0;
+    for (y, p) in probs.iter_mut().enumerate() {
+        if blocked(y) {
+            *p = 0.0;
+        } else {
+            rest += *p;
+        }
+    }
+    if rest > 0.0 || !rest.is_finite() {
+        return rest;
+    }
+    let mut total = 0.0;
+    for (y, p) in probs.iter_mut().enumerate() {
+        *p = if blocked(y) { 0.0 } else { base(y) };
+        total += *p;
+    }
+    if total > 0.0 || !total.is_finite() {
+        return total;
+    }
+    let mut open = 0usize;
+    for (y, p) in probs.iter_mut().enumerate() {
+        let hit = blocked(y);
+        *p = if hit { 0.0 } else { 1.0 };
+        open += usize::from(!hit);
+    }
+    open as f64
+}
+
 #[cfg(test)]
 mod tests {
-    use super::role_blocked;
+    use super::{
+        after_comma, html_artifact, letter_fragment, masked_row, role_blocked, sentence_opener,
+    };
 
     #[test]
     fn the_role_block_stops_assistant_after_a_newline() {
@@ -1861,5 +1960,81 @@ mod tests {
         assert!(role_blocked(&role, &bytes, 0, 1));
         assert!(role_blocked(&role, &bytes, 1, 2));
         assert!(!role_blocked(&role, &bytes, 3, 1));
+    }
+
+    #[test]
+    fn the_html_predicate_rejects_any_token_that_opens_with_an_angle_bracket() {
+        assert!(html_artifact(b"<pre"));
+        assert!(html_artifact(b" <pre"));
+        assert!(html_artifact(b"\n<br/>"));
+        assert!(html_artifact(b"<|endoftext|>"));
+        assert!(html_artifact(b"&"));
+        assert!(html_artifact(b" &nbsp;"));
+        assert!(!html_artifact(b" less"));
+        assert!(!html_artifact(b"x <"));
+        assert!(!html_artifact(b""));
+        assert!(!html_artifact(b"   "));
+    }
+
+    #[test]
+    fn the_fragment_predicate_drops_a_lone_letter_but_keeps_a_i_and_s() {
+        assert!(letter_fragment(b"p"));
+        assert!(letter_fragment(b"b"));
+        assert!(letter_fragment(b"n"));
+        assert!(letter_fragment(b"A"));
+        assert!(!letter_fragment(b"a"));
+        assert!(!letter_fragment(b"I"));
+        assert!(!letter_fragment(b"s"));
+        assert!(!letter_fragment(b" p"));
+        assert!(!letter_fragment(b"do"));
+        assert!(!letter_fragment(b"."));
+        assert!(!letter_fragment(b""));
+    }
+
+    #[test]
+    fn the_sentence_opener_predicate_names_capitalized_determiners_only() {
+        assert!(sentence_opener(b" The"));
+        assert!(sentence_opener(b"The"));
+        assert!(sentence_opener(b" An"));
+        assert!(sentence_opener(b" This"));
+        assert!(sentence_opener(b" Those"));
+        assert!(!sentence_opener(b" the"));
+        assert!(!sentence_opener(b" They"));
+        assert!(!sentence_opener(b" I"));
+        assert!(!sentence_opener(b" \"The"));
+        assert!(!sentence_opener(b"\nThe"));
+        assert!(!sentence_opener(b" Consequently"));
+    }
+
+    #[test]
+    fn the_comma_boundary_excludes_line_breaks() {
+        assert!(after_comma(b","));
+        assert!(after_comma(b" ,"));
+        assert!(after_comma(b"word,"));
+        assert!(!after_comma(b"."));
+        assert!(!after_comma(b"?"));
+        assert!(!after_comma(b",\n"));
+        assert!(!after_comma(b"word.\n"));
+    }
+
+    #[test]
+    fn an_empty_artifact_mask_falls_back_to_a_finite_normalised_row() {
+        // Every token with mass is an artifact; the base read keeps one token open.
+        let mut probs = vec![0.5, 0.5, 0.0, 0.0];
+        let norm = masked_row(&mut probs, |y| y < 2, |y| if y == 3 { 0.25 } else { 0.0 });
+        assert!(norm.is_finite() && norm > 0.0);
+        assert!((probs.iter().sum::<f64>() - norm).abs() < 1e-12);
+        assert!((probs[3] / norm - 1.0).abs() < 1e-12);
+        assert_eq!(probs[..3], [0.0, 0.0, 0.0]);
+
+        // The base read is blocked too: a flat row over the open ids keeps the step finite.
+        let mut probs = vec![1.0, 0.0, 0.0];
+        let norm = masked_row(&mut probs, |y| y < 2, |_| 0.0);
+        assert!((norm - 1.0).abs() < 1e-12);
+        assert_eq!(probs, [0.0, 0.0, 1.0]);
+
+        // A broken row is returned, not hidden: the caller's finiteness check refuses it.
+        let mut probs = vec![f64::NAN, 1.0];
+        assert!(masked_row(&mut probs, |_| false, |_| 0.0).is_nan());
     }
 }

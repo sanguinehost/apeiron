@@ -958,11 +958,10 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let fit_docs: Vec<&[u32]> = fit_ranges.iter().map(|&(a, b)| &fit[a..b]).collect();
     let attn_started = Instant::now();
     let count_attn_read = if count_attn {
-        let attn = CountAttn::fit(&fit_docs, vocab, threads);
+        let attn = CountAttn::fit(&fit_docs, vocab);
         println!(
-            "count attention: {} cells x {} rarity buckets, {} bigrams, {:.1}s",
+            "count attention: {} cells, {} bigrams, {:.1}s",
             ATTN_CELLS,
-            ATTN_BUCKETS.len(),
             attn.bigram.len(),
             attn_started.elapsed().as_secs_f64()
         );
@@ -1419,7 +1418,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         );
     }
     if count_attn_read.is_some() {
-        println!("count attention by read precision (bits per token):");
+        println!("count attention by read agreement (bits per token):");
         let labels = ["no fire", "q<.25", "q .25-.5", "q .5-.75", "q>=.75"];
         for bucket in 0..5 {
             let tokens = score.attn_tokens[bucket];
@@ -2156,7 +2155,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             );
         }
         for (step, probe) in attn_steps.iter().enumerate() {
-            let Some((id, precision, key_count, cell, mix)) = probe else {
+            let Some((id, agreement, key_count, cell, mix)) = probe else {
                 continue;
             };
             let bytes = gen_bpe.decode_bytes(&[*id])?;
@@ -2165,7 +2164,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             let rho = rem / ATTN_DELTA + 1;
             let delta = rem % ATTN_DELTA + 1;
             println!(
-                "  attn step {step}: mix {mix:.4}, precision {precision:.4}, key count \
+                "  attn step {step}: mix {mix:.4}, agreement {agreement:.4}, key count \
                  {key_count}, cell k{key_len} rho {rho} delta {delta}, {:?}",
                 String::from_utf8_lossy(&bytes)
             );

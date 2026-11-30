@@ -136,9 +136,9 @@ impl TokenGate {
 /// Columns: 0 bias; 1..=5 one-hot KN depth 0..=4 (the bucket-3 gate is this block alone);
 /// 6 document load; 7/8 decay mass at the first two timescales; 9 fraction of document n-gram
 /// orders present; 10 position; 11 repetition rate over the last eight reads; 12 count-attention
-/// fires; 13 its precision; 14 log corpus count of the matched key; 15 its key length; 16 its read
-/// offset; 17 a previous token exists; 18 document load per position; 19 decay mass per position;
-/// 20 log position; 21 precision against a half threshold.
+/// fires; 13 the exact row's top-1 agreement; 14 log corpus count of the matched key; 15 its key
+/// length; 16 its read offset; 17 a previous token exists; 18 document load per position; 19 decay
+/// mass per position; 20 log position; 21 agreement against a half threshold.
 #[allow(
     clippy::too_many_arguments,
     reason = "the prefix's measured state: every argument is one observable the gate reads and \
@@ -168,15 +168,15 @@ pub(crate) fn gate_features(
     f[9] = orders_present as f32 / orders.max(1) as f32;
     f[10] = (position as f64 / 512.0).min(1.0) as f32;
     f[11] = seen_rate as f32;
-    if let Some((_, precision, key_count, cell)) = attn {
+    if let Some((_, agreement, key_count, cell)) = attn {
         f[12] = 1.0;
-        f[13] = precision as f32;
+        f[13] = agreement as f32;
         f[14] = ((1.0 + f64::from(key_count)).ln() / 12.0) as f32;
         let key_len = cell / (ATTN_RHO * ATTN_DELTA) + 1;
         let delta = cell % ATTN_DELTA + 1;
         f[15] = key_len as f32 / ATTN_KEY_LEN_MAX as f32;
         f[16] = delta as f32 / ATTN_DELTA as f32;
-        f[21] = if precision >= 0.5 { 1.0 } else { 0.0 };
+        f[21] = if agreement >= 0.5 { 1.0 } else { 0.0 };
     }
     f[17] = if previous != u32::MAX { 1.0 } else { 0.0 };
     let elapsed = (position + 1) as f64;

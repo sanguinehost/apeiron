@@ -817,6 +817,35 @@ the generated loop, and `read_exact_count_at_oov` covers the out-of-vocabulary b
 level's `PairTable::get` and the fallback `table_get` remain hypotheses for the stated reason:
 `PairTable::get` consults a `HashMap` at the 255 saturation and Aeneas does not model it.
 
+### 6.16 Result: the exact cut is the right read, and the hard key is why it loses b/B
+
+The count attention head was built as the one-hot read the thread's §6.3 identity rules out: it
+kept the argmax firing cell and emitted one token with a precision cap. `attn.rs` now carries the
+exact cut instead: the selected key's continuation row `c(y)/(total)` over its earlier occurrences,
+smoothed by the base with one pseudo-count. Two key selections were scored on the same WP val bank
+and command as §6.15's one-hot row:
+
+| count-attn read | sole b/B | gate weight | mix |
+|---|---:|---:|---:|
+| one-hot, precision-selected cell | **1.6185** | **0.3967** | **1.5786** |
+| exact row, precision-selected cell | 1.8799 | 0.0271 | 1.5798 |
+| exact row, count-selected cell | 2.4015 | 0.0069 | 1.5895 |
+
+The exact row is the correct conditional and it is a worse per-token expert. The cause is §6.5's
+key gap, measured directly: a 1–2 token document key cannot say which earlier occurrence the query
+means, so the row averages all of them. A rare key is one-hot and the read is unchanged; a common
+key's row is broad, and the convex gate cannot sharpen it. The one-hot's b/B advantage is the
+fitted key's calibrated top-1, not a better read. The row is the right retrieval read; the
+per-token mixture needs the per-occurrence key (the long head is the only one in the bank, 1.6343
+at 1.9% coverage) or a log-linear composition that uses the row's relative masses without paying
+its absolute broadness.
+
+Logs: `bench/runs/bank/2026-12-01-bank-wp-row-selected.log`,
+`bench/runs/bank/2026-12-01-bank-wp-count-selected.log`. The one-hot row is
+`bench/runs/bank/2026-12-01-bank-wp.log`. Falsifier: the exact row's sole b/B is not below the
+one-hot floor of 1.6185; it is 1.8799 and 2.4015, so the exact row is refused as a per-token expert
+under the convex gate, not as a read.
+
 ## 7. Next actions
 
 1. The cut is measured (§6.7): exact table **3.6514** bits/token against CP **6.5031**; low-rank

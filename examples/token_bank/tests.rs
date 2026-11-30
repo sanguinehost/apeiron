@@ -197,3 +197,51 @@ fn head_admission_needs_a_hundred_fires_and_precision() {
     assert!(!head_admitted(100, 0.50));
     assert!(!head_admitted(6, 0.50));
 }
+
+#[test]
+fn count_attention_reads_the_exact_row_not_a_one_hot() {
+    let mut unigram = vec![1u32; 8];
+    unigram[0] = 3;
+    let attn = CountAttn {
+        unigram,
+        bigram: std::collections::HashMap::new(),
+    };
+    // The key `0` occurs at 1, 4 and 6; the earlier two continuations are 3 and 4.
+    let doc = [9u32, 0, 3, 8, 0, 4, 0, 7];
+    let mut index = AttnDoc::default();
+    for position in 0..7 {
+        index.push(&doc, position);
+    }
+    let read = attn.read(&index, &doc, 7).expect("the repeated key fires");
+    assert_eq!(read.candidates.len(), 2, "both continuations are named");
+    assert_eq!(read.total, 2, "the row is the exact count row");
+    let counts: u32 = read.candidates.iter().map(|&(_, count)| count).sum();
+    assert_eq!(counts, read.total);
+    assert!((read.agreement - 0.5).abs() < 1e-12);
+    for pair in read.candidates.windows(2) {
+        assert!(pair[0].1 >= pair[1].1, "counts are descending");
+    }
+    let base = 0.125;
+    let total: f64 = (0u32..8)
+        .map(|y| CountAttn::prob(Some(&read), y, base))
+        .sum();
+    assert!(
+        (total - 1.0).abs() < 1e-12,
+        "the exact row plus one pseudo-count of base is a distribution"
+    );
+}
+
+#[test]
+fn an_empty_fire_set_backs_off_to_the_base() {
+    let attn = CountAttn {
+        unigram: vec![0; 8],
+        bigram: std::collections::HashMap::new(),
+    };
+    let doc = [0u32, 1, 2, 3];
+    let mut index = AttnDoc::default();
+    for position in 0..3 {
+        index.push(&doc, position);
+    }
+    assert!(attn.read(&index, &doc, 3).is_none());
+    assert_eq!(CountAttn::prob(None, 2, 0.125), 0.125);
+}
