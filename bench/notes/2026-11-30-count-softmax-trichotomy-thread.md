@@ -444,12 +444,13 @@ Measured on WritingPrompts (product corpus, 48,418,277 train tokens, order 4, vo
 | fit | 9.0 s |
 | val b/B, base / doc-decay mix | **1.6424 / 1.6103** (5,937,490 tokens) |
 | generation phase | **1,779.7 MiB `VmRSS`**; whole harness peak 2,233 MiB in the tune pass |
-| paragraph seed 1 | retention 0.1578, late 0.0996, name late 0.800 |
+| paragraph, 3 seeds | retention 0.1425, late 0.1005, name late 0.800 (seed 1: 0.1578) |
 | scene, 1000 tokens | 319.0 tok/s; 1,778.2 MiB `VmRSS`, 1,774.4 MiB `RssAnon`; no plot |
 
 The table reproduces the prior order-4 baseline (1.6420) and stays under the 2 GiB inference cap.
-The paragraph proxy metrics are at or above the human means, and the text is still word salad; the
-scene keeps the ledger name and supplies generic clauses. On the TinyStories fixture the read is
+The 3-seed paragraph retention is 0.1425, 0.0045 below the 0.147 human mean; the pruned-table ledger
+runs were 0.160 on the same prompts. The text is still word salad, and the scene keeps the ledger
+name and supplies generic clauses. On the TinyStories fixture the read is
 settled at 3.6514 bits/token against the CP fit's 6.5031 (§6.7); the open gap is the key, not the
 read. Record:
 `bench/notes/2026-12-01-paragraph-goal.md`, "Exact table".

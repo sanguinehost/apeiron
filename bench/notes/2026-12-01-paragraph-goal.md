@@ -575,16 +575,23 @@ token_bank convex --fit ~/corpus/wp_train.tok --val ~/corpus/wp_val.tok \
 | val b/B, base | **1.6424** (5,937,490 scored tokens) |
 | val b/B, doc/decay mix | **1.6103** |
 | prior order-4 baseline | 1.6420 |
-| retention / late | **0.1578 / 0.0996** |
+| retention / late, seed 1 | **0.1578 / 0.0996** |
+| retention / late, 3 seeds | **0.1425 / 0.1005** |
 | annotated name late | **0.800** |
 | distinct-3 / copy-8 | 0.9883 / 0.000 |
 | generation | 314.7 tok/s |
 | inference peak `VmRSS` | **1,779.7 MiB** |
 
-The full table reproduces the order-4 baseline and passes the human-relative proxy gates on seed 1
-(retention 0.147, late 0.065, name 0.60); the blind preference is unread. The text is still word
-salad: `The ground shook as I reached out to touch the ground... The world has been raining for a
-split second, the woman.` The exact table settles the read; it does not supply the key.
+The full table reproduces the order-4 baseline. Seed 1 passes the human-relative proxy gates
+(retention 0.1578, late 0.0996, name 0.800); the 3-seed retention is **0.1425**, **0.0045 below**
+the 0.147 human mean, so the retention gate is red on the protocol mean (0.1578 / 0.1431 / 0.1266
+for seeds 1/2/3). The blind preference is unread. The text is still word salad: `The ground shook
+as I reached out to touch the ground... The world has been raining for a split second, the woman.`
+The exact table settles the read; it does not supply the key.
+
+The pruned-table ledger runs on the same 20 prompts were 0.153 / 0.174 / 0.152 (mean **0.160**);
+the exact table is 0.0175 lower. The rare 4-gram contexts the prune removed were acting as
+smoothing for prompt retention, not only as compression.
 
 The whole harness peaks at 2,233 MiB during the tune pass, before generation. The generation phase
 frees the tune rows and the score half, so the inference footprint is the 1,779.7 MiB row above;
@@ -602,7 +609,8 @@ plot. The scene gate stays red.
 - [x] normalized corpus and baseline
 - [x] metric corrected; Phase 1 pass disproved
 - [x] human ceiling measured; absolute 0.60 gates replaced by human-relative gates (owner)
-- [x] exact table: order-4 full table, 551 MB, 1.6424 b/B, 1.78 GiB inference
+- [x] exact table: order-4 full table, 551 MB, 1.6424 b/B, 1.78 GiB inference; 3-seed retention
+      0.1425 (below the 0.147 human mean)
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB
