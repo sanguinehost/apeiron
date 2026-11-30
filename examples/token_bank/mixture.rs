@@ -854,6 +854,9 @@ pub(crate) fn generate_chunk(
             *cursor += 1;
             let finished = *cursor >= span.len();
             out.push(token);
+            if let Some(read) = story_read.as_mut() {
+                read.observe(token, &out, token_bytes);
+            }
             attn_steps.push(None);
             doc.push(token);
             // A copied ledger span is a generated token like any other: the long head indexes
@@ -1305,6 +1308,74 @@ pub(crate) fn generate_chunk(
         // The raw sum is the mixture's completeness check: the role and repeat blocks
         // renormalise by design, so measuring after them hides a missing expert's mass.
         worst_sum = worst_sum.max((norm - 1.0).abs());
+        // The run cap is a copy bound, not only a steering release: at the cap the exact base can
+        // still follow the plan verbatim. Zero the plan tokens that would extend the longest run
+        // until a different token breaks it; every other token stays available, so the row keeps
+        // its grammar. The block is empty below the cap and lifts on the break.
+        if let Some(read) = story_read.as_ref() {
+            let blocks = read.run_blocks();
+            if !blocks.is_empty() {
+                let hit = |y: usize| {
+                    token_bytes
+                        .get(y)
+                        .is_some_and(|bytes| crate::story::token_has_word(bytes, &blocks))
+                };
+                let rest: f64 = probs
+                    .iter()
+                    .enumerate()
+                    .filter(|(y, _)| !hit(*y))
+                    .map(|(_, &p)| p)
+                    .sum();
+                for (y, p) in probs.iter_mut().enumerate() {
+                    if hit(y) {
+                        *p = 0.0;
+                    }
+                }
+                if rest > 0.0 {
+                    norm = rest;
+                } else {
+                    // The blocked word is the whole distribution (a forced opener or the held
+                    // bag head). Fall back to the base row so the break is the row's token, not
+                    // a zero distribution.
+                    let mut total = 0.0f64;
+                    for y in 0..vocab {
+                        let p = if hit(y as usize) {
+                            0.0
+                        } else if exact_base {
+                            kn.read_exact_view_at(&view, y, exact_depth).unwrap_or(0.0)
+                        } else {
+                            kn.reads_view(&view, y)
+                                .map_or(0.0, |reads| reads[view.depth_max()])
+                        };
+                        probs[y as usize] = p;
+                        total += p;
+                    }
+                    if total > 0.0 {
+                        norm = total;
+                    } else {
+                        // Every token is blocked; a flat unblocked row keeps the step finite and
+                        // the next token (without the blocked suffix) recovers.
+                        let mut open = 0usize;
+                        for (y, p) in probs.iter_mut().enumerate() {
+                            let blocked = hit(y);
+                            *p = if blocked { 0.0 } else { 1.0 };
+                            open += usize::from(!blocked);
+                        }
+                        norm = open as f64;
+                    }
+                }
+                if std::env::var_os("APEIRON_RUN_TRACE").is_some() {
+                    println!(
+                        "run {} blocks {:?} rest {rest:.6}",
+                        read.run,
+                        blocks
+                            .iter()
+                            .map(|w| String::from_utf8_lossy(w).into_owned())
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
         // The document's `User:`/`Assistant:` markers are format, not prose. Blocking their token
         // ids keeps the decoder inside the story; the alternative is a continuation that ends in
         // a role handoff the metrics would have to cut away.
@@ -1374,74 +1445,6 @@ pub(crate) fn generate_chunk(
                     }
                 }
                 norm = probs.iter().sum();
-            }
-        }
-        // The run cap is a copy bound, not only a steering release: at the cap the exact base can
-        // still follow the plan verbatim. Zero the plan tokens that would extend the longest run
-        // until a different token breaks it; every other token stays available, so the row keeps
-        // its grammar. The block is empty below the cap and lifts on the break.
-        if let Some(read) = story_read.as_ref() {
-            let blocks = read.run_blocks();
-            if !blocks.is_empty() {
-                let hit = |y: usize| {
-                    token_bytes
-                        .get(y)
-                        .is_some_and(|bytes| crate::story::token_has_word(bytes, &blocks))
-                };
-                let rest: f64 = probs
-                    .iter()
-                    .enumerate()
-                    .filter(|(y, _)| !hit(*y))
-                    .map(|(_, &p)| p)
-                    .sum();
-                for (y, p) in probs.iter_mut().enumerate() {
-                    if hit(y) {
-                        *p = 0.0;
-                    }
-                }
-                if rest > 0.0 {
-                    norm = rest;
-                } else {
-                    // The blocked word is the whole distribution (a forced opener or the held
-                    // bag head). Fall back to the base row so the break is the row's token, not
-                    // a zero distribution.
-                    let mut total = 0.0f64;
-                    for y in 0..vocab {
-                        let p = if hit(y as usize) {
-                            0.0
-                        } else if exact_base {
-                            kn.read_exact_view_at(&view, y, exact_depth).unwrap_or(0.0)
-                        } else {
-                            kn.reads_view(&view, y)
-                                .map_or(0.0, |reads| reads[view.depth_max()])
-                        };
-                        probs[y as usize] = p;
-                        total += p;
-                    }
-                    if total > 0.0 {
-                        norm = total;
-                    } else {
-                        // Every token is blocked; a flat unblocked row keeps the step finite and
-                        // the next token (without the blocked suffix) recovers.
-                        let mut open = 0usize;
-                        for (y, p) in probs.iter_mut().enumerate() {
-                            let blocked = hit(y);
-                            *p = if blocked { 0.0 } else { 1.0 };
-                            open += usize::from(!blocked);
-                        }
-                        norm = open as f64;
-                    }
-                }
-                if std::env::var_os("APEIRON_RUN_TRACE").is_some() {
-                    println!(
-                        "run {} blocks {:?} rest {rest:.6}",
-                        read.run,
-                        blocks
-                            .iter()
-                            .map(|w| String::from_utf8_lossy(w).into_owned())
-                            .collect::<Vec<_>>()
-                    );
-                }
             }
         }
         if no_repeat >= 2 {

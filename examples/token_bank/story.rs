@@ -726,13 +726,13 @@ impl StoryRead {
             // A final sentence without punctuation is still an opening the plan wrote.
             if start < plan.tokens.len() {
                 let sentence = &plan.tokens[start..];
-                let stop = len.min(sentence.len());
+                let end = if clause_len > 0 {
+                    (clause_end(sentence, 0, token_bytes) + 1).min(sentence.len())
+                } else {
+                    sentence.len()
+                };
+                let stop = len.min(end).min(sentence.len());
                 if stop >= 2 {
-                    let end = if clause_len > 0 {
-                        (clause_end(sentence, 0, token_bytes) + 1).min(sentence.len())
-                    } else {
-                        sentence.len()
-                    };
                     openers.push(SentenceOpen {
                         owner: plan_index,
                         tokens: sentence[..stop].to_vec(),
@@ -855,6 +855,14 @@ impl StoryRead {
                 if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
                     println!("opener skip: plan {owner} first {:?}", opening[0]);
                 }
+                continue;
+            }
+            let words = token_bytes
+                .get(opening[0] as usize)
+                .map_or(0, |bytes| token_words(bytes).len());
+            if self.run_cap > 0 && self.run + words > self.run_cap {
+                // The opening starts on the far side of the cap. Skipping it hands the boundary
+                // to the next clause's opening or to the row.
                 continue;
             }
             if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
@@ -1683,6 +1691,50 @@ mod tests {
         assert!(token_words("\u{2019}s".as_bytes()).is_empty());
         assert_eq!(token_words(b" Ketchum-es"), vec![b"ketchum-es".to_vec()]);
         assert_eq!(token_words(b" 2018"), Vec::<Vec<u8>>::new());
+    }
+
+    #[test]
+    fn a_clause_opening_stops_at_the_first_comma_without_a_final_period() {
+        let mut bytes = vec![Vec::new(); 12];
+        bytes[1] = b" The".to_vec();
+        bytes[2] = b" rain".to_vec();
+        bytes[3] = b" doesn".to_vec();
+        bytes[4] = b"'t".to_vec();
+        bytes[5] = b" matter".to_vec();
+        bytes[6] = b",".to_vec();
+        bytes[7] = b" the".to_vec();
+        bytes[8] = b" hospital".to_vec();
+        bytes[9] = b" certainly".to_vec();
+        let mask = [true; 12];
+        let plan = read(vec![(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 1.0)])
+            .with_opener_clauses(&bytes, &mask, 8, 16);
+        // The sentence has no closing period: the opener still stops before the comma, so the
+        // clause opener owns `the hospital`.
+        assert_eq!(plan.openers[0].tokens, vec![1, 2, 3, 4, 5, 6]);
+        assert!(plan.openers.iter().any(|open| open.tokens == vec![7, 8, 9]));
+    }
+
+    #[test]
+    fn a_two_word_opening_is_not_forced_past_the_cap() {
+        let mut bytes = vec![Vec::new(); 10];
+        bytes[1] = b" one".to_vec();
+        bytes[2] = b" two".to_vec();
+        bytes[3] = b" three".to_vec();
+        bytes[4] = b" four".to_vec();
+        bytes[5] = b" five six".to_vec();
+        let mut plan = read(vec![(vec![1, 2, 3, 4, 5], 1.0)]).with_run_cap(3, &bytes);
+        plan.opener = true;
+        plan.observe(1, &[1], &bytes);
+        plan.observe(2, &[1, 2], &bytes);
+        assert_eq!(plan.run, 2);
+        plan.openers.push(SentenceOpen {
+            owner: 0,
+            tokens: vec![5],
+            bag: Vec::new(),
+            close: None,
+        });
+        // Two words at run 2 would make 4, past the cap of 3; the opening is skipped.
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
     }
 
     #[test]
