@@ -65,6 +65,7 @@ pub(crate) use apeiron::token_bank::{
     doc_hash, Context, HeadSpec, Hit, KeyMode, TokenBank, TokenMeta, MAX_HEADS,
 };
 pub(crate) use apeiron::token_kn::{KnContext, KnView, TokenKn, MAX_ORDER};
+pub(crate) use plan::PlanRead;
 pub(crate) use std::collections::{HashMap, HashSet};
 pub(crate) use std::error::Error;
 pub(crate) use std::fs::File;
@@ -307,6 +308,7 @@ pub(crate) use ledger::*;
 mod long_head;
 pub(crate) use long_head::*;
 mod low_rank;
+mod plan;
 pub(crate) use low_rank::*;
 mod gate_tune;
 pub(crate) use gate_tune::*;

@@ -144,6 +144,7 @@ pub(crate) fn convex_chunk(
     depth_experts: usize,
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
+    plan: Option<&PlanRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -173,6 +174,7 @@ pub(crate) fn convex_chunk(
     let attn_index = reverse_index + usize::from(reverse.is_some());
     let low_index = attn_index + usize::from(attn.is_some());
     let long_index = low_index + usize::from(low.is_some());
+    let plan_index = long_index + usize::from(long_candidates.is_some());
     let mut long_head = long_candidates.map(LongHead::new);
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
@@ -195,6 +197,7 @@ pub(crate) fn convex_chunk(
         if let Some(head) = long_head.as_mut() {
             head.reset();
         }
+        let mut plan_state = plan.map(PlanRead::state);
         let mut previous = u32::MAX;
         seen_ring = [false; 8];
         seen_at = 0;
@@ -348,6 +351,10 @@ pub(crate) fn convex_chunk(
                 };
                 present[long_index] = long_read.is_some();
             }
+            if let (Some(plan), Some(state)) = (plan, plan_state.as_ref()) {
+                p[plan_index] = state.prob(plan, y);
+                present[plan_index] = true;
+            }
             if collect {
                 if index.is_multiple_of(sample as u64) {
                     let mut row = [0.0f32; MAX_EXPERTS];
@@ -459,6 +466,9 @@ pub(crate) fn convex_chunk(
             if phase.is_some() {
                 phase_fold.advance(y);
             }
+            if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
+                state.observe(plan, y);
+            }
             previous = y;
             index += 1;
         }
@@ -499,6 +509,7 @@ pub(crate) fn generate_chunk(
     depth_experts: usize,
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
+    plan: Option<&PlanRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -540,6 +551,7 @@ pub(crate) fn generate_chunk(
     let attn_index = reverse_index + usize::from(reverse.is_some());
     let low_index = attn_index + usize::from(attn.is_some());
     let long_index = low_index + usize::from(low.is_some());
+    let plan_index = long_index + usize::from(long_candidates.is_some());
     let mut attn_doc = AttnDoc::default();
     let mut attn_buf = Vec::new();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
@@ -585,6 +597,7 @@ pub(crate) fn generate_chunk(
     let mut position_touched: Vec<u32> = Vec::new();
     let mut pushed = 0usize;
     let mut previous = u32::MAX;
+    let mut plan_state = plan.map(PlanRead::state);
     for &y in prompt {
         ctx.advance(y, kn.order(), kn.vocab());
         doc_cache.push(y);
@@ -594,6 +607,9 @@ pub(crate) fn generate_chunk(
         }
         if phase.is_some() {
             phase_fold.advance(y);
+        }
+        if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
+            state.observe(plan, y);
         }
         previous = y;
     }
@@ -704,6 +720,15 @@ pub(crate) fn generate_chunk(
             out.push(token);
             attn_steps.push(None);
             doc.push(token);
+            // A copied ledger span is a generated token like any other: the long head indexes
+            // every position once, in order. Skipping the span leaves `pushed` behind and the
+            // next sampled token trips the order check.
+            if let Some(head) = long_head.as_mut() {
+                head.push(&doc, doc.len() - 1);
+            }
+            if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
+                state.observe(plan, token);
+            }
             ctx.advance(token, kn.order(), kn.vocab());
             doc_cache.push(token);
             doc_orders.push(token);
@@ -881,6 +906,9 @@ pub(crate) fn generate_chunk(
                     None => p0,
                 };
             }
+            if let (Some(plan), Some(state)) = (plan, plan_state.as_ref()) {
+                p[plan_index] = state.prob(plan, y);
+            }
             let mix: f64 = (0..experts).map(|k| weights[k] * p[k]).sum();
             let mix = if prompt_weight <= 0.0 {
                 mix
@@ -944,6 +972,9 @@ pub(crate) fn generate_chunk(
                 norm += partial?;
             }
         }
+        // The raw sum is the mixture's completeness check: the role and repeat blocks
+        // renormalise by design, so measuring after them hides a missing expert's mass.
+        worst_sum = worst_sum.max((norm - 1.0).abs());
         // The document's `User:`/`Assistant:` markers are format, not prose. Blocking their token
         // ids keeps the decoder inside the story; the alternative is a continuation that ends in
         // a role handoff the metrics would have to cut away.
@@ -1001,7 +1032,6 @@ pub(crate) fn generate_chunk(
         if !(norm.is_finite() && norm > 0.0) {
             return Err(format!("generation distribution sums to {norm}"));
         }
-        worst_sum = worst_sum.max((norm - 1.0).abs());
         if show_top > 0 && out.is_empty() {
             top = probs
                 .iter()
@@ -1087,6 +1117,9 @@ pub(crate) fn generate_chunk(
         if let Some(head) = long_head.as_mut() {
             head.push(&doc, doc.len() - 1);
         }
+        if let (Some(plan), Some(state)) = (plan, plan_state.as_mut()) {
+            state.observe(plan, y);
+        }
         ctx.advance(y, kn.order(), kn.vocab());
         doc_cache.push(y);
         doc_orders.push(y);
@@ -1125,6 +1158,7 @@ pub(crate) fn convex_pass(
     depth_experts: usize,
     phase: Option<(&PhaseCells, &PhaseTable, f64)>,
     class: Option<&ClassRead>,
+    plan: Option<&PlanRead>,
     reverse: Option<(&[f64], &[f64])>,
     attn: Option<&CountAttn>,
     low: Option<&LowRank>,
@@ -1161,6 +1195,7 @@ pub(crate) fn convex_pass(
                         depth_experts,
                         phase,
                         class,
+                        plan,
                         reverse,
                         attn,
                         low,

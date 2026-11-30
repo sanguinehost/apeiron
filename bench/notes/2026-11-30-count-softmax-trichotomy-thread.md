@@ -517,6 +517,174 @@ paragraph gate is green; the coherence gate is not measured by it and the blind 
 unread. The exact row is a better *key* on observed contexts, not a soft key; the remaining lever is
 the long/span head (`--long-head`), which is the document's own exact longest-suffix match.
 
+### 6.11 Pre-registration: the long/span head over the exact row
+
+The exact row is still a hard key: it reads only the row the deepest context has. The next arm is
+the document's own exact longest-suffix match, `--long-head`: keys of length 4, 8, 12 and 16 over
+the prompt and generated text, verified token by token, with the exact row as its backoff prior.
+The expert is already implemented (`examples/token_bank/long_head.rs`) and was never measured on
+the product corpus.
+
+- **Statistic.** The same 20 dev prompts x 3 seeds, 200 tokens, temp 0.7, top-k 50, exact table and
+  `--exact-base`. Retention, late retention, annotated name late, distinct-3, copy-8, the text, the
+  long expert's EM weight and coverage, and the val b/B of the enlarged mixture.
+- **Threshold.** Mean retention **>= 0.147** (the human gate) with **copy-8 < 0.15**, and a
+  qualitative coherence gain: a span longer than the 4-gram window that carries a prompt entity or
+  event. The exact-base control is 0.1728; the delta is reported, not used as the only verdict.
+- **Falsifier.** Mean retention < 0.147, copy-8 >= 0.15, the long expert's weight near zero with
+  the text unchanged, or word salad with no span longer than the base's 4-gram.
+- **Scope.** One expert added; the table, prompts, seeds and exact row base are unchanged. EM
+  retunes the enlarged mixture, so the val b/B changes with the expert set. The fixed 50 test
+  prompts stay unused.
+
+### 6.11 Result: the long head repeats, it does not plot
+
+The same 20 dev prompts x 3 seeds, exact table and `--exact-base`, with `--long-head`:
+
+| quantity | exact row | + long head |
+|---|---:|---:|
+| retention, seed 1 / 2 / 3 | 0.1647 / 0.2005 / 0.1533 | 0.1472 / 0.2082 / 0.1882 |
+| retention, mean | 0.1728 | **0.1812** |
+| late retention | 0.1393 | **0.1432** |
+| annotated name late | 0.9333 | **1.0000** |
+| distinct-3 / copy-8 | 0.9955 / 0.000 | 0.9880 / 0.000 |
+| longest repeated span, words | 2.47 | **3.30** (max 11) |
+| repeated 8-grams per text | 0.000 | **0.117** |
+| longest prompt run, words | 1.70 | 1.80 |
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / **1.6037** |
+| long weight / coverage | - | 0.5146 / 0.019 |
+| generation, 3 seeds | 286.6 tok/s | 286.7 tok/s |
+
+The numeric threshold passes (mean 0.1812 >= 0.147, copy-8 0) and the head fires: the longest
+repeated span rises from 2.47 to 3.30 words, with 0.117 repeated 8-grams per text. The repeated
+span is the model's own text, not a prompt entity or event: the longest prompt run stays 1.8 words
+and the sample is the same salad with more loops (`Elon Musk. It's your last one ... Elon Musk.`).
+The qualitative falsifier fires: a span longer than the 4-gram window exists, but it repeats rather
+than carries an event.
+
+The 0.5146 weight is a copy-overlay weight, not evidence of broad usefulness: `LongHead::prob` is
+`(n + alpha * base) / (n + alpha)`, so off-match it equals the base and the EM can trust it heavily
+at 1.9% coverage. The score splits accordingly: doc-covered tokens 5.1992 -> 4.8225, novel tokens
+8.1670 -> 8.2610. The expert is a repetition mechanism.
+
+### 6.12 Pre-registration: the class-bigram expert as the soft-key probe
+
+The exact row is a hard key: a novel context backs off to shorter rows, and the row is silent on
+every token the context never saw. The class bigram (`src/class_read.rs`) coarsens the previous
+token to a hard class fitted by a random-indexing sketch and k-means on the co-occurrence matrix,
+then reads `p(c_w | c_u) · p(w | c_w)`. A token pair never seen can read through the class pair.
+It is the cheapest implemented soft key, count-derived (no gradient), and it enters the mixture as
+an expert, not a post-mixture blend.
+
+- **Statistic.** Same 20 dev prompts x 3 seeds, 200 tokens, exact table and `--exact-base`, with
+  `--class-k 128 --class-dims 64 --class-iters 8`. Retention, late, name, distinct-3, copy-8, the
+  text; the class expert's EM weight and sole b/B; the val b/B of the enlarged mixture.
+- **Threshold.** Mean retention **>= 0.147**, class weight **> 0.01**, and the score mix no more
+  than 0.02 b/B above the exact-base control's 1.6103. The exact-base retention control is 0.1728.
+- **Falsifier.** Class weight <= 0.01 (the EM drops it), mix worse by > 0.02, text unchanged, or
+  retention < 0.147.
+- **Scope.** One expert added; the table, prompts and exact row are unchanged. The class fit is a
+  count sketch and k-means, not a gradient step. The fixed 50 test prompts stay unused.
+
+### 6.12 Result: the soft key buys likelihood
+
+`--class-k 128 --class-dims 64 --class-iters 8`, same prompts and exact row base:
+
+| quantity | exact row | + class 128 |
+|---|---:|---:|
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / **1.6010** |
+| class weight / coverage | - | 0.0469 / 1.000 |
+| retention, seed 1 / 2 / 3 | 0.1647 / 0.2005 / 0.1533 | 0.1529 / 0.1551 / 0.1613 |
+| retention, mean | 0.1728 | 0.1564 |
+| late retention | 0.1393 | 0.1225 |
+| annotated name late | 0.9333 | 0.9333 |
+| distinct-3 / copy-8 | 0.9955 / 0.000 | 0.9948 / 0.000 |
+| longest repeated span, words | 2.47 | 2.67 |
+| generation, 3 seeds | 286.6 tok/s | 285.8 tok/s |
+| max raw sum error | 0.000 | 0.00027 |
+
+The corrected generation uses the class expert (the harness correction below). The numeric threshold
+passes: the weight is 0.0469 (> 0.01), the mix is 1.6010 (0.0093 **better** than the control, not
+0.02 worse), and retention 0.1564 clears 0.147. The class key improves both score halves
+(doc-covered 5.1992 -> 4.8979, novel 8.1670 -> 8.1530), the best val b/B of the three arms. But the
+class arm is 0.0164 **below** the exact row on retention and 0.0168 below on late retention, with
+the same salad text. The soft key buys likelihood and loses prompt-entity persistence: the class
+bigram predicts the next token from a coarse previous class, not from the named entity. The score
+improves; the story does not.
+
+The two probes so far: a harder key (long) repeats and lifts retention; a softer key (class)
+predicts better and loses retention. Neither carries an event across sentences. The read is not the
+bottleneck; the conditioning state is. The next arm is a sentence-state filter, §6.13.
+
+**Harness correction.** The class arm's score used the class expert, but the `--prompt-file`
+generation call passed `None` for class, reverse and attention, so its generation was the
+exact-base experts with the class weight's mass dropped and the role block renormalising the rest.
+The `sum_error` check missed it because the role block sets the norm to one before the error is
+recorded. The call now passes the experts and the raw sum is recorded before the role block; the
+class generation was rerun and the table above is the corrected run (raw sum error 2.7e-4, small but
+no longer masked). The class score (1.6010, weight 0.0469) is unaffected. The long arm passed its
+expert, so §6.11 stands.
+
+### 6.13 Pre-registration: the sentence-state filter
+
+The state is the missing piece: the exact row keys on the last few tokens, the caches are bags, the
+long head copies a self-match. None carries *which sentence comes next*. `examples/token_bank/plan.rs`
+fits a hard HMM over sentence clusters: split at `.`, `!`, `?`; sketch each sentence with a
+random-indexing vector; k-means (`k=32`, `dims=16`, 3 sweeps); count the start state, the
+sentence-to-sentence transition and the token emission of every state. The read is a filtered
+posterior `q` over states: every token multiplies `q[s]` by the state's emission and renormalises,
+a sentence boundary applies the transition, and the expert is
+`p(y) = Σ_s q[s] · (emit[s,y] + alpha·unigram(y)) / (total[s] + alpha)`, a proper distribution.
+
+- **Statistic.** The same 20 dev prompts x 3 seeds, 200 tokens, exact table and `--exact-base`, with
+  `--plan-k 32 --plan-dims 16 --plan-iters 3`. Retention, late, name, distinct-3, copy-8, the text,
+  the plan expert's EM weight and sole b/B, the val b/B of the enlarged mixture, the fit stage time,
+  generation tok/s, and the whole-harness and generation-phase RSS.
+- **Threshold.** Mean retention **>= 0.147** with **copy-8 < 0.15**, plan weight **> 0.01**, the mix
+  no more than 0.02 b/B above the exact-base control's 1.6103, and a qualitative gain: at least one
+  generation where a sentence's event or entity follows from the previous sentence (blind read).
+  The exact-base retention control is 0.1728.
+- **Falsifier.** Plan weight <= 0.01 (the EM drops it), mix worse by > 0.02, retention < 0.147, or
+  the text is unchanged with no sentence-to-sentence event link.
+- **Scope.** One expert added; the table, prompts, seeds and exact row base are unchanged. The
+  state fit is k-means and counts, not a gradient or a token-stream fit. The filter is causal: the
+  val pass sees the same posterior the generator does, updated by the observed prefix. The fixed 50
+  test prompts stay unused.
+
+### 6.13 Result: the topic state is not the event state
+
+Same protocol, `--plan-k 32 --plan-dims 16 --plan-iters 3`:
+
+| quantity | exact row | + plan 32 |
+|---|---:|---:|
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / **1.6053** |
+| plan weight / coverage | - | 0.0306 / 1.000 |
+| plan sole b/B | - | -2.5371 |
+| plan fit | - | 1.0 s (3,105,031 sentences) |
+| retention, seed 1 / 2 / 3 | 0.1647 / 0.2005 / 0.1533 | 0.1517 / 0.1727 / 0.1805 |
+| retention, mean | 0.1728 | 0.1683 |
+| late retention | 0.1393 | 0.1083 |
+| annotated name late | 0.9333 | 0.9333 |
+| distinct-3 / copy-8 | 0.9955 / 0.000 | 0.9948 / 0.000 |
+| longest repeated span, words | 2.47 | 2.52 |
+| generation, 3 seeds | 286.6 tok/s | 282.7 tok/s |
+| max raw sum error | 0.000 | 7.6e-14 |
+
+The numeric threshold passes: weight 0.0306 (> 0.01), mix 1.6053 (0.0050 better than the control,
+not 0.02 worse), retention 0.1683 (>= 0.147), copy-8 0. The plan expert covers every token, fits in
+1.0 s on 3.1M sentences, and improves the doc-covered score (5.1992 -> 4.8965) while slightly
+worsening the novel score (8.1670 -> 8.1916). But the qualitative gain fails: the text is the same
+salad (`Elon Musk is actually a superhuman strength ... The cops are begrudgingly ...`), the late
+retention drops 0.0310, and the longest repeated span is unchanged. A sentence-cluster state with a
+transition chain carries a topic, not an event: it does not know who wants what, what just happened,
+or what changes.
+
+The three probes now say the same thing from three directions. A harder key (long) repeats; a softer
+key (class) predicts better and loses retention; a topic state (plan) predicts a little better and
+loses late retention. The read, the key and the topic state are measured. The next arm is an
+event/agent state: a relation tuple (subject, verb, object) and its transition, not another sentence
+bag.
+
 ## 7. Next actions
 
 1. The cut is measured (§6.7): exact table **3.6514** bits/token against CP **6.5031**; low-rank
@@ -527,16 +695,17 @@ the long/span head (`--long-head`), which is the document's own exact longest-su
    `--soft*` / `--kn-res*` wiring in one change; update
    `bench/notes/2026-12-01-paragraph-goal.md` with the CP and residual negative results. Remove the
    `--cut` ALS probe with them.
-3. Decide the next measured expert: `long_head` is the unmeasured candidate; CP/residual as
-   mixture experts is the alternative. The fixed 50 test prompts stay unused until the
+3. The key probes are measured: long head (§6.11) and class bigram (§6.12). The next measured
+   expert is the sentence-state filter (§6.13); the fixed 50 test prompts stay unused until the
    configuration is frozen.
 4. Proof lane remains open: in-tree `cd proof/corpus && lake build AxiomAudit` has not run. The
    box has warm Mathlib at `~/lean31/packages/mathlib`; scratch packages `~/lean31/mknproof` and
    `~/lean31/tokenproof`; `~/bin/adg` is the heavy-job guard. The box copy
    `~/Workspace/apeiron-nq` predates the proof files.
-5. The next quality lever is the key, not the read: the table's **0.8982** b/B against
-   TinyStories-33M's **0.4782** is a 1.88× gap. The cut read is exact on the row it has; the
-   missing row is the hard-key/backoff problem.
+5. The next quality lever is the state, not the read or the key: the exact row clears retention,
+   the class key covers every token and improves b/B by only 0.0093, and the long key fires on 1.9%
+   of tokens and buys repetition. The table's **0.8982** b/B against TinyStories-33M's **0.4782** is
+   a 1.88× local gap, but closing it does not carry an event across a sentence boundary.
 
 ## 8. Exact file references
 

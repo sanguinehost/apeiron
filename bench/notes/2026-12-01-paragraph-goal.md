@@ -635,6 +635,29 @@ the coherence gate is not measured by them and the blind preference is unread. T
 harder key on observed contexts, not a soft key; the next lever is `--long-head`, the document's own
 exact longest-suffix match.
 
+## Key probes and the state
+
+Two count-fitted keys, same 20 dev prompts x 3 seeds, exact row base:
+
+| arm | val b/B | retention | late | name late | longest repeated span | text |
+|---|---:|---:|---:|---:|---:|---|
+| exact row | 1.6103 | 0.1728 | 0.1393 | 0.9333 | 2.47 | salad |
+| + long head | 1.6037 | 0.1812 | 0.1432 | 1.0000 | 3.30 | salad, self-repeat |
+| + class 128 | 1.6010 | 0.1564 | 0.1225 | 0.9333 | 2.67 | salad |
+| + plan 32 | 1.6053 | 0.1683 | 0.1083 | 0.9333 | 2.52 | salad, topic drift |
+
+The long head's gain is self-repetition: repeated 8-grams 0 -> 0.117 per text, the longest prompt
+run stays 1.8 words. The class bigram is the best val b/B (weight 0.0469, full coverage) but loses
+0.0164 retention; its generation was rerun after the prompt-file harness fix. The plan expert fits
+in 1.0 s on 3.1M sentences, carries 0.0306 of the mixture and improves b/B by 0.0050, but late
+retention drops 0.0310 and the text is the same salad.
+
+The read is not the bottleneck. More data lowers the local b/B; the long key repeats; the class key
+predicts and loses retention; the sentence-topic state predicts a little and loses late retention.
+The missing piece is an event state: who does what to whom, and what changes. The next arm is a
+relation-tuple (subject, verb, object) event expert with a counted transition, not another sentence
+bag.
+
 ## Status
 
 - [x] normalized corpus and baseline
@@ -644,6 +667,11 @@ exact longest-suffix match.
       0.1425 (below the 0.147 human mean)
 - [x] exact row generation base: 3-seed retention **0.1728** (all seeds >= 0.147), late 0.1393,
       name late 0.9333; text still word salad, so the coherence gate is open
+- [x] long head: retention 0.1812, late 0.1432, name late 1.0000; the gain is self-repetition
+      (3.30-word repeated span), no plot
+- [x] class bigram generation: corrected, retention 0.1564, late 0.1225, name late 0.9333
+- [x] sentence-state filter: 1.0 s fit, b/B 1.6053, retention 0.1683, late 0.1083; no plot
+- [ ] event/agent state: next arm (relation tuple + counted transition)
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB
