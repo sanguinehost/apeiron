@@ -713,9 +713,10 @@ generation: the arm is then recorded as a retrieval baseline and does not close 
 on its own. Training-copy is reported for every record so the distinction is measured, not
 asserted.
 
-Ungraded smoke at 10.0M tokens, 3 prompts: k=1 is legible prose (`story-k1-a0.05.jsonl`), k=8 mixes
-the plans at a token boundary (`st...`) because eight cursors disagree at the first step, and the
-k=1 continuation follows the top plan. The 48.4M run is the graded one.
+Ungraded smoke at 10.0M tokens, 3 prompts: k=1 is legible prose
+(`bench/runs/wp-story/wp_story_o10_w1_s1.jsonl`), k=8 mixes the plans at a token boundary (`st...`)
+because eight cursors disagree at the first step, and the k=1 continuation follows the top plan.
+The 48.4M run is the graded one.
 
 **Fixed-weight arm, pre-registered before its output was read.** The 48.4M tune puts the plan at
 0.3674 and the 0.63/0.37 blend is still token-level salad: the fitted weight optimises held-out
@@ -772,6 +773,10 @@ hand the context to the exact row:
 A 4-gram count model cannot carry a plot past its prime, so shortening the plan buys copy reduction
 at the price of coherence. The coherence mechanism is the plan; the exact cut supplies the 5%
 smoothing and the fallback distribution, not the paragraph.
+
+Artifacts: `bench/runs/wp-story/` — `wp_story_o48_s{1,2,3}.jsonl` (fitted weight) and
+`wp_story_o48_w1_s{1,2,3}.jsonl` (fixed weight) with their logs, `wp_prime{64,128}_o48_s1.jsonl`,
+and `rss.log`. The fixed arm adds `--story-weight 1.0` to the command above.
 
 The next mechanism is the typed event plan (subject, verb, object), which is the state the
 `no_state_factors_eventTape` theorem names. It is not built: the tokenizer has no parser and the
