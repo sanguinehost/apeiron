@@ -20,11 +20,6 @@
 
 use crate::*;
 
-/// Output tokens the content cursor may wait for one plan word before skipping it. A plan word
-/// with no exact-row support can never be written under the cursor's mask, so the skip is the
-/// escape hatch; it trades one content word for a decoder that cannot stall.
-pub(crate) const CURSOR_STALL: usize = 12;
-
 /// True when the token's bytes spell a determiner.
 ///
 /// # Complexity
@@ -169,6 +164,108 @@ fn token_word(token: u32, token_bytes: &[Vec<u8>]) -> &[u8] {
     &raw[first..]
 }
 
+/// Split a token's bytes into the words `plan_copy.py` counts. A word starts at an ASCII letter
+/// and continues over letters, `'`, `-` and the UTF-8 right single quote; the result is
+/// lowercased. Punctuation writes no word and so does not break a run.
+///
+/// # Complexity
+///
+/// `O(bytes)` time and `O(words · bytes)` space for the returned words.
+pub(crate) fn token_words(bytes: &[u8]) -> Vec<Vec<u8>> {
+    // The tokenizer splits a contraction into stem + suffix (`won` + `'t`). `plan_copy.py`'s
+    // word regex counts the contraction once, so the suffix piece writes no word; the stem
+    // carries it on both the plan and the output side.
+    let first = bytes.iter().position(|byte| !byte.is_ascii_whitespace());
+    if let Some(first) = first {
+        let rest = &bytes[first..];
+        let apostrophe = rest.first() == Some(&b'\'')
+            || (rest.first() == Some(&0xE2)
+                && rest.get(1) == Some(&0x80)
+                && rest.get(2) == Some(&0x99));
+        if apostrophe && rest.iter().skip(1).any(u8::is_ascii_alphabetic) {
+            return Vec::new();
+        }
+    }
+    let mut words = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_alphabetic() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        at += 1;
+        while at < bytes.len() {
+            let byte = bytes[at];
+            if byte.is_ascii_alphabetic() || byte == b'\'' || byte == b'-' {
+                at += 1;
+            } else if byte == 0xE2
+                && bytes.get(at + 1) == Some(&0x80)
+                && bytes.get(at + 2) == Some(&0x99)
+            {
+                at += 3;
+            } else {
+                break;
+            }
+        }
+        let mut word = bytes[start..at].to_vec();
+        word.make_ascii_lowercase();
+        words.push(word);
+    }
+    words
+}
+
+/// True when any word of the token equals one of `words`. The block scan does not allocate per
+/// token.
+///
+/// # Complexity
+///
+/// `O(bytes + words · word)` time and `O(1)` space.
+pub(crate) fn token_has_word(bytes: &[u8], words: &[Vec<u8>]) -> bool {
+    // A contraction suffix is part of the previous token's word; it is never a block target.
+    let first = bytes.iter().position(|byte| !byte.is_ascii_whitespace());
+    if let Some(first) = first {
+        let rest = &bytes[first..];
+        let apostrophe = rest.first() == Some(&b'\'')
+            || (rest.first() == Some(&0xE2)
+                && rest.get(1) == Some(&0x80)
+                && rest.get(2) == Some(&0x99));
+        if apostrophe && rest.iter().skip(1).any(u8::is_ascii_alphabetic) {
+            return false;
+        }
+    }
+    let mut at = 0usize;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_alphabetic() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        at += 1;
+        while at < bytes.len() {
+            let byte = bytes[at];
+            if byte.is_ascii_alphabetic() || byte == b'\'' || byte == b'-' {
+                at += 1;
+            } else if byte == 0xE2
+                && bytes.get(at + 1) == Some(&0x80)
+                && bytes.get(at + 2) == Some(&0x99)
+            {
+                at += 3;
+            } else {
+                break;
+            }
+        }
+        let word = &bytes[start..at];
+        if words
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(word))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// True when the token sequence writes a chat-role marker. The tokenizer splits `Assistant`
 /// into `Ass` + `istant`, so a plan opening can carry the marker as two forced pieces.
 ///
@@ -178,6 +275,9 @@ fn token_word(token: u32, token_bytes: &[Vec<u8>]) -> &[u8] {
 fn role_marker(tokens: &[u32], token_bytes: &[Vec<u8>]) -> bool {
     let mut previous: Option<&[u8]> = None;
     for &token in tokens {
+        let raw = token_bytes
+            .get(token as usize)
+            .map_or([].as_slice(), Vec::as_slice);
         let word = token_word(token, token_bytes);
         if previous.is_some_and(|last| last.ends_with(b"\n"))
             && matches!(
@@ -187,10 +287,16 @@ fn role_marker(tokens: &[u32], token_bytes: &[Vec<u8>]) -> bool {
         {
             return true;
         }
-        if previous == Some(b"Ass".as_slice()) && word == b"istant" {
+        let previous_word = previous.map_or([].as_slice(), |last| {
+            last.iter()
+                .position(|byte| !byte.is_ascii_whitespace())
+                .map_or([].as_slice(), |first| &last[first..])
+        });
+        if previous_word == b"Ass" && word == b"istant" {
             return true;
         }
-        previous = Some(word);
+        // The line-start test reads the raw token: a newline-only piece strips to an empty word.
+        previous = Some(raw);
     }
     false
 }
@@ -277,11 +383,8 @@ pub(crate) struct StoryRead {
     /// plan word `j`, so the cap cannot undercount a clause that repeats an earlier word.
     pub(crate) run: usize,
     pub(crate) run_row: Vec<usize>,
-    /// The first plan's word sequence, punctuation removed.
-    pub(crate) run_plan: Vec<u32>,
-    /// True for a token that carries an alphabetic word. The run skips punctuation on both
-    /// sides, which is the word-level run `plan_copy.py` reports.
-    pub(crate) run_word: Vec<bool>,
+    /// The first plan's word sequence, punctuation removed: `(token, lowercased word)`.
+    pub(crate) run_plan: Vec<(u32, Vec<u8>)>,
     /// Switch the expert to the plan sentence-opener read.
     pub(crate) opener: bool,
     /// Walk every `len`-token piece of a plan sentence, not only its opening.
@@ -295,15 +398,6 @@ pub(crate) struct StoryRead {
     /// consumed in order: the lead is the word the row is asked for next, and the rest are the
     /// clause's remaining content. One is the flat bag; a large lead is a soft cursor.
     pub(crate) lead: f64,
-    /// Switch the expert to the content cursor: only the plan's content words may enter the
-    /// output, in plan order; every function word is the row's.
-    pub(crate) cursor: bool,
-    /// The content mask the cursor reads: a token outside it is a function word the row owns.
-    pub(crate) cursor_content: Vec<bool>,
-    /// The next plan token the cursor has not consumed.
-    pub(crate) cursor_pos: usize,
-    /// Output tokens written without the cursor's target; past the limit the target is skipped.
-    pub(crate) cursor_stall: usize,
 }
 
 /// One sentence opening the opener read may force, with the content words the rest of that
@@ -392,16 +486,11 @@ impl StoryRead {
             run: 0,
             run_row: Vec::new(),
             run_plan: Vec::new(),
-            run_word: Vec::new(),
             opener: false,
             opener_chunks: false,
             clause_openers: false,
             clause_len: 0,
             lead: 1.0,
-            cursor: false,
-            cursor_content: Vec::new(),
-            cursor_pos: 0,
-            cursor_stall: 0,
         })
     }
 
@@ -415,46 +504,6 @@ impl StoryRead {
         self.beta = beta;
         self.window = window;
         self
-    }
-
-    /// Switch the expert to the content cursor: the plan's content words are the only content
-    /// words the output may contain, in the plan's order; the row chooses every function word,
-    /// punctuation and sentence boundary. The cursor consumes a content word when the output
-    /// writes it and skips it after `CURSOR_STALL` output tokens, so an unsupported plan word
-    /// cannot trap the decoder.
-    ///
-    /// # Complexity
-    ///
-    /// `O(vocab)` time and space for the mask copy.
-    pub(crate) fn with_cursor(mut self, beta: f64, content: &[bool]) -> Self {
-        self.beta = beta;
-        self.cursor = true;
-        self.cursor_content = content.to_vec();
-        self
-    }
-
-    /// The plan content word the cursor is waiting for, if a plan is live.
-    ///
-    /// # Complexity
-    ///
-    /// `O(span)` time and `O(1)` space.
-    #[must_use]
-    pub(crate) fn cursor_target(&self) -> Option<u32> {
-        if !self.cursor {
-            return None;
-        }
-        let plan = self.plans.first()?;
-        plan.tokens[self.cursor_pos..]
-            .iter()
-            .copied()
-            .find(|&token| {
-                token != u32::MAX
-                    && self
-                        .cursor_content
-                        .get(token as usize)
-                        .copied()
-                        .unwrap_or(false)
-            })
     }
 
     /// Switch the expert to the sentence-opener read: at each output sentence start the plan
@@ -538,24 +587,46 @@ impl StoryRead {
     /// `O(1)` time and space.
     pub(crate) fn with_run_cap(mut self, cap: usize, token_bytes: &[Vec<u8>]) -> Self {
         self.run_cap = cap;
-        self.run_word = token_bytes
-            .iter()
-            .map(|bytes| bytes.iter().any(u8::is_ascii_alphabetic))
-            .collect();
-        let is_word = |token: u32| self.run_word.get(token as usize).copied().unwrap_or(false);
-        self.run_plan = self
-            .plans
-            .first()
-            .map(|plan| {
-                plan.tokens
-                    .iter()
-                    .copied()
-                    .filter(|&t| is_word(t))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut run_plan = Vec::new();
+        if let Some(plan) = self.plans.first() {
+            for &token in &plan.tokens {
+                if let Some(bytes) = token_bytes.get(token as usize) {
+                    for word in token_words(bytes) {
+                        run_plan.push((token, word));
+                    }
+                }
+            }
+        }
+        self.run_plan = run_plan;
         self.run_row = vec![0; self.run_plan.len() + 1];
         self
+    }
+
+    /// The plan tokens that would extend the longest verbatim run at the cap.
+    ///
+    /// At the cap the opener and the tilt are off, but the row's exact base can still follow the
+    /// plan. These tokens are the ones whose next occurrence would grow the longest run past the
+    /// cap, so the caller zeros them in the final distribution until a different token breaks the
+    /// run. The set is empty below the cap or when the run ends at the plan's last word.
+    ///
+    /// # Complexity
+    ///
+    /// `O(P)` time and space, `P` the plan's word count.
+    #[must_use]
+    pub(crate) fn run_blocks(&self) -> Vec<Vec<u8>> {
+        if self.run_cap == 0 || self.run < self.run_cap {
+            return Vec::new();
+        }
+        let mut blocks: Vec<Vec<u8>> = Vec::new();
+        for j in 0..self.run_plan.len().saturating_sub(1) {
+            if self.run_row[j + 1] == self.run {
+                let next = self.run_plan[j + 1].1.clone();
+                if !blocks.contains(&next) {
+                    blocks.push(next);
+                }
+            }
+        }
+        blocks
     }
 
     fn build_openers(mut self, token_bytes: &[Vec<u8>], content: &[bool], len: usize) -> Self {
@@ -598,13 +669,16 @@ impl StoryRead {
                     continue;
                 }
                 let sentence = &plan.tokens[start..=at];
-                let stop = len.min(sentence.len());
+                let end = if clause_len > 0 {
+                    (clause_end(sentence, 0, token_bytes) + 1).min(sentence.len())
+                } else {
+                    sentence.len()
+                };
+                // In clause mode the sentence opening stops at the first clause: the clause
+                // opener owns the boundary that follows it, and a sentence opening that crossed
+                // the comma would duplicate the next clause's first tokens.
+                let stop = len.min(end).min(sentence.len());
                 if stop >= 2 {
-                    let end = if clause_len > 0 {
-                        (clause_end(sentence, 0, token_bytes) + 1).min(sentence.len())
-                    } else {
-                        sentence.len()
-                    };
                     openers.push(SentenceOpen {
                         owner: plan_index,
                         tokens: sentence[..stop].to_vec(),
@@ -635,10 +709,9 @@ impl StoryRead {
                             continue;
                         }
                         let from = clause + 1;
-                        let stop = (from + clause_len).min(sentence.len());
+                        let end = (clause_end(sentence, from, token_bytes) + 1).min(sentence.len());
+                        let stop = (from + clause_len).min(end);
                         if stop.saturating_sub(from) >= 2 {
-                            let end =
-                                (clause_end(sentence, from, token_bytes) + 1).min(sentence.len());
                             openers.push(SentenceOpen {
                                 owner: plan_index,
                                 tokens: sentence[from..stop].to_vec(),
@@ -690,10 +763,9 @@ impl StoryRead {
                             continue;
                         }
                         let from = clause + 1;
-                        let stop = (from + clause_len).min(sentence.len());
+                        let end = (clause_end(sentence, from, token_bytes) + 1).min(sentence.len());
+                        let stop = (from + clause_len).min(end);
                         if stop.saturating_sub(from) >= 2 {
-                            let end =
-                                (clause_end(sentence, from, token_bytes) + 1).min(sentence.len());
                             openers.push(SentenceOpen {
                                 owner: plan_index,
                                 tokens: sentence[from..stop].to_vec(),
@@ -729,6 +801,8 @@ impl StoryRead {
     /// The next token of the opener being forced, or the next opener's first token.
     ///
     /// `at_boundary` says the output has just ended a sentence, so a new sentence may open. The
+    /// active piece is dropped when its words would take the plan run past `run_cap`.
+    ///
     /// first token of an opener must be in the row's support; the rest of the opening is forced
     /// with it. A plan with no supported opener hands over to the next plan.
     ///
@@ -739,12 +813,23 @@ impl StoryRead {
         &mut self,
         at_boundary: bool,
         supported: impl Fn(u32) -> bool,
+        token_bytes: &[Vec<u8>],
     ) -> Option<u32> {
         if !self.opener {
             return None;
         }
         if self.active_at < self.active.len() {
             let token = self.active[self.active_at];
+            let words = token_bytes
+                .get(token as usize)
+                .map_or(0, |bytes| token_words(bytes).len());
+            if self.run_cap > 0 && self.run + words > self.run_cap {
+                // A piece that started below the cap can run past it, and one token can carry
+                // several words. Drop the rest of the piece and let the row write the break.
+                self.active.clear();
+                self.active_at = 0;
+                return None;
+            }
             self.active_at += 1;
             return Some(token);
         }
@@ -1055,7 +1140,7 @@ impl StoryRead {
     ///
     /// `O((k · window + vocab))` time and `O(vocab)` space; `k` is at most the retrieval count.
     pub(crate) fn content_tilt(&self, exact_of: impl Fn(u32) -> f64, tilt: &mut [f64]) -> bool {
-        if self.beta <= 0.0 || self.cursor {
+        if self.beta <= 0.0 {
             return false;
         }
         if self.run_cap > 0 && self.run >= self.run_cap {
@@ -1198,8 +1283,7 @@ impl StoryRead {
     }
 
     pub(crate) fn prob(&self, token: u32, base: f64, alpha: f64) -> f64 {
-        if self.slot || self.stitch || self.anchor || self.opener || self.cursor || self.mass <= 0.0
-        {
+        if self.slot || self.stitch || self.anchor || self.opener || self.mass <= 0.0 {
             return base;
         }
         let held: f64 = self
@@ -1217,7 +1301,7 @@ impl StoryRead {
     /// # Complexity
     ///
     /// `O(k * span * 4)` time, `O(1)` space.
-    pub(crate) fn observe(&mut self, token: u32, output: &[u32]) {
+    pub(crate) fn observe(&mut self, token: u32, output: &[u32], token_bytes: &[Vec<u8>]) {
         if self.stitch {
             // The clause cursor advances in `stitch_token`; a clause that ends is replaced at the
             // next boundary.
@@ -1228,22 +1312,31 @@ impl StoryRead {
             return;
         }
         if self.opener {
-            if self.run_cap > 0 && self.run_word.get(token as usize).copied().unwrap_or(false) {
-                // Exact longest-common-substring row against the plan's word sequence: the same
-                // statistic `plan_copy.py` reports. Descending order keeps `run_row[j]` on the
-                // previous row until it is read. `O(P)` time and space per token, `P` the plan's
-                // word count (bounded by the story span).
-                let mut best = 0;
-                for j in (0..self.run_plan.len()).rev() {
-                    if self.run_plan[j] == token {
-                        let run = self.run_row[j] + 1;
-                        self.run_row[j + 1] = run;
-                        best = best.max(run);
-                    } else {
-                        self.run_row[j + 1] = 0;
+            if self.run_cap > 0 {
+                // Exact longest-common-substring row over words, the statistic `plan_copy.py`
+                // reports. A token may carry several words and punctuation carries none; the
+                // DP steps once per word, so a contraction or a hyphen cannot stretch the run.
+                // Descending order keeps `run_row[j]` on the previous row until it is read.
+                // `O(P · W)` time per token, `P` the plan's word count and `W` the token's words.
+                let words = token_bytes
+                    .get(token as usize)
+                    .map_or_else(Vec::new, |bytes| token_words(bytes));
+                let mut best = self.run;
+                for word in &words {
+                    best = 0;
+                    for j in (0..self.run_plan.len()).rev() {
+                        if self.run_plan[j].1 == *word {
+                            let run = self.run_row[j] + 1;
+                            self.run_row[j + 1] = run;
+                            best = best.max(run);
+                        } else {
+                            self.run_row[j + 1] = 0;
+                        }
                     }
                 }
-                self.run = best;
+                if !words.is_empty() {
+                    self.run = best;
+                }
             }
             // The opener forces its piece; the bag is consumed in order by the row. The next
             // opener replaces the bag at the next boundary, so a word the clause skipped is
@@ -1264,37 +1357,6 @@ impl StoryRead {
         }
         if self.slot {
             // The content cursor advances only when a slot consumes a plan word.
-            return;
-        }
-        if self.cursor {
-            // The content cursor advances only when the output writes the target content word;
-            // function words and punctuation are the row's and do not move the plan. A target the
-            // exact row never supports is skipped after `CURSOR_STALL` tokens.
-            if let Some(target) = self.cursor_target() {
-                let at = self
-                    .plans
-                    .first()
-                    .and_then(|plan| {
-                        plan.tokens[self.cursor_pos..]
-                            .iter()
-                            .position(|&token| token == target)
-                    })
-                    .map(|offset| self.cursor_pos + offset);
-                if token == target {
-                    if let Some(at) = at {
-                        self.cursor_pos = at + 1;
-                    }
-                    self.cursor_stall = 0;
-                } else {
-                    self.cursor_stall += 1;
-                    if self.cursor_stall >= CURSOR_STALL {
-                        if let Some(at) = at {
-                            self.cursor_pos = at + 1;
-                        }
-                        self.cursor_stall = 0;
-                    }
-                }
-            }
             return;
         }
         if self.beta > 0.0 {
@@ -1454,16 +1516,11 @@ mod tests {
             run: 0,
             run_row: Vec::new(),
             run_plan: Vec::new(),
-            run_word: Vec::new(),
             opener: false,
             opener_chunks: false,
             clause_openers: false,
             clause_len: 0,
             lead: 1.0,
-            cursor: false,
-            cursor_content: Vec::new(),
-            cursor_pos: 0,
-            cursor_stall: 0,
         }
     }
 
@@ -1473,7 +1530,7 @@ mod tests {
         let first = plan.prob(7, 0.0, 0.5);
         assert!((first - 1.0 / 1.5).abs() < 1e-12);
         assert_eq!(plan.prob(8, 0.0, 0.5), 0.0);
-        plan.observe(7, &[7]);
+        plan.observe(7, &[7], &[]);
         assert!((plan.prob(8, 0.0, 0.5) - 1.0 / 1.5).abs() < 1e-12);
     }
 
@@ -1482,7 +1539,7 @@ mod tests {
         let mut plan = read(vec![(vec![1, 2, 3, 4, 5], 1.0)]);
         // The base emitted `2, 3`, which the plan has later than its cursor; the cursor jumps
         // past the matched span.
-        plan.observe(3, &[2, 3]);
+        plan.observe(3, &[2, 3], &[]);
         assert!(plan.plans[0].alive);
         assert_eq!(plan.plans[0].pos, 3);
         assert!((plan.prob(4, 0.0, 0.5) - 1.0 / 1.5).abs() < 1e-12);
@@ -1491,10 +1548,10 @@ mod tests {
     #[test]
     fn a_plan_with_no_suffix_match_stalls_then_drops() {
         let mut plan = read(vec![(vec![1, 2, 3], 1.0)]);
-        plan.observe(9, &[9]);
+        plan.observe(9, &[9], &[]);
         assert!(plan.plans[0].alive);
         for _ in 0..STORY_STALL {
-            plan.observe(9, &[9]);
+            plan.observe(9, &[9], &[]);
         }
         assert!(!plan.plans[0].alive);
         assert_eq!(plan.prob(1, 0.25, 0.5), 0.25);
@@ -1507,25 +1564,6 @@ mod tests {
         assert!((p - 1.0).abs() < 1e-12);
         let other = plan.prob(2, 0.0, 0.0);
         assert_eq!(other, 0.0);
-    }
-
-    #[test]
-    fn the_cursor_walks_content_words_and_skips_an_unsupported_one() {
-        // Tokens 2 and 4 are content; 1, 3 and 5 are function words the row owns.
-        let mut content = vec![false; 6];
-        content[2] = true;
-        content[4] = true;
-        let mut plan = read(vec![(vec![1, 2, 3, 4, 5], 1.0)]).with_cursor(1.0, &content);
-        assert_eq!(plan.cursor_target(), Some(2));
-        plan.observe(1, &[1]);
-        assert_eq!(plan.cursor_target(), Some(2));
-        plan.observe(2, &[1, 2]);
-        assert_eq!(plan.cursor_target(), Some(4));
-        for _ in 0..CURSOR_STALL {
-            plan.observe(3, &[1, 2, 3]);
-        }
-        assert_eq!(plan.cursor_target(), None);
-        assert_eq!(plan.cursor_pos, 4);
     }
 
     #[test]
@@ -1571,44 +1609,49 @@ mod tests {
         // lead multiplies the factor, so it is far larger than the flat `1 + beta` ceiling.
         assert!(tilt[4] > 10.0 * tilt[5]);
         assert!(tilt[5] > tilt[7]);
-        plan.observe(4, &[4]);
+        plan.observe(4, &[4], &[]);
         assert_eq!(plan.sentence_bag, vec![5, 5]);
         let mut tilt = vec![0.0f64; 10];
         assert!(plan.content_tilt(exact, &mut tilt));
         assert!(tilt[5] > tilt[4]);
         // Once the bag is empty the plan's punctuation is the lead target.
-        plan.observe(5, &[4, 5]);
-        plan.observe(5, &[4, 5, 5]);
+        plan.observe(5, &[4, 5], &[]);
+        plan.observe(5, &[4, 5, 5], &[]);
         plan.close = Some(6);
         let mut tilt = vec![0.0f64; 10];
         assert!(plan.content_tilt(exact, &mut tilt));
         assert!(tilt[6] > tilt[7]);
-        plan.observe(6, &[4, 5, 5, 6]);
+        plan.observe(6, &[4, 5, 5, 6], &[]);
         assert_eq!(plan.close, None);
     }
 
     #[test]
     fn the_lead_word_is_the_first_unconsumed_bag_word_under_the_cap() {
+        let bytes: Vec<Vec<u8>> = (0..10)
+            .map(|index| format!(" w{}", (b'a' + index as u8) as char).into_bytes())
+            .collect();
         let mut plan = read(vec![(vec![1, 2, 3, 4], 1.0)])
-            .with_run_cap(3, &vec![vec![b'w'; 4]; 10])
+            .with_run_cap(3, &bytes)
             .with_lead(9.0);
         plan.opener = true;
         plan.beta = 1.0;
         plan.sentence_bag = vec![4, 5];
         assert_eq!(plan.lead_word(), Some(4));
-        plan.observe(1, &[1]);
-        plan.observe(2, &[1, 2]);
-        plan.observe(3, &[1, 2, 3]);
+        plan.observe(1, &[1], &bytes);
+        plan.observe(2, &[1, 2], &bytes);
+        plan.observe(3, &[1, 2, 3], &bytes);
         assert_eq!(plan.run, 3);
+        assert_eq!(plan.run_blocks(), vec![b"we".to_vec()]);
         assert_eq!(plan.lead_word(), None);
-        plan.observe(4, &[1, 2, 3, 4]);
+        plan.observe(4, &[1, 2, 3, 4], &bytes);
+        assert!(plan.run_blocks().is_empty());
         assert_eq!(plan.sentence_bag, vec![5]);
-        plan.observe(9, &[1, 2, 3, 4, 9]);
+        plan.observe(9, &[1, 2, 3, 4, 9], &bytes);
         assert_eq!(plan.lead_word(), Some(5));
         plan.close = Some(6);
         plan.sentence_bag.clear();
         assert_eq!(plan.lead_word(), Some(6));
-        plan.observe(6, &[1, 2, 3, 4, 9, 6]);
+        plan.observe(6, &[1, 2, 3, 4, 9, 6], &bytes);
         assert_eq!(plan.lead_word(), None);
         // The stall releases the gate even when the bag still holds a word, so an unreachable
         // head cannot hold the clause open forever.
@@ -1634,9 +1677,21 @@ mod tests {
     }
 
     #[test]
+    fn a_contraction_suffix_writes_no_word() {
+        assert_eq!(token_words(b" won"), vec![b"won".to_vec()]);
+        assert!(token_words(b"'t").is_empty());
+        assert!(token_words("\u{2019}s".as_bytes()).is_empty());
+        assert_eq!(token_words(b" Ketchum-es"), vec![b"ketchum-es".to_vec()]);
+        assert_eq!(token_words(b" 2018"), Vec::<Vec<u8>>::new());
+    }
+
+    #[test]
     fn the_run_cap_skips_the_next_opener_until_the_row_breaks_the_run() {
+        let bytes: Vec<Vec<u8>> = (0..10)
+            .map(|index| format!(" w{}", (b'a' + index as u8) as char).into_bytes())
+            .collect();
         let mut plan = read(vec![(vec![1, 2, 3, 4], 1.0)])
-            .with_run_cap(3, &vec![vec![b'w'; 4]; 10])
+            .with_run_cap(3, &bytes)
             .with_lead(9.0);
         plan.opener = true;
         plan.beta = 1.0;
@@ -1647,17 +1702,17 @@ mod tests {
             bag: Vec::new(),
             close: None,
         });
-        plan.observe(1, &[1]);
-        plan.observe(2, &[1, 2]);
-        plan.observe(3, &[1, 2, 3]);
+        plan.observe(1, &[1], &bytes);
+        plan.observe(2, &[1, 2], &bytes);
+        plan.observe(3, &[1, 2, 3], &bytes);
         assert_eq!(plan.run, 3);
-        assert_eq!(plan.opener_word(true, |_| true), None);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
         let mut tilt = vec![0.0f64; 5];
         assert!(!plan.content_tilt(|_| 1.0, &mut tilt));
         // A token that breaks the plan run releases the cap.
-        plan.observe(9, &[1, 2, 3, 9]);
+        plan.observe(9, &[1, 2, 3, 9], &bytes);
         assert_eq!(plan.run, 0);
-        assert_eq!(plan.opener_word(true, |_| true), Some(4));
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(4));
     }
 
     #[test]
@@ -1705,20 +1760,23 @@ mod tests {
         assert_eq!(plan.openers[0].bag, vec![4, 5, 6]);
         assert_eq!(plan.openers[1].tokens, vec![7, 8, 9]);
         assert!(plan.openers[1].bag.is_empty());
-        assert_eq!(plan.opener_word(false, |_| true), None);
-        assert_eq!(plan.opener_word(true, |_| true), Some(1));
+        assert_eq!(plan.opener_word(false, |_| true, &token_bytes), None);
+        assert_eq!(plan.opener_word(true, |_| true, &token_bytes), Some(1));
         assert_eq!(plan.sentence_bag, vec![4, 5, 6]);
-        assert_eq!(plan.opener_word(false, |_| true), Some(2));
-        assert_eq!(plan.opener_word(false, |_| true), Some(3));
-        assert_eq!(plan.opener_word(false, |_| true), None);
+        assert_eq!(plan.opener_word(false, |_| true, &token_bytes), Some(2));
+        assert_eq!(plan.opener_word(false, |_| true, &token_bytes), Some(3));
+        assert_eq!(plan.opener_word(false, |_| true, &token_bytes), None);
         // The next boundary takes the next sentence and clears the old bag.
-        assert_eq!(plan.opener_word(true, |token| token == 7), Some(7));
+        assert_eq!(
+            plan.opener_word(true, |token| token == 7, &token_bytes),
+            Some(7)
+        );
         assert!(plan.sentence_bag.is_empty());
-        assert_eq!(plan.opener_word(false, |_| true), Some(8));
+        assert_eq!(plan.opener_word(false, |_| true, &token_bytes), Some(8));
         // An unsupported first token is skipped, not forced.
         let mut plan =
             read(vec![(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 1.0)]).with_opener(&token_bytes, &mask, 3);
-        assert_eq!(plan.opener_word(true, |_| false), None);
+        assert_eq!(plan.opener_word(true, |_| false, &token_bytes), None);
     }
 
     #[test]
@@ -1770,7 +1828,7 @@ mod tests {
         let mut plan = read(vec![(vec![1, 2, 3, 4, 5, 6, 7, 8, 9], 1.0)])
             .with_content(1.0, 2)
             .with_opener(&token_bytes, &mask, 3);
-        assert_eq!(plan.opener_word(true, |_| true), Some(1));
+        assert_eq!(plan.opener_word(true, |_| true, &token_bytes), Some(1));
         // The bag holds `stop` only; the row puts half its mass on 5 and a quarter each on 1
         // and 2. Z = 1 + beta * p0(5) = 1.5.
         let exact = |token: u32| match token {
@@ -1827,11 +1885,11 @@ mod tests {
     #[test]
     fn the_content_schedule_advances_without_a_match() {
         let mut plan = read(vec![(vec![1, 2, 3], 1.0)]).with_content(1.0, 2);
-        plan.observe(9, &[9]);
+        plan.observe(9, &[9], &[]);
         assert_eq!(plan.plans[0].pos, 1);
         assert!(plan.plans[0].alive);
-        plan.observe(9, &[9, 9]);
-        plan.observe(9, &[9, 9, 9]);
+        plan.observe(9, &[9, 9], &[]);
+        plan.observe(9, &[9, 9, 9], &[]);
         assert!(!plan.plans[0].alive);
         assert_eq!(plan.mass, 0.0);
     }

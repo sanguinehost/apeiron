@@ -76,7 +76,7 @@ visible for the first time at 200 tokens with `plan_copy8` under 0.01.
 | role escape | 0.0167 | 0 | one leak per 60 |
 | inference peak `VmRSS` | 1233.0 MiB | <= 2048 | pass |
 | whole-run `VmHWM` | 1513.6 MiB | <= 2048 | pass |
-| wall, 60 x 200 tokens plus fit | 55.87 s | >= 50 tok/s | >= 71.6 tok/s lower bound |
+| wall, 20 x 200 tokens plus fit | 55.87 s | >= 50 tok/s | >= 71.6 tok/s lower bound |
 | blind preference | not judged | >= 60% | open |
 
 The numeric gates pass. The text does not: the clause opening arrives, then the row's predicate
@@ -192,10 +192,12 @@ Two controls complete the expert:
   sentences from ever becoming an opener. The role block still applies.
 - `--story-bag-force` holds a small part of the story expert's mass on the live bag head and mixes
   the rest with the expert's own tilted row. The closed form is
-  `0.95 · row(y)·tilt(y) + 0.05 · 1[y = head]`; both terms sum to one, so the expert stays a
-  distribution, and the held mass is inside the expert rather than a post-mixture blend. The hold
-  size is the sweep below: 0.5 drops the row's glue, 0.05 keeps it and the divergence release
-  handles the sample that still declines the head.
+  `(0.95 · row(y)·tilt(y) + held_mass · 1[y = head]) / (0.95 + held_mass)`, with `held_mass = 0.05`
+  only while `lead_word` has a head. The divisor is part of the formula: without it the expert
+  summed to 0.95 at the stall or run-cap steps and the mixture's normaliser hid the defect. The
+  held mass is inside the expert rather than a post-mixture blend. The hold size is the sweep
+  below: 0.5 drops the row's glue, 0.05 keeps it and the divergence release handles the sample that
+  still declines the head.
 
 The close is now gated too: when the bag empties and the plan's clause-ending punctuation is still
 ahead, `lead_word` returns the close, so content is penalised until the clause ends where the
@@ -228,7 +230,8 @@ depth 3, lead 32, content gate, `--story-force-open`, `--story-bag-force`, run c
 | distinct-3 | 0.9948 | >= 0.8968 | pass |
 | copy-8 vs prompt | 0.0000 | < 0.15 | pass |
 | `plan_copy8` | 0.1103 | < 0.50 | pass |
-| longest plan run | 13.28 words | < 16 | pass |
+| longest plan run, mean | 13.28 words | not the guard | informational |
+| longest plan run, per record | 17 words; 4 of 60 at or above 16 | < 16 | **fail** |
 | role escape | 0.0000 | 0 | pass |
 | inference peak `VmRSS` | 1384.6 MiB | <= 2048 | pass |
 | `RssAnon` peak | 1380.7 MiB | <= 2048 | pass |
@@ -245,10 +248,20 @@ hospital...`, `some older volunteer asking if I was okay.`, `points down a hallw
 
 The text is **partial, not closed**: some prompts still drift on the row's own content
 (`a main's entrance`, `the virus in Musk ... a mighty make up`, `the dice ... raspy cattled`), and
-the name gate is 0.9333 rather than 1.0000. The plan copy is 11% of the output's 8-grams and the
-longest verbatim run is 13.3 words, under the 16-word refusal line, so the arm is generation rather
-than retrieval-copy. Blind page: `bench/runs/wp-dev-store/blind_bd14_vs_o5.html` (key beside it),
-candidate against order-5, seed 2, 20 pairs. The owner's >=60% judgment is the open row.
+the name gate is 0.9333 rather than 1.0000.
+
+The run guard is the per-record maximum, not the row's mean. `plan_copy.py` prints 13.28 words; the
+records are 16 at seed 1 prompt 7, no value above 15 at seed 2, and 17 at seed 3 prompt 0, with four
+records at or above 16. The arm is **retrieval-copy under its own rule** (`plan_copy8 >= 0.5` or a
+verbatim run >= 16 words) and is refused at cap 14. The text above is the refused arm's, kept as
+the clause mechanism's evidence; the full-clause row below is the graded arm.
+
+The held mass was `0.95 · tilted + 0.05 · held` without a divisor when no head was live, so the
+expert summed to 0.95 at the stall and run-cap steps. `--story-weight 1.0` makes the story expert
+the whole mixture, so the final normaliser divided by 0.95 and the graded text was unchanged; the
+invariant still failed and the branch now divides by `0.95 + held_mass`. Blind page:
+`bench/runs/wp-dev-store/blind_bd14_vs_o5.html` (key beside it), candidate against order-5, seed 2,
+20 pairs. The owner's >=60% judgment is the open row; it does not rescue the run guard.
 
 ### Refused on the 3-prompt smoke
 
@@ -264,8 +277,8 @@ candidate against order-5, seed 2, 20 pairs. The owner's >=60% judgment is the o
 
 ### Debt
 
-`story.rs` is 1,839 lines, over the 1,500-line rule; the clause, lead, close, run cap and gate work
-grew it. `mixture.rs` (1,806) and `convex.rs` (2,203) were already debt. The split of `story.rs`
+`story.rs` is 1,889 lines, over the 1,500-line rule; the clause, lead, close, run cap and gate work
+grew it. `mixture.rs` (1,845) and `convex.rs` (2,183) were already debt. The split of `story.rs`
 into the read and the clause schedule is the next refactor.
 
 ## Content cursor: refused before grading
@@ -299,3 +312,97 @@ the seed-1 command is wrapped in `bench/tools/rss_after.py` for the peak.
 
 Metrics: `prose_metrics.py`, `entity_metrics.py --names bench/wp20dev-names.tsv`,
 `plan_copy.py`, `rss_after.py`.
+
+## Full-clause arm, cap 15: the adopted fixture base
+
+The clause opener is only as good as its pieces. Three decoder defects kept the earlier rows
+from reading as paragraphs, and all three are fixed in this arm:
+
+- **The sentence opening crossed the first comma.** `with_opener_clauses` took `len` tokens from
+  the sentence start without stopping at the first clause end, so the sentence opener swallowed
+  the comma and the first words of the next clause. The clause opener then never fired at that
+  comma, and the row wrote the whole second clause. The sentence opening now stops at
+  `clause_end(sentence, 0)`; the clause opener owns the boundary that follows it.
+- **The run tracker counted tokens, not words.** `run_plan` held token ids and the DP stepped
+  once per token, while `plan_copy.py` counts `[A-Za-z][A-Za-z'’-]*` words and treats punctuation
+  as transparent. A contraction (`doesn` + `'t`), a multi-word token or a punctuation token made
+  the two statistics disagree, so the cap could sit several words below the reported run. The
+  tracker now stores `(token, lowercased word)` pairs from `token_words` and steps once per word;
+  `token_words` writes no word for a contraction suffix (`'t`, `’s`), matching the regex.
+- **The cap did not bind the forced piece.** `opener_word` returned the active opening token
+  without a cap check, so a piece that started below the cap wrote past it. The active piece is
+  now dropped when its words would take the run past `run_cap` (a token can carry more than one
+  word), and the row writes the break. Separately, the post-mixture
+  block skipped its mask when `rest == 0`; a one-hot forced token or held bag head is exactly
+  that case. The mask now always applies and falls back to the base row (`--exact-depth` or the
+  depth-max read) when the blocked word was the whole distribution.
+
+Config: `--story-opener 8 --story-clause 16 --story-run-cap 15`, the rest of the clause arm
+(`--story-content 1.0 --story-content-depth 3 --story-lead 32 --story-content-gate
+--story-force-open --story-bag-force`, ledger interval 40). The sentence opening covers the first
+clause (up to eight tokens); each later clause is forced up to sixteen tokens or its own end. The
+row writes the between-clause glue and any clause the piece does not reach.
+
+### Graded row (20 dev prompts x 3 seeds)
+
+`wp_c16_20_s{1,2,3}` on the box, one guarded job at a time; seed 1 wrapped in
+`bench/tools/rss_after.py`.
+
+| metric | value | gate | verdict |
+|---|---:|---:|---|
+| retention | 0.2432 | >= 0.147 | pass |
+| late retention | 0.1564 | >= 0.065 | pass |
+| annotated name late | 0.8667 (13/15) | >= 0.60 | pass |
+| distinct-3 | 0.9927 | >= 0.8968 | pass |
+| copy-8 vs prompt | 0.0000 | < 0.15 | pass |
+| `plan_copy8` | 0.2748 | < 0.50 | pass |
+| longest plan run, mean | 14.72 words | not the guard | informational |
+| longest plan run, per record | 14..15 words; max 15; 0 of 60 at or above 16 | < 16 | pass |
+| role escape | 0.0000 | 0 | pass |
+| inference peak `VmRSS` | 1078.7..1362.5 MiB | <= 2048 | pass |
+| `RssAnon` peak | 1074.8..1358.6 MiB | <= 2048 | pass |
+| whole-run `VmHWM` | 1518.0..1520.2 MiB | <= 2048 | pass |
+| wall, 20 x 200 tokens plus fit | 57.68..58.39 s | >= 50 tok/s | >= 68.5 tok/s lower bound |
+| blind preference | page prepared, not judged | >= 60% | open |
+
+The per-record run distribution is 14..15 over all sixty records. The cap is the binding control,
+not a natural clause break: the margin to the refusal line is one word, and a multi-word token at
+run 14 is the residual path past it. No record in this row takes that path.
+
+The key clause now holds end to end: plan `The rain doesn't matter, the hospital certainly doesn't
+matter.` gives the same sentence, where the clause-4 row gave `... doesn't happen much.` The
+paragraph continues `Slowly I regain composure, with small fits of giggles coming out.` / `"I
+should go talk to him, let him know the hospital..."` / `The laughter starts again before I can
+finish my thought.` / `I shamble into the main entrance, some older volunteer asking if I had.` /
+`Through fits of laughter I ask where we were ER, looking rather confused, points down a hallway.`
+
+The dog-diary prompt holds its plan's event order (`I slept`, `got up to pee`, `went back to
+sleep`, `my sissies got up`, `bacon`, `they gave me the milk`, `went for a ride`). This is the
+first row where a whole paragraph follows the plan rather than a clause and a row tail.
+
+It is **partial, not closed**. Across the twenty prompts the read is uneven: records 12 (`My wife
+died a few years back...`) and 17 (`Mr. President...`) hold through their opening paragraphs, while
+record 10 (`He was goin' on betraying my displeasure`) and record 15 (`a downp above me`) still show
+the row's non-words. The row writes substitutions and non-words at the seams: `Slipping cautiously to Mrs.`,
+`I should go talk to him to be a`, `and he his`, `a shallow, in the time trade`, `America is in my
+day`. Name late is 0.8667, two annotated prompts missing. The blind pairs are
+`bench/runs/wp-dev-store/blind_c16_vs_o5.html` (against order-5 seed 2) and
+`blind_c16_vs_cl3.html` (against the previous clause-4 arm, seed 1), keys beside them, 20 pairs
+each; the owner's >=60% judgment is the open Q2 row. This row is a 0.6B fixture legibility result,
+not the product's quality.
+
+### The earlier cap rows
+
+The cap-14 row above (`wp_bd14_20_s{1,2,3}`) failed its run guard under the old token-level
+tracker and the forced-piece bypass. Those are decoder defects, now fixed; the row is superseded
+by the full-clause arm and is not re-graded. The cap-12 smokes (`b12s0`, `b12s20`, 3 prompts)
+bounded the run but chopped the key clause at `certainly!`; the full-clause pieces keep the clause
+intact at cap 15. `c16n` (cap 0) reaches a 38-word run and is refused.
+
+Metric commands: `prose_metrics.py`, `entity_metrics.py --names bench/wp20dev-names.tsv`,
+`plan_copy.py`, `rss_after.py`, as in the graded-row command above, with
+`--story-opener 8 --story-clause 16 --story-run-cap 15`.
+
+The generation read is the proved `read_exact_view_at` / `read_exact_count_at` path; this arm
+changes only the decoder's choice among the row's tokens, so the count refinement in `a5be8b3f`
+is unchanged.

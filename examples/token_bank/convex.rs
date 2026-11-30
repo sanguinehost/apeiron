@@ -149,9 +149,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut gen_story_content_gate = false;
     let mut gen_story_force_open = false;
     let mut gen_story_bag_force = false;
-    let mut gen_story_cursor = false;
-    let mut gen_story_cursor_boost = 32.0f64;
     let mut gen_story_kn = false;
+    let mut gen_story_smooth = 0.0f64;
     let mut gen_prompt_weight = 0.0f64;
     let mut gen_prompt_file: Option<String> = None;
     let mut gen_out: Option<String> = None;
@@ -373,9 +372,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--story-content-gate" => gen_story_content_gate = true,
             "--story-force-open" => gen_story_force_open = true,
             "--story-bag-force" => gen_story_bag_force = true,
-            "--story-cursor" => gen_story_cursor = true,
-            "--story-cursor-boost" => gen_story_cursor_boost = value()?.parse()?,
             "--story-kn" => gen_story_kn = true,
+            "--story-smooth" => gen_story_smooth = value()?.parse()?,
             "--prompt-weight" => gen_prompt_weight = value()?.parse()?,
             "--session" => session_path = Some(value()?.clone()),
             "--ttt" => ttt = true,
@@ -669,14 +667,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     if gen_story_run_cap != 0 && !(2..=64).contains(&gen_story_run_cap) {
         return Err("--story-run-cap in 2..=64 (0 disables)".into());
     }
-    if gen_story_cursor && !gen_story {
-        return Err("--story-cursor constrains the plan content; pass --story".into());
-    }
-    if gen_story_cursor && gen_story_beta <= 0.0 {
-        return Err("--story-cursor needs --story-content positive".into());
-    }
-    if !(gen_story_cursor_boost.is_finite() && gen_story_cursor_boost >= 1.0) {
-        return Err("--story-cursor-boost must be finite and at least 1".into());
+    if !(gen_story_smooth.is_finite() && (0.0..1.0).contains(&gen_story_smooth)) {
+        return Err("--story-smooth in 0..1, exclusive".into());
     }
     if gen_story_anchor && !(1..=4).contains(&gen_story_anchor_depth) {
         return Err("--story-anchor-depth in 1..=4".into());
@@ -1771,15 +1763,9 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_story_content_gate,
                 gen_story_force_open,
                 gen_story_bag_force,
-                gen_story_cursor,
-                gen_story_cursor_boost,
                 gen_story_kn,
-                if gen_story_slot
-                    || gen_story_stitch
-                    || gen_story_anchor
-                    || gen_story_opener != 0
-                    || gen_story_cursor
-                {
+                gen_story_smooth,
+                if gen_story_slot || gen_story_stitch || gen_story_anchor || gen_story_opener != 0 {
                     content_mask.as_slice()
                 } else {
                     &[]
@@ -2072,15 +2058,9 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_story_content_gate,
                 gen_story_force_open,
                 gen_story_bag_force,
-                gen_story_cursor,
-                gen_story_cursor_boost,
                 gen_story_kn,
-                if gen_story_slot
-                    || gen_story_stitch
-                    || gen_story_anchor
-                    || gen_story_opener != 0
-                    || gen_story_cursor
-                {
+                gen_story_smooth,
+                if gen_story_slot || gen_story_stitch || gen_story_anchor || gen_story_opener != 0 {
                     content_mask.as_slice()
                 } else {
                     &[]
