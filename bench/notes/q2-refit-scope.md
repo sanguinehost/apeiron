@@ -59,7 +59,7 @@ is checked against `get_calib_loader` and rewritten when the draws differ, so th
 | tokenizer | present `9ac67dd6…` (score) and `c0382117…` (base) | `~/models/qwen3-8b/tokenizer.json` on the box scores the packs; `~/models/qwen3-8b-base/tokenizer.json` on the L4 draws the calibration samples (`bench/notes/q2-refit-logs/l4-stages.log`) |
 | skeleton | present `4a1978ce…` | `~/models/qwen3-8b/skeleton-q6k-q4kembed.gguf`, the same-precision score skeleton |
 | calibration walls | present | `~/models/wiki.test.raw` is the score stream; the calibration stream must be wikitext2 **train**, not this file |
-| GPU host | **created** | GCP `infrastructure-499103`; `GPUS_ALL_REGIONS` was **0** and blocked every zone — requested through the Cloud Quotas API (trace `fed28ed8-61d3-423d-be25-b46477dc102a`), approved to 1. On-demand L4 was `STOCKOUT` in seven zones; spot `nq-fit-l4` (g2-standard-8, 8 vCPU, 31 GB, 96 GB disk, `us-central1-a`) runs driver 580.178.04. vast.ai is at −$4.33 and OVH's MCP API returns 401, so GCP is the only funded host |
+| GPU host | **created** | GCP `infrastructure-499103`; `GPUS_ALL_REGIONS` was **0** and blocked every zone — requested through the Cloud Quotas API (trace `fed28ed8-61d3-423d-be25-b46477dc102a`), approved to 1. On-demand L4 was `STOCKOUT` in seven zones; spot `nq-fit-l4` (g2-standard-8, 8 vCPU, 31 GB, 150 GB disk, `us-central1-a`) runs driver 580.178.04. The disk was 96 GB; it was grown online before the campaign because the layer checkpoints are 0.74 GB each and the block loop keeps a 17 GB stream pair. vast.ai is at −$4.33 and OVH's MCP API returns 401, so GCP is the only funded host |
 | Vulkan | **verified on the L4** | `VK_KHR_cooperative_matrix` revision 2 on the NVIDIA device, apiVersion 1.4.312. The driver's ICD initializes **only with an X display**: `libGLX_nvidia` returns `VK_ERROR_INITIALIZATION_FAILED` from `vk_icdNegotiateLoaderICDInterfaceVersion` headless. `Xvfb :99` runs as a systemd unit; commands run with `DISPLAY=:99` |
 | 36-layer block range | **fixed** | `tools/nq_campaign.sh` hardcoded `APEIRON_NQ_BLOCKS=0..28` (half-open, blocks 0–27); it now takes `--blocks`, and the 8B runs `--blocks 0..36` |
 | wall gate | needs the host | `tools/fit-budget.py --iteration-seconds <host> --iters 400 --cap-hours 24`; the only anchor for the GPU step is `down` at 2.4 s per 100 iterations (AGENTS.md), so 252 linears × 400 iterations is about 40 min of ADMM if the anchor holds — measure it, do not carry it |
@@ -71,13 +71,28 @@ is checked against `get_calib_loader` and rewritten when the draws differ, so th
 2. Build `--features gpu` on the L4 and confirm `limb device: present` under `DISPLAY=:99`.
 3. Import the reference statistics (`import_stats.py`) and run the dump at `APEIRON_NQ_PPM=1000000`.
 4. **Preflight**: fit block 0 with `--blocks 0..1` at the campaign's T and score 8 tokens on the
-   one-layer pack. Stop on `norm: OutOfRange`, a nonzero exit, an `admm_loss` outside the 0.22–0.35
-   band, or a CPU-only build.
+   one-layer pack. Stop on `norm: OutOfRange`, a nonzero exit, a recon `norm` outside 0.22–0.35 on
+   any linear (the test's `ADMM weight recon error` line; `nq_fit`'s `admm_loss` is the example
+   path's form of the same check), or a CPU-only build.
 5. Measure the per-iteration wall on the host, run `fit-budget.py`, then run the block loop
    `0..36` (half-open: blocks 0–35) and the KD stage.
 6. Judge on the six-task 100-item screen and the ctx-2048 PPL, both against the named Q4_K_M file
    (`d98cdcbd…`, 7.570416, 0.740000).
 
-The campaign is not launched: the teacher GGUF (`823eedf4…`) and the base tape are built, the L4
-Vulkan device is present, and the preflight has not run. Each is a step, not a refusal. The cost is
-an L4 in `us-central1-a` for the measured wall; the receipts name the host when the numbers exist.
+## Checkpoints
+
+The block loop is resumable at the unit, not only at the block: each phase saves its parameters and
+a `state` file, and a finished layer writes `l{l}/done`. Restarting the same `--blocks 0..36`
+command loads the first unfinished unit and re-advances the teacher streams of the finished layers
+(9 s each); a preempted spot instance restarts in place because the boot disk persists. The pack is
+written only when all 36 `done` markers exist, so a partial run cannot ship a mixed pack.
+
+The L4's service account has no storage scope, so the GCS copy goes through 12 h signed PUT URLs
+signed by the laptop. `bench/notes/q2-sign-urls.sh` installs `~/q2-urls.sh` on the host and is run
+again every 10 h; `bench/notes/q2-checkpoint.sh` runs on the host and uploads the cache/dump tar,
+`pack-l0.nqp`, `pack.nqp`, `q2-stages.log` and `base.sha256` every 5 min, re-sourcing the URL file
+each round so a refresh takes effect. The uploader is a backup, not the resume path: the disk holds
+the checkpoints.
+
+The preflight (`--blocks 0..1`) leaves layer 0's `done` marker and `pack-l0.nqp`; the campaign
+reuses them.
