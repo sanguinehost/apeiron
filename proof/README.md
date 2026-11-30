@@ -107,6 +107,20 @@ slots in turn, so the acceptance obligation is decided by source-word equality; 
 below prove the exact acceptance/rejection behaviour without reading `ZMod (2^64)` equality back as
 word equality.
 
+### Count histogram extraction
+
+`token_extract/lib.rs` includes the real `src/token_kn.rs` and calls the real
+`ContextStat::increment`. `TokenKn.lean` is the generated body; `TokenKnRefine.lean` proves
+`increment_spec` over it, and `proof/corpus/Count/TokenKn.lean` bridges that result to
+`Sanguine.ModifiedKneserNey.histogram_update`. The domain is the no-overflow path; the `HashMap`
+read for counts `≥ 255` and `f64` rounding are outside. The tool-identity caveat is in
+`proof/token_extract/README.md`.
+
+```sh
+proof/token_extract/extract.sh
+cd proof/corpus && lake build AxiomAudit
+```
+
 ## Stage 2: refinement (`proof/corpus/`, alias `apeironWordBridge`)
 
 `WordRefinement.lean` proves, over `Apeiron.Trichotomy.AnyRing` instantiated at `ZMod (2^64)`:
@@ -777,6 +791,9 @@ proof/regen.sh --check          # prints: extraction is fresh
   hypotheses, and the refusal witnesses (`word_diffusive_line3_step_odd_refusal`,
   `word_diffusive_line3_step_unrepresentable_refusal`) show the partiality is real while
   `word_diffusive_line3_step_zero_success` shows the success branch is inhabited.
+- The count-histogram refinement covers the no-overflow bucket update and the `< 255`
+  successor-count path; the `HashMap` path for counts `≥ 255`, the caller's saturation policy, and
+  the `f64` rounding of the modified-KN weights are outside it.
 - That every integer state is iterable, or that an updated value remains a norm-form square.
 - Any property of rustc/LLVM code generation, the generated machine code or a GPU backend.
 - That the finite conservation theorem is a physical mass law: `word_conservative_total_mass` is
