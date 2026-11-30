@@ -517,6 +517,7 @@ pub(crate) fn generate_chunk(
     show_top: usize,
     no_repeat: usize,
     no_abstain: bool,
+    exact_base: bool,
     prompt_weight: f64,
     local_match_weight: f64,
     retrieval: Option<RetrievalView<'_>>,
@@ -816,7 +817,15 @@ pub(crate) fn generate_chunk(
             let reads = kn
                 .reads_view(&view, y)
                 .ok_or("generation read outside the alphabet")?;
-            let p0 = reads[view.depth_max()];
+            let p0 = if exact_base {
+                // The exact row at the deepest observed context, with context-level backoff.
+                // This is the generation read; `reads` stays the depth experts' and the
+                // document experts' smoothed prior.
+                kn.read_exact_view(&view, y)
+                    .ok_or("generation read outside the alphabet")?
+            } else {
+                reads[view.depth_max()]
+            };
             p[0] = p0;
             p[1] = (f64::from(doc_cache.count(y)) + alpha * p0)
                 / (f64::from(doc_cache.total()) + alpha);

@@ -1774,6 +1774,53 @@ impl TokenKn {
             .map(|reads| reads[view.depth_max])
     }
 
+    /// The exact conditional of `token` after the deepest observed context in `view`.
+    ///
+    /// The exact cut is the count row itself: at the deepest level whose context total reaches the
+    /// fold's `min_total`, the read is `count / total`, with no discount and no interpolation. A
+    /// successor the context never saw reads zero. A context the table does not hold backs off to
+    /// the next shorter level, and a context with no observed level reads the continuation unigram,
+    /// the same base [`TokenKn::reads_view`] uses.
+    ///
+    /// This is a sampling read, not a likelihood. On held-out text a zero successor of a seen
+    /// context makes the cross-entropy unbounded; use [`TokenKn::read_view`] for the smoothed read.
+    ///
+    /// # Complexity
+    ///
+    /// `O(order)` expected time, one count read at the deepest observed level.
+    #[must_use]
+    pub fn read_exact_view(&self, view: &KnView, token: u32) -> Option<f64> {
+        if token >= self.vocab {
+            return None;
+        }
+        for depth in (1..=view.depth_max).rev() {
+            let stat = view.stat[depth];
+            if stat.total < self.min_total {
+                continue;
+            }
+            let level = &self.shards[shard_of(view.keys[depth], self.shard_mask)][depth];
+            let seen = table_get(
+                &level.counts,
+                entry_key(view.keys[depth], token, self.keying),
+            );
+            return Some(f64::from(seen) / f64::from(stat.total));
+        }
+        let (count, total) = if self.cont_total > 0 {
+            (u64::from(self.cont[token as usize]), self.cont_total)
+        } else {
+            let unigram = &self.shards[0][0];
+            (
+                u64::from(table_get(&unigram.counts, u64::from(token))),
+                u64::try_from(self.total).unwrap_or(0),
+            )
+        };
+        Some(if total == 0 {
+            0.0
+        } else {
+            count as f64 / total as f64
+        })
+    }
+
     /// The interpolated probability at every depth `0..=order - 1` for one token.
     ///
     /// Entry `d` is the probability after the levels `1..=d` have run, so entry 0 is the unigram
@@ -2884,6 +2931,58 @@ mod tests {
                 "token {token}"
             );
         }
+    }
+
+    #[test]
+    fn the_exact_read_is_the_deepest_context_row() {
+        // Context 0,1 was followed by 2 twice and 3 once, so the exact trigram row is 2/3 and
+        // 1/3. The shorter context 1 was followed by 2 twice and 3 twice, so it is 1/2. The
+        // smoothed read discounts both counts and is not the row.
+        let model = fold(3, &[0, 1, 2, 0, 1, 2, 0, 1, 3, 4, 1, 3]);
+        let mut ctx = KnContext::default();
+        ctx.advance(0, 3, 8);
+        ctx.advance(1, 3, 8);
+        let view = model.view(&ctx);
+        assert_eq!(
+            model.read_exact_view(&view, 2).expect("in range").to_bits(),
+            (2.0f64 / 3.0).to_bits()
+        );
+        assert_eq!(
+            model.read_exact_view(&view, 3).expect("in range").to_bits(),
+            (1.0f64 / 3.0).to_bits()
+        );
+        // A successor the deepest context never saw is support, not mass: the exact row gives it
+        // zero rather than the shorter row's count.
+        assert_eq!(model.read_exact_view(&view, 4).expect("in range"), 0.0);
+        assert_eq!(model.read_exact_view(&view, 8), None);
+        assert_ne!(
+            model.read_view(&view, 2).expect("in range").to_bits(),
+            (2.0f64 / 3.0).to_bits(),
+            "the smoothed read is the row"
+        );
+    }
+
+    #[test]
+    fn the_exact_read_backs_off_an_unseen_context_and_reads_the_unigram() {
+        let model = fold(3, &[0, 1, 2, 0, 1, 2, 0, 1, 3, 4, 1, 3]);
+        // The trigram 2,4 is unseen, but the bigram 4 was followed by 1 once: the hard backoff
+        // reads the shorter row, not zero and not a blend.
+        let mut ctx = KnContext::default();
+        ctx.advance(2, 3, 8);
+        ctx.advance(4, 3, 8);
+        let view = model.view(&ctx);
+        assert_eq!(model.read_exact_view(&view, 1).expect("in range"), 1.0);
+        assert_eq!(model.read_exact_view(&view, 2).expect("in range"), 0.0);
+        // With no observed level the read is the continuation unigram: token 0 starts one bigram
+        // type of six, not three of the twelve raw tokens.
+        let empty = model.view(&KnContext::default());
+        assert_eq!(
+            model
+                .read_exact_view(&empty, 0)
+                .expect("in range")
+                .to_bits(),
+            (1.0f64 / 6.0).to_bits()
+        );
     }
 
     #[test]
