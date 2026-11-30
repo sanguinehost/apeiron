@@ -1,0 +1,8 @@
+75d3f4f150195e0c6a7ccd2ce3372f919534fb7ec609f6b9ba52eb71af194253  /home/lucas/models/arelath/nq8b-nq/qwen3-8b-nanoquant.gguf
+1f4cc4b43cd60f70cf52e110884f96e6a2eb2539cd0add5b353cc699cd8d0bac  /home/lucas/models/arelath/nq8b-nq/model.nqp
+35613a0a9bbe9ef4e1eeecd92608f4d434ef9222632249bdff35b59737d4fa11  /home/lucas/models/arelath/nq8b-v4/model.nqp
+3927454ca530ce26afdcd5dafe78f2d29d5ac006ea09151c8387d973a2ceaa28  /home/lucas/models/arelath/nq8b-v4/skeleton.gguf
+4a1978ceca0424ca37d244b1909f4eb6dcfc1748dc1447db923a49ea95eec59b  /home/lucas/models/arelath/nq8b/skeleton-q6k-q4kembed.gguf
+de25dd764d5aaac2b3b5ec94979f8116178da8cbba8298d1b82cc5509c93423e  tools/nq_convert.py
+c63b7f0dbaa6457964b98ace08ecb9513c613b5ed0e6db1ab0efc7c7222d93e2  bench/cpu/1796019241-nq8b-share-logs/verify.py
+9aa764f67d511cb3c1d69ff52ca458a155a27cf3dbdb79974761075683c82e57  /tmp/opencode/nq_stats
