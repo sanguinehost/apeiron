@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check what the salient plane carries and what the rank trim leaves untouched.
+"""Check what the salient plane carries and that the rank trim preserves the factor.
 
 For every layer the source's `s_pre` is zero at the salient input columns, so the factor
 `U·V` contributes nothing there and the sparse f16 plane is the only carrier. The rank trim
-therefore writes the same sparse values; this script asserts both facts across all sections.
+drops the last 64 components of each fused linear; this script asserts that every remaining
+stored plane is an exact prefix (or equal) and that the payload delta is the rank arithmetic.
 """
 import mmap
 import struct
@@ -47,35 +48,64 @@ def plane(pack, s, name):
     return pack["mm"][off:off + length]
 
 
+def same_rows(a, b, rows, full_row, kept_row):
+    """True when every row of `b` is the `kept_row`-byte prefix of the same row of `a`."""
+    x = np.frombuffer(a, np.uint8).reshape(rows, full_row)
+    y = np.frombuffer(b, np.uint8).reshape(rows, kept_row)
+    return np.array_equal(x[:, :kept_row], y)
+
+
 def main():
     if len(sys.argv) != 3:
         raise SystemExit("usage: verify-salient.py <k33.nqp> <r64.nqp>")
     full, cut = parse(sys.argv[1]), parse(sys.argv[2])
     bad = 0
-    zero_checks = same = 0
     heads = {}
+    dropped = 0
+    if len(full["sections"]) != len(cut["sections"]):
+        raise SystemExit("section counts differ")
     for a, b in zip(full["sections"], cut["sections"]):
         head = heads.get(a["layer"]) if a["group"] else a
         if a["group"] == 0:
             heads[a["layer"]] = a
-        pre = np.frombuffer(plane(full, head, "pre"), "<f2").astype(np.float32)
+        for key in ("layer", "kind", "out", "inn", "v_words", "k", "group"):
+            if a[key] != b[key]:
+                print(f"section {a['i']}: {key} {a[key]} != {b[key]}")
+                bad += 1
+        if a["rank"] - b["rank"] != 64 or a["u_words"] - b["u_words"] != 2:
+            print(f"section {a['i']}: rank {a['rank']}->{b['rank']}, words "
+                  f"{a['u_words']}->{b['u_words']}")
+            bad += 1
+        pre = np.frombuffer(plane(full, head, "pre"), "<u2")
         idx = np.frombuffer(plane(full, head, "idx"), "<u4").astype(np.int64)
         if np.any(pre[idx] != 0):
             print(f"section {a['i']}: s_pre is not zero at a salient column")
             bad += 1
-        zero_checks += 1
-        if a["k"] != b["k"] or a["k"] == 0:
-            print(f"section {a['i']}: k {a['k']} -> {b['k']}")
+        ua, ub = plane(full, a, "u"), plane(cut, b, "u")
+        if not same_rows(ua, ub, a["out"], a["u_words"] * 4, b["u_words"] * 4):
+            print(f"section {a['i']}: U is not a word prefix")
             bad += 1
-        if a["rank"] - b["rank"] != 64:
-            print(f"section {a['i']}: rank {a['rank']} -> {b['rank']}")
-            bad += 1
+        dropped += len(ua) - len(ub)
+        if a["group"] == 0:
+            for name, kept in (("v", b["rank"] * a["v_words"] * 4), ("mid", b["rank"] * 2)):
+                x, y = plane(full, a, name), plane(cut, b, name)
+                if x[:kept] != y:
+                    print(f"section {a['i']}: {name} is not a prefix")
+                    bad += 1
+                dropped += len(x) - len(y)
+            for name in ("pre", "post", "idx"):
+                if plane(full, a, name) != plane(cut, b, name):
+                    print(f"section {a['i']}: {name} differs")
+                    bad += 1
         if plane(full, a, "sal") != plane(cut, b, "sal"):
             print(f"section {a['i']}: salient values differ")
             bad += 1
-        same += 1
-    print(f"{zero_checks} sections: s_pre zero at every salient column; {same} sparse planes equal; "
-          f"every rank lower by 64")
+    if dropped != 19_487_232 or dropped != 64 * 304_488:
+        print(f"payload delta {dropped} != 19,487,232")
+        bad += 1
+    print(f"{len(full['sections'])} sections checked; payload delta {dropped} B; "
+          f"every U/V/s_mid prefix, every s_pre/s_post/idx and sparse plane; "
+          f"rank -64; s_pre zero at every salient column")
     raise SystemExit(0 if bad == 0 else 1)
 
 
