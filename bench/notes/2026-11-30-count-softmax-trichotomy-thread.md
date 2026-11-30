@@ -825,11 +825,12 @@ exact cut instead: the selected key's continuation row `c(y)/(total)` over its e
 smoothed by the base with one pseudo-count. Two key selections were scored on the same WP val bank
 and command as §6.15's one-hot row:
 
-| count-attn read | sole b/B | gate weight | mix |
+| count-attn read | sole b/B | EM weight | mix |
 |---|---:|---:|---:|
 | one-hot, precision-selected cell | **1.6185** | **0.3967** | **1.5786** |
 | exact row, precision-selected cell | 1.8799 | 0.0271 | 1.5798 |
 | exact row, count-selected cell | 2.4015 | 0.0069 | 1.5895 |
+| exact row, offset 1, alpha 1 | 1.8877 | 0.0261 | **1.5776** |
 
 The exact row is the correct conditional and it is a worse per-token expert. The cause is §6.5's
 key gap, measured directly: a 1–2 token document key cannot say which earlier occurrence the query
@@ -840,11 +841,22 @@ per-token mixture needs the per-occurrence key (the long head is the only one in
 at 1.9% coverage) or a log-linear composition that uses the row's relative masses without paying
 its absolute broadness.
 
+The fourth row fixes the geometry: the read offset is one (an offset above one is the conditional
+at a different horizon, not the token the mixture scores), the grid is 24 cells, and the base
+smoothing is a pseudo-count dial. It is the correct shape and it is still a wash on the mix
+(1.5776 against 1.5786). The same run's oracle row moves the target: the nine experts' per-token
+ceiling is 1.3724 b/B, so the gate leaves 0.2052 b/B (13.0% of bits) on the table. The expert set
+carries 0.270 b/B of selection gain over the base (1.6426); the 198-parameter gate captures 0.065
+of it. The same gate lost 0.077 to the ceiling on TinyStories, so this is the larger leak and it is
+40x the 0.005 b/B a head moves. The whole bank's ceiling is 0.17 b/B above the transformer probe,
+so the next expert, not the next weight, has to close that part.
+
 Logs: `bench/runs/bank/2026-12-01-bank-wp-row-selected.log`,
-`bench/runs/bank/2026-12-01-bank-wp-count-selected.log`. The one-hot row is
+`bench/runs/bank/2026-12-01-bank-wp-count-selected.log`,
+`bench/runs/bank/2026-12-01-bank-wp-row-a1.log`. The one-hot row is
 `bench/runs/bank/2026-12-01-bank-wp.log`. Falsifier: the exact row's sole b/B is not below the
-one-hot floor of 1.6185; it is 1.8799 and 2.4015, so the exact row is refused as a per-token expert
-under the convex gate, not as a read.
+one-hot floor of 1.6185; the best variant is 1.6333 at alpha 32, so the exact row is refused as a
+per-token expert under the convex gate, not as a read.
 
 ## 7. Next actions
 

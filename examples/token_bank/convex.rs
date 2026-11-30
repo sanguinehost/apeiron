@@ -49,6 +49,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut orders: Vec<usize> = Vec::new();
     let mut extra: Vec<Vec<u8>> = Vec::new();
     let mut alpha = ALPHA;
+    let mut attn_alpha = ATTN_ALPHA;
     let mut sample = 4usize;
     let mut threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut iters = 32usize;
@@ -245,6 +246,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--tape-alpha" => tape_alpha = value()?.parse()?,
             "--reverse" => reverse = true,
             "--count-attn" => count_attn = true,
+            "--attn-alpha" => attn_alpha = value()?.parse()?,
             "--token-gate" => token_gate_flag = true,
             "--low-rank" => low_rank_flag = true,
             "--low-probe" => low_probe = true,
@@ -958,10 +960,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let fit_docs: Vec<&[u32]> = fit_ranges.iter().map(|&(a, b)| &fit[a..b]).collect();
     let attn_started = Instant::now();
     let count_attn_read = if count_attn {
-        let attn = CountAttn::fit(&fit_docs, vocab);
+        let attn = CountAttn::fit(&fit_docs, vocab, threads, attn_alpha);
         println!(
-            "count attention: {} cells, {} bigrams, {:.1}s",
+            "count attention: {} cells x {} rarity buckets, alpha {attn_alpha}, {} bigrams, {:.1}s",
             ATTN_CELLS,
+            ATTN_BUCKETS.len(),
             attn.bigram.len(),
             attn_started.elapsed().as_secs_f64()
         );
@@ -2159,13 +2162,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 continue;
             };
             let bytes = gen_bpe.decode_bytes(&[*id])?;
-            let key_len = cell / (ATTN_RHO * ATTN_DELTA) + 1;
-            let rem = cell % (ATTN_RHO * ATTN_DELTA);
-            let rho = rem / ATTN_DELTA + 1;
-            let delta = rem % ATTN_DELTA + 1;
+            let key_len = cell / ATTN_RHO + 1;
+            let rho = cell % ATTN_RHO + 1;
             println!(
                 "  attn step {step}: mix {mix:.4}, agreement {agreement:.4}, key count \
-                 {key_count}, cell k{key_len} rho {rho} delta {delta}, {:?}",
+                 {key_count}, cell k{key_len} rho {rho}, {:?}",
                 String::from_utf8_lossy(&bytes)
             );
         }
