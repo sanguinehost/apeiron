@@ -50,7 +50,9 @@ import Nous.Model.EllipticAttention
 import Nous.Model.TrichotomyAttention
 import Substrate.Algebra.Neural.MirasCountLM
 import Substrate.Algebra.Neural.KneserNey
+import Substrate.Algebra.Neural.ModifiedKneserNey
 import Substrate.Algebra.Neural.CountLMFloor
+import Count.TokenKn
 import Substrate.Algebra.Neural.AttentionSpinor
 import Substrate.Algebra.Neural.MLPrimitivesBridge
 import Substrate.Algebra.Neural.TrainingCollapse
@@ -793,6 +795,29 @@ elab "#audit " id:ident : command => do
 #audit Sanguine.MirasCountLM.surprise_eq_info
 #audit Sanguine.MirasCountLM.countlm_is_exact_miras
 #audit Sanguine.KneserNey.kn_normalizes
+
+-- Modified KN read (`Substrate/Algebra/Neural/ModifiedKneserNey.lean`) and the extracted
+-- histogram update (`TokenKnRefine.lean`, `Count/TokenKn.lean`; source `src/token_kn.rs`).
+-- `increment_spec` is over the generated body; `increment_refines_histogram` is the bridge to
+-- the count function.
+#audit Sanguine.ModifiedKneserNey.discountedMass_eq
+#audit Sanguine.ModifiedKneserNey.histBackoff_le_total
+#audit Sanguine.ModifiedKneserNey.pLevel_normalizes
+#audit Sanguine.ModifiedKneserNey.pLevel_nonneg
+#audit Sanguine.ModifiedKneserNey.readFrom_normalizes
+#audit Sanguine.ModifiedKneserNey.readFrom_take_normalizes
+#audit Sanguine.ModifiedKneserNey.readFrom_unseen_level
+#audit Sanguine.ModifiedKneserNey.singleton_read
+#audit Sanguine.ModifiedKneserNey.histStep_ge
+#audit Sanguine.ModifiedKneserNey.card_filter_update
+#audit Sanguine.ModifiedKneserNey.n1_update
+#audit Sanguine.ModifiedKneserNey.n2_update
+#audit Sanguine.ModifiedKneserNey.n3_update
+#audit Sanguine.ModifiedKneserNey.total_update
+#audit Sanguine.ModifiedKneserNey.histogram_update
+#audit Apeiron.TokenKn.increment_spec
+#audit Apeiron.TokenKn.increment_refines_histogram
+
 #audit Sanguine.CountLMFloor.refine_gap_zero_of_kappa_sufficient
 #audit Sanguine.AttentionSpinor.attention_is_spinor_scan
 #audit Sanguine.AttentionSpinor.spinor_scan_is_order_sensitive
