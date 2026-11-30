@@ -31,3 +31,17 @@ pub fn word_context_stat_increment(
 ) -> Option<token_kn::ContextStat> {
     stat.increment(count)
 }
+
+/// Real `TokenKn::read_exact_count_at`: the exact row's integer read and its table probe.
+///
+/// The `f64` division stays in `read_exact_view`; this root is the count selection, the context
+/// backoff and the `PairTable` lookup, all integer and slice operations. `depth_cap` is the read's
+/// depth dial; `usize::MAX` is the uncapped exact row.
+pub fn word_token_kn_read_exact_count(
+    kn: &token_kn::TokenKn,
+    view: &token_kn::KnView,
+    token: u32,
+    depth_cap: usize,
+) -> Option<(u64, u64)> {
+    kn.read_exact_count_at(view, token, depth_cap)
+}

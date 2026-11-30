@@ -51,6 +51,7 @@ cd "$HERE"
 rm -f "$HERE/TokenKn.llbc"
 "$CHARON" cargo --preset aeneas \
     --start-from 'apeiron_token::word_context_stat_increment' \
+    --start-from 'apeiron_token::word_token_kn_read_exact_count' \
     --dest-file "$HERE/TokenKn.llbc"
 
 rm -rf "$HERE/gen"
@@ -60,6 +61,11 @@ mkdir -p "$HERE/gen"
 # The patched Aeneas Lean model defines the two `Option` Try externals. Drop the generated stubs so
 # the body resolves to the model; any other axiom is left for the corpus audit to reject.
 python3 "$PROOF_DIR/strip-modeled-axioms.py" "$HERE/gen/TokenKn.lean"
+# `ControlFlow.cont` collides with `TokenKn.cont`, the continuation-unigram field, inside the
+# generated body's namespace; qualify the constructors so `ok (cont depth1)` is the loop
+# continuation rather than the field projection.
+sed -i -E 's/\(cont /\(ControlFlow.cont /g; s/\(done /\(ControlFlow.done /g' \
+    "$HERE/gen/TokenKn.lean"
 sed -i 's/[[:blank:]]*$//' "$HERE/gen/TokenKn.lean"
 cp "$HERE/gen/TokenKn.lean" "$PROOF_DIR/TokenKn.lean"
 

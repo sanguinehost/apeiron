@@ -110,11 +110,21 @@ word equality.
 ### Count histogram extraction
 
 `token_extract/lib.rs` includes the real `src/token_kn.rs` and calls the real
-`ContextStat::increment`. `TokenKn.lean` is the generated body; `TokenKnRefine.lean` proves
-`increment_spec` over it, and `proof/corpus/Count/TokenKn.lean` bridges that result to
-`Sanguine.ModifiedKneserNey.histogram_update`. The domain is the no-overflow path; the `HashMap`
-read for counts `≥ 255` and `f64` rounding are outside. The tool-identity caveat is in
+`ContextStat::increment` and `TokenKn::read_exact_count_at`. `TokenKn.lean` is the generated body;
+`TokenKnRefine.lean` proves `increment_spec` and the exact-read specs over it, and
+`proof/corpus/Count/TokenKn.lean` bridges `increment_spec` to
+`Sanguine.ModifiedKneserNey.histogram_update`. The increment's domain is the no-overflow path; the
+`HashMap` read for counts `≥ 255` and `f64` rounding are outside. The tool-identity caveat is in
 `proof/token_extract/README.md`.
+
+`read_exact_count_at_spec` covers the extracted exact-row selection. For `token < vocab` and
+`depth_max < 8`, the extracted `min` starts the loop at `min(depth_max, cap)`; the loop returns the
+pair at the deepest level whose stored total reaches `min_total`, and the depth-zero
+`fallbackRead` supplies the pair when no level reaches the cut. `read_exact_count_at_oov` returns
+`none` for `token ≥ vocab`. The hash probe at the selected level and the fallback table read are
+hypotheses, because `PairTable::get` consults a `HashMap` for counts saturated at 255, which Aeneas
+does not model; the theorem proves the depth selection, the threshold and the fallback, not the
+probe.
 
 `ContextStat::increment` reaches the same count state under either order of two distinct
 observations (`increment_swap_of_ne`). That is the extracted demonstration that a count histogram
@@ -134,10 +144,11 @@ and `prob_eq_zero` proves it cannot invent an unseen successor. `PlanRead` is th
 specification for the prompt-selected plan expert `(held + alpha * base) / (mass + alpha)`:
 `held_sum` counts each live plan at its cursor, `prob_sum` proves the read is a distribution, and
 `prob_eq_zero` proves it cannot invent an unseen successor. `exactRow_of_singleton` is the
-specification of the exact-row read; the Rust `read_exact_view`, `SuffixIndex::read` and
-`StoryRead::prob` are outside the extraction root, so those theorems are specifications, not
-extracted bodies. `PairTable::get` consults a `HashMap` for counts saturated at 255, which Aeneas
-does not model; the extracted count histogram is the integer core. The checked axioms are
+specification of the exact-row value; the extracted `read_exact_count_at` supplies the count and
+total, while `read_exact_view`'s `f64` division, `SuffixIndex::read` and `StoryRead::prob` are
+outside the extraction root, so those last three are specifications, not extracted bodies.
+`PairTable::get` consults a `HashMap` for counts saturated at 255, which Aeneas does not model; the
+extracted count histogram and exact-read selection are the integer core. The checked axioms are
 `{propext, Classical.choice, Quot.sound}`.
 
 ```sh
