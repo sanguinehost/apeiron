@@ -156,8 +156,8 @@ def trim_rank(f, trim):
     if trim == 0:
         return
     import numpy as np
-    if trim % 32 or trim >= f["rank"]:
-        raise ValueError(f"rank trim {trim} on rank {f['rank']} is not a multiple of 32")
+    if trim <= 0 or trim % 32 or trim >= f["rank"]:
+        raise ValueError(f"rank trim {trim} on rank {f['rank']} is not a positive multiple of 32")
     out, rank, inn, words = f["out"], f["rank"], f["inn"], trim // 32
     idx = np.frombuffer(f["idx"], "<u4").astype(np.int64)
     u = np.unpackbits(np.frombuffer(f["u"], np.uint8).reshape(out, f["u_words"] * 4),
