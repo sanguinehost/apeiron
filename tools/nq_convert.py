@@ -11,8 +11,10 @@ The source carries one binary sign-rank linear per `attn_qkv`, `attn_output`, `f
 
   model.nqp       the fitted layers' seven linears (`q`, `k`, `v`, `o`, `gate`, `up`, `down`) in
                   the format `src/format/nq.rs` reads. The fused `attn_qkv` factor is split by
-                  output row into its q/k/v sections; `V`, `s_pre`, `s_mid` and the salient indices
-                  are shared, so the split is exact. `--keep-dense` omits sections.
+                  output row into its q/k/v sections. `--share-qkv` writes version 4: the `q`
+                  section carries `V`, `s_pre`, `s_mid` and the salient indices, and the `k`/`v`
+                  members bind to it, so the split is exact and the block is stored once.
+                  `--keep-dense` omits sections.
   skeleton.gguf   the source metadata and every non-NQ tensor, with NQ payloads omitted. The pack
                   is the resident copy of each fitted projection. A kept-dense section is copied
                   from `--dense-ref` instead, so the engine serves that linear from the skeleton.
@@ -36,6 +38,7 @@ import nq_gguf
 MAGIC = b"APNQPK01"
 VERSION = 3
 VERSION_BASE = 2
+VERSION_SHARED = 4
 HEADER_BYTES = 32
 KINDS = ["q", "k", "v", "o", "gate", "up", "down"]
 GGML_I32 = 26
@@ -228,26 +231,33 @@ def residual_planes(f, r0, r1, dense, layers):
     return words.tobytes(), bf16_words(scales).tobytes(), rel, that, res_sal
 
 
-def write_section(out, layer, kind, f, r0, r1, version, ref, residual, dense):
-    """Write one pack section: rows [r0, r1) of the factor, sharing V/mid/pre/idx."""
+def write_section(out, layer, kind, f, r0, r1, version, group, ref, residual, dense):
+    """Write one pack section: rows [r0, r1) of the factor.
+
+    `group = 1` writes a version-4 `k`/`v` member: `V`, `s_pre`, `s_mid` and the salient indices
+    stay in the layer's `q` head and this section carries only `U`, `s_post` and `salient`.
+    """
     out_rows = r1 - r0
+    shared = group == 1
     u = row_slice(f["u"], f["out"], f["u_words"] * 4, r0, r1) if (r0, r1) != (0, f["out"]) else f["u"]
     post = row_slice(f["post"], f["out"], 2, r0, r1) if (r0, r1) != (0, f["out"]) else f["post"]
     sal = row_slice(f["sal"], f["out"], f["k"] * 2, r0, r1) if (r0, r1) != (0, f["out"]) else f["sal"]
-    out.write(struct.pack(
-        "<IIIIIIII",
-        layer, kind, out_rows, f["inn"], f["rank"], f["u_words"], f["v_words"], f["k"],
-    ))
-    if version == VERSION:
-        out.write(struct.pack("<I", residual))
+    fields = [layer, kind, out_rows, f["inn"], f["rank"], f["u_words"], f["v_words"], f["k"]]
+    if version != VERSION_BASE:
+        fields.append(residual)
+    if version == VERSION_SHARED:
+        fields.append(group)
+    out.write(struct.pack("<" + "I" * len(fields), *fields))
     out.write(u)
-    out.write(f["v"])
-    out.write(f["pre"])
-    out.write(f["mid"])
+    if not shared:
+        out.write(f["v"])
+        out.write(f["pre"])
+        out.write(f["mid"])
     out.write(post)
-    out.write(f["idx"])
+    if not shared:
+        out.write(f["idx"])
     rel = None
-    if version == VERSION:
+    if residual:
         import numpy as np
         w = dense_rows(ref, dense, 0, out_rows)
         res, s_res, rel, that, res_sal = residual_planes(f, r0, r1, w, residual)
@@ -264,16 +274,18 @@ def write_section(out, layer, kind, f, r0, r1, version, ref, residual, dense):
     return out_rows, rel
 
 
-def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0):
+def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0, share_qkv=False):
     """Write the pack, omitting every `(layer, kind)` in `keep_dense`.
 
     With `residual` layers, writes version 3: every section carries `out × ceil(inn/32)` sign
-    words and `out` binary16 row scales per layer, fitted against `ref`.
+    words and `out` binary16 row scales per layer, fitted against `ref`. With `share_qkv`, writes
+    version 4: the `k`/`v` sections bind `V`, `s_pre`, `s_mid` and `salient_idx` to the layer's
+    `q` head and store them once.
     """
     tensors = {t["name"]: t for t in src["tensors"]}
     q_out, kv_out = qkv_split(src["meta"], dims_of(tensors, "blk.0.attn_qkv.nq_u")[1])
-    version = VERSION if residual else VERSION_BASE
-    section_header = 36 if residual else 32
+    version = VERSION_SHARED if share_qkv else (VERSION if residual else VERSION_BASE)
+    section_header = 40 if share_qkv else (36 if residual else 32)
     total = 0
     weights = 0
     bits = 0
@@ -299,16 +311,23 @@ def write_pack(path, src, layers, keep_dense=frozenset(), ref=None, residual=0):
                     if (layer, kind) in keep_dense:
                         continue
                     dense = f"blk.{layer}.{DENSE_NAMES[KINDS[kind]]}"
-                    rows, rel = write_section(out, layer, kind, f, r0, r1, version, ref, residual,
-                                              dense)
+                    group = 1 if (share_qkv and kind in (1, 2)) else 0
+                    shared = group == 1
+                    rows, rel = write_section(out, layer, kind, f, r0, r1, version, group, ref,
+                                              residual, dense)
                     if rel is not None:
                         rels.append(rel)
                     weights += rows * f["inn"]
-                    bits += 32 * (rows * f["u_words"] + f["rank"] * f["v_words"] + f["k"])
-                    bits += 16 * (f["inn"] + f["rank"] + rows + rows * f["k"])
-                    total += section_header + rows * f["u_words"] * 4 + f["rank"] * f["v_words"] * 4
-                    total += (f["inn"] + f["rank"] + rows) * 2 + rows * f["k"] * 2
-                    total += f["k"] * 4
+                    signs = rows * f["u_words"] + (0 if shared else f["rank"] * f["v_words"])
+                    signs += 0 if shared else f["k"]
+                    bits += 32 * signs
+                    inner = 0 if shared else f["inn"] + f["rank"]
+                    bits += 16 * (inner + rows + rows * f["k"])
+                    total += section_header + rows * f["u_words"] * 4
+                    total += rows * 2 + rows * f["k"] * 2
+                    if not shared:
+                        total += f["rank"] * f["v_words"] * 4
+                        total += (f["inn"] + f["rank"]) * 2 + f["k"] * 4
                     if residual:
                         bits += residual * (rows * f["v_words"] * 32 + rows * 16)
                         total += residual * (rows * f["v_words"] * 4 + rows * 2)
@@ -373,6 +392,8 @@ def main():
                     help="L:kind served from --dense-ref instead of the pack")
     ap.add_argument("--residual", type=int, default=0,
                     help="dense sign-residual layers written into the pack (needs --dense-ref)")
+    ap.add_argument("--share-qkv", action="store_true",
+                    help="write version 4: the q section carries the fused qkv block once")
     args = ap.parse_args()
     if args.residual < 0:
         raise SystemExit("--residual must be non-negative")
@@ -383,6 +404,11 @@ def main():
     keep = parse_keep(args.keep_dense, layers)
     if keep and not args.dense_ref:
         raise SystemExit("--keep-dense needs --dense-ref")
+    if args.share_qkv:
+        without_q = sorted(layer for layer, kind in keep if kind == 0)
+        if without_q:
+            raise SystemExit(
+                f"--share-qkv needs every q head; layers {without_q} keep q dense")
     if args.residual and not args.dense_ref:
         raise SystemExit("--residual needs --dense-ref")
     ref = nq_gguf.parse_gguf(args.dense_ref) if (keep or args.residual) else None
@@ -391,9 +417,12 @@ def main():
           f"{args.residual} residual layers", flush=True)
 
     pack_path = os.path.join(args.out_dir, "model.nqp")
-    total, weights, bits = write_pack(pack_path, src, layers, keep, ref, args.residual)
+    total, weights, bits = write_pack(pack_path, src, layers, keep, ref, args.residual,
+                                      args.share_qkv)
+    version = VERSION_SHARED if args.share_qkv else (VERSION if args.residual else VERSION_BASE)
     print(f"pack: {pack_path} {total} B, {layers * 7 - len(keep)} linears, "
-          f"{bits / weights:.6f} b/w on {weights} fitted weights", flush=True)
+          f"{bits / weights:.6f} b/w on {weights} fitted weights, version {version}",
+          flush=True)
 
     skeleton_path = os.path.join(args.out_dir, "skeleton.gguf")
     n, entries, dense_bytes = write_skeleton(skeleton_path, src, ref, keep)
