@@ -122,6 +122,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut gen_attempts = 1usize;
     let mut gen_no_abstain = false;
     let mut gen_exact_base = false;
+    let mut gen_exact_depth = 0usize;
     let mut gen_suffix = false;
     let mut gen_suffix_order = 16usize;
     let mut gen_suffix_floor = 6usize;
@@ -130,6 +131,17 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut gen_story_span = 400usize;
     let mut gen_story_alpha = 0.05f64;
     let mut gen_story_weight: Option<f64> = None;
+    let mut gen_story_beta = 0.0f64;
+    let mut gen_story_window = 16usize;
+    let mut gen_story_slot = false;
+    let mut gen_story_slot_depth = 1usize;
+    let mut gen_story_stitch = false;
+    let mut gen_story_gate_depth = 1usize;
+    let mut gen_story_anchor = false;
+    let mut gen_story_anchor_gap = 6usize;
+    let mut gen_story_anchor_depth = 1usize;
+    let mut gen_story_opener = 0usize;
+    let mut gen_story_kn = false;
     let mut gen_prompt_weight = 0.0f64;
     let mut gen_prompt_file: Option<String> = None;
     let mut gen_out: Option<String> = None;
@@ -324,6 +336,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--attempts" => gen_attempts = value()?.parse()?,
             "--no-abstain" => gen_no_abstain = true,
             "--exact-base" => gen_exact_base = true,
+            "--exact-depth" => gen_exact_depth = value()?.parse()?,
             "--suffix" => gen_suffix = true,
             "--suffix-order" => gen_suffix_order = value()?.parse()?,
             "--suffix-floor" => gen_suffix_floor = value()?.parse()?,
@@ -332,6 +345,17 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--story-span" => gen_story_span = value()?.parse()?,
             "--story-alpha" => gen_story_alpha = value()?.parse()?,
             "--story-weight" => gen_story_weight = Some(value()?.parse()?),
+            "--story-content" => gen_story_beta = value()?.parse()?,
+            "--story-window" => gen_story_window = value()?.parse()?,
+            "--story-slot" => gen_story_slot = true,
+            "--story-slot-depth" => gen_story_slot_depth = value()?.parse()?,
+            "--story-stitch" => gen_story_stitch = true,
+            "--story-gate-depth" => gen_story_gate_depth = value()?.parse()?,
+            "--story-anchor" => gen_story_anchor = true,
+            "--story-anchor-gap" => gen_story_anchor_gap = value()?.parse()?,
+            "--story-anchor-depth" => gen_story_anchor_depth = value()?.parse()?,
+            "--story-opener" => gen_story_opener = value()?.parse()?,
+            "--story-kn" => gen_story_kn = true,
             "--prompt-weight" => gen_prompt_weight = value()?.parse()?,
             "--session" => session_path = Some(value()?.clone()),
             "--ttt" => ttt = true,
@@ -528,8 +552,10 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     if res_flag && !soft_flag {
         return Err("--kn-res reads the --soft context factors; pass --soft".into());
     }
-    if !(res_alpha.is_finite() && res_alpha >= 0.0)
-        || !(res_ridge.is_finite() && res_ridge >= 0.0)
+    if !res_alpha.is_finite()
+        || res_alpha < 0.0
+        || !res_ridge.is_finite()
+        || res_ridge < 0.0
         || res_n == 0
         || res_gammas.is_empty()
         || res_gammas.iter().any(|g| !g.is_finite() || *g < 0.0)
@@ -563,6 +589,9 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
+    if gen_exact_depth > 8 {
+        return Err("--exact-depth at most 8".into());
+    }
     if gen_suffix && gen_prompt.is_none() && gen_prompt_file.is_none() {
         return Err("--suffix changes the generation read; pass a prompt".into());
     }
@@ -575,6 +604,39 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if gen_story && gen_prompt.is_none() && gen_prompt_file.is_none() {
         return Err("--story changes the generation read; pass a prompt".into());
+    }
+    if gen_story_beta < 0.0 || !gen_story_beta.is_finite() {
+        return Err("--story-content must be finite and non-negative".into());
+    }
+    if gen_story_beta > 0.0 && !gen_story {
+        return Err("--story-content reweights the plan expert; pass --story".into());
+    }
+    if gen_story_slot && !gen_story {
+        return Err("--story-slot injects the plan at a determiner; pass --story".into());
+    }
+    if gen_story_slot && !(1..=4).contains(&gen_story_slot_depth) {
+        return Err("--story-slot-depth in 1..=4".into());
+    }
+    if gen_story_stitch && !gen_story {
+        return Err("--story-stitch emits retrieved clauses; pass --story".into());
+    }
+    if gen_story_stitch && !(1..=4).contains(&gen_story_gate_depth) {
+        return Err("--story-gate-depth in 1..=4".into());
+    }
+    if gen_story_anchor && !gen_story {
+        return Err("--story-anchor injects plan nouns; pass --story".into());
+    }
+    if gen_story_opener != 0 && !(2..=8).contains(&gen_story_opener) {
+        return Err("--story-opener in 2..=8 (0 disables)".into());
+    }
+    if gen_story_anchor && !(1..=4).contains(&gen_story_anchor_depth) {
+        return Err("--story-anchor-depth in 1..=4".into());
+    }
+    if gen_story_anchor && !(1..=32).contains(&gen_story_anchor_gap) {
+        return Err("--story-anchor-gap in 1..=32".into());
+    }
+    if gen_story_beta > 0.0 && !(2..=64).contains(&gen_story_window) {
+        return Err("--story-window in 2..=64 with --story-content".into());
     }
     if let Some(weight) = gen_story_weight {
         if !(weight.is_finite() && (0.0..=1.0).contains(&weight)) {
@@ -825,6 +887,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             k: gen_retrieval_k,
             span: gen_story_span,
             alpha: gen_story_alpha,
+            content_beta: gen_story_beta,
+            content_window: gen_story_window,
         }),
         _ => None,
     };
@@ -1627,11 +1691,35 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_no_repeat,
                 true,
                 gen_exact_base,
+                if gen_exact_depth == 0 {
+                    usize::MAX
+                } else {
+                    gen_exact_depth
+                },
                 suffix_index.as_ref(),
                 gen_suffix_order,
                 gen_suffix_floor,
                 gen_suffix_min,
-                gen_story.then_some((gen_story_span, gen_story_alpha)),
+                gen_story.then_some((
+                    gen_story_span,
+                    gen_story_alpha,
+                    gen_story_beta,
+                    gen_story_window,
+                )),
+                gen_story_slot,
+                gen_story_slot_depth,
+                gen_story_stitch,
+                gen_story_gate_depth,
+                gen_story_anchor,
+                gen_story_anchor_gap,
+                gen_story_anchor_depth,
+                gen_story_opener,
+                gen_story_kn,
+                if gen_story_slot || gen_story_stitch || gen_story_anchor {
+                    content_mask.as_slice()
+                } else {
+                    &[]
+                },
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index
@@ -1889,11 +1977,35 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_no_repeat,
                 gen_no_abstain,
                 gen_exact_base,
+                if gen_exact_depth == 0 {
+                    usize::MAX
+                } else {
+                    gen_exact_depth
+                },
                 suffix_index.as_ref(),
                 gen_suffix_order,
                 gen_suffix_floor,
                 gen_suffix_min,
-                gen_story.then_some((gen_story_span, gen_story_alpha)),
+                gen_story.then_some((
+                    gen_story_span,
+                    gen_story_alpha,
+                    gen_story_beta,
+                    gen_story_window,
+                )),
+                gen_story_slot,
+                gen_story_slot_depth,
+                gen_story_stitch,
+                gen_story_gate_depth,
+                gen_story_anchor,
+                gen_story_anchor_gap,
+                gen_story_anchor_depth,
+                gen_story_opener,
+                gen_story_kn,
+                if gen_story_slot || gen_story_stitch || gen_story_anchor {
+                    content_mask.as_slice()
+                } else {
+                    &[]
+                },
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index

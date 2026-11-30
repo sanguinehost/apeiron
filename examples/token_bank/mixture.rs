@@ -185,6 +185,7 @@ pub(crate) fn convex_chunk(
     let mut attn_buf = Vec::new();
     let mut low_logits = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    let mut story_tilt = vec![0.0f64; kn.vocab() as usize];
     // The doc phase: which of the last eight tokens the document had already seen. `seen_rate`
     // carries the rate, so the gate reads a causal per-document state, not the token being read.
     let mut seen_ring;
@@ -370,10 +371,26 @@ pub(crate) fn convex_chunk(
                 p[tape_index] = state.prob(tape, y, p0);
                 present[tape_index] = state.covered();
             }
-            if let Some(view) = story {
+            if let Some(model) = story {
                 let in_story = story_offset > 0 && position >= story_offset;
+                let content = in_story
+                    && story_read.as_ref().is_some_and(|read| {
+                        read.content_tilt(
+                            |token| {
+                                kn.reads_view(&view, token)
+                                    .map_or(0.0, |reads| reads[view.depth_max()])
+                            },
+                            &mut story_tilt,
+                        )
+                    });
                 p[story_index] = match story_read.as_ref() {
-                    Some(read) if in_story => read.prob(y, p0, view.alpha),
+                    Some(read) if in_story => {
+                        if content {
+                            p0 * story_tilt[y as usize]
+                        } else {
+                            read.prob(y, p0, model.alpha)
+                        }
+                    }
                     _ => p0,
                 };
                 present[story_index] = in_story && story_read.is_some();
@@ -561,11 +578,22 @@ pub(crate) fn generate_chunk(
     no_repeat: usize,
     no_abstain: bool,
     exact_base: bool,
+    exact_depth: usize,
     suffix: Option<&SuffixIndex<'_>>,
     suffix_order: usize,
     suffix_floor: usize,
     suffix_min: u32,
-    story: Option<(usize, f64)>,
+    story: Option<(usize, f64, f64, usize)>,
+    story_slot: bool,
+    story_slot_depth: usize,
+    story_stitch: bool,
+    story_gate_depth: usize,
+    story_anchor: bool,
+    story_anchor_gap: usize,
+    story_anchor_depth: usize,
+    story_opener: usize,
+    story_kn: bool,
+    story_content: &[bool],
     prompt_weight: f64,
     local_match_weight: f64,
     retrieval: Option<RetrievalView<'_>>,
@@ -597,6 +625,7 @@ pub(crate) fn generate_chunk(
     let mut attn_buf = Vec::new();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    let mut content_tilt = vec![0.0f64; vocab as usize];
     let mut long_head = long_candidates.map(LongHead::new);
     let mut doc = prompt.to_vec();
     if let Some(head) = long_head.as_mut() {
@@ -631,10 +660,32 @@ pub(crate) fn generate_chunk(
     let retrieval_docs =
         retrieval.map(|(index, _, _, content)| index.top_k(prompt, content, retrieval_k));
     let mut story_read = match (story, retrieval_docs.as_ref(), retrieval) {
-        (Some((span, _)), Some(docs), Some((index, ranges, stream, _))) => {
-            StoryRead::fit(index, ranges, stream, docs, span)
+        (Some((span, _, beta, window)), Some(docs), Some((index, ranges, stream, _))) => {
+            let read = StoryRead::fit(index, ranges, stream, docs, span)
+                .map(|read| read.with_content(beta, window));
+            if story_anchor {
+                read.map(|read| read.with_anchor(token_bytes))
+            } else if story_opener >= 2 {
+                read.map(|read| read.with_opener(token_bytes, story_opener))
+            } else if story_stitch {
+                read.map(|read| read.with_stitch(token_bytes))
+            } else if story_slot {
+                read.map(StoryRead::with_slot)
+            } else {
+                read
+            }
         }
         _ => None,
+    };
+    // A determiner is a grammatical slot the exact row fills with a noun. The plan may name that
+    // noun; the row still decides whether it is a successor.
+    let determiner: Vec<bool> = if story_slot || story_anchor {
+        token_bytes
+            .iter()
+            .map(|bytes| crate::story::determiner_bytes(bytes))
+            .collect()
+    } else {
+        Vec::new()
     };
     let mut position_counts = if retrieval_position_weight > 0.0 {
         vec![0u32; vocab as usize]
@@ -644,6 +695,9 @@ pub(crate) fn generate_chunk(
     let mut position_touched: Vec<u32> = Vec::new();
     let mut pushed = 0usize;
     let mut previous = u32::MAX;
+    // The generated position of the last injected plan anchor. The gap is the row's room to
+    // write the clause around the anchor before the plan names the next noun.
+    let mut last_anchor_at = 0usize;
     let mut plan_state = plan.map(PlanRead::state);
     let mut tape_state = tape.map(TapeRead::state);
     for &y in prompt {
@@ -899,6 +953,93 @@ pub(crate) fn generate_chunk(
         if suffix_trace {
             suffix_orders.push(suffix_read.as_ref().map_or(0, |read| read.order as u16));
         }
+        // The plan's content window is fixed for the step: the exact partition over the bag is
+        // computed once, then every candidate reads its factor. The row's support is not widened.
+        let content = match (story, story_read.as_ref()) {
+            (Some((_, _, beta, _)), Some(read)) if beta > 0.0 && !story_slot => {
+                if story_kn {
+                    read.content_tilt(
+                        |token| kn.read_view(&view, token).unwrap_or(0.0),
+                        &mut content_tilt,
+                    )
+                } else {
+                    read.content_tilt(
+                        |token| {
+                            kn.read_exact_view_at(&view, token, exact_depth)
+                                .unwrap_or(0.0)
+                        },
+                        &mut content_tilt,
+                    )
+                }
+            }
+            _ => false,
+        };
+        let slot = if story_slot && previous != u32::MAX && determiner[previous as usize] {
+            story_read.as_mut().and_then(|read| {
+                read.slot_word(
+                    |token| {
+                        kn.read_exact_view_at(&view, token, story_slot_depth)
+                            .unwrap_or(0.0)
+                            > 0.0
+                    },
+                    story_content,
+                )
+            })
+        } else {
+            None
+        };
+        // A determiner opens a noun slot. The plan supplies the noun, the row supplies every
+        // other token; the gap is the row's room to write the clause around it.
+        let span_active = story_read.as_ref().is_some_and(StoryRead::anchoring);
+        let at_slot = story_anchor
+            && previous != u32::MAX
+            && determiner[previous as usize]
+            && (span_active || out.len() >= last_anchor_at.saturating_add(story_anchor_gap));
+        let anchor = if story_anchor {
+            story_read.as_mut().and_then(|read| {
+                read.anchor_word(at_slot, |token| {
+                    kn.read_exact_view_at(&view, token, story_anchor_depth)
+                        .unwrap_or(0.0)
+                        > 0.0
+                })
+            })
+        } else {
+            None
+        };
+        if anchor.is_some() {
+            last_anchor_at = out.len();
+        }
+        // A sentence boundary is where the n-gram window carries no topic: the row's last three
+        // tokens are a full stop and an opener. The plan supplies the opening span of the next
+        // sentence and the row writes the predicate, so the sentence starts on the plan's topic
+        // without the plan's words being copied as a run.
+        let sentence_end = previous != u32::MAX
+            && crate::story::ends_sentence(
+                token_bytes
+                    .get(previous as usize)
+                    .map_or(&[], Vec::as_slice),
+            );
+        let opener = if story_opener >= 2 {
+            story_read.as_mut().and_then(|read| {
+                read.opener_word(out.is_empty() || sentence_end, |token| {
+                    kn.read_exact_view_at(&view, token, 1).unwrap_or(0.0) > 0.0
+                })
+            })
+        } else {
+            None
+        };
+        let stitch = if story_stitch {
+            story_read.as_mut().and_then(|read| {
+                let last = &doc[doc.len().saturating_sub(8)..];
+                read.stitch_token(story_content, last, |token| {
+                    kn.read_exact_view_at(&view, token, story_gate_depth)
+                        .unwrap_or(0.0)
+                        > 0.0
+                })
+            })
+        } else {
+            None
+        };
         let eval = |y: u32, p: &mut [f64; MAX_EXPERTS]| -> Result<f64, String> {
             let reads = kn
                 .reads_view(&view, y)
@@ -907,7 +1048,7 @@ pub(crate) fn generate_chunk(
                 // The exact row at the deepest observed context, with context-level backoff.
                 // This is the generation read; `reads` stays the depth experts' and the
                 // document experts' smoothed prior.
-                kn.read_exact_view(&view, y)
+                kn.read_exact_view_at(&view, y, exact_depth)
                     .ok_or("generation read outside the alphabet")?
             } else {
                 reads[view.depth_max()]
@@ -977,10 +1118,25 @@ pub(crate) fn generate_chunk(
             if let (Some(tape), Some(state)) = (tape, tape_state.as_ref()) {
                 p[tape_index] = state.prob(tape, y, p0);
             }
-            if let Some((_, story_alpha)) = story {
-                p[story_index] = story_read
-                    .as_ref()
-                    .map_or(p0, |read| read.prob(y, p0, story_alpha));
+            if let Some((_, story_alpha, _, _)) = story {
+                p[story_index] = if let Some(word) = anchor.or(opener).or(stitch).or(slot) {
+                    if y == word {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                } else if content {
+                    let base = if story_kn {
+                        reads[view.depth_max()]
+                    } else {
+                        p0
+                    };
+                    base * content_tilt[y as usize]
+                } else {
+                    story_read
+                        .as_ref()
+                        .map_or(p0, |read| read.prob(y, p0, story_alpha))
+                };
             }
             let mix: f64 = (0..experts).map(|k| weights[k] * p[k]).sum();
             let mix = if prompt_weight <= 0.0 {
