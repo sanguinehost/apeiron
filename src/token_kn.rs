@@ -1983,9 +1983,22 @@ impl TokenKn {
             (u64::from(self.cont[token as usize]), self.cont_total)
         } else {
             let unigram = &self.shards[0][0];
+            // `total` counts tokens, so a negative fit total is no evidence rather than a wrapped
+            // count. The conversion stays checked; the match makes the zero case explicit, and
+            // that match is the shape Aeneas translates into the extracted body.
+            #[allow(
+                clippy::manual_unwrap_or,
+                clippy::manual_unwrap_or_default,
+                reason = "the explicit match is the extraction shape; `unwrap_or(0)` hides the \
+                          zero branch the proof reads"
+            )]
+            let total = match u64::try_from(self.total) {
+                Ok(total) => total,
+                Err(_) => 0,
+            };
             (
                 u64::from(table_get(&unigram.counts, u64::from(token))),
-                u64::try_from(self.total).unwrap_or(0),
+                total,
             )
         };
         Some((count, total))

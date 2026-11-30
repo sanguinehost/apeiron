@@ -819,6 +819,10 @@ elab "#audit " id:ident : command => do
 #audit Apeiron.TokenKn.increment_spec
 #audit Apeiron.TokenKn.increment_refines_histogram
 #audit Apeiron.TokenKn.increment_swap_of_ne
+-- The extracted exact-row read walks down to the deepest stored level whose total reaches the
+-- cut and falls back to the depth-zero unigram; a token outside the vocabulary returns `none`.
+#audit Apeiron.TokenKn.read_exact_count_at_spec
+#audit Apeiron.TokenKn.read_exact_count_at_oov
 
 -- The count model's conditioning state (`Count/CountState.lean`; sources `src/doc_cache.rs`,
 -- `src/token_kn.rs`). The bag-plus-suffix state is invariant under permutation of the prefix;

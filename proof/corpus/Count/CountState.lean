@@ -40,10 +40,12 @@ event order is strictly finer than the current one.
 * `DocCache`'s Rust body is not extracted: it uses `HashMap`. The order invariance of the extracted
   histogram update is `Apeiron.TokenKn.increment_swap_of_ne` in `Count/TokenKn.lean`; the cache's
   own bag property is by construction (`src/doc_cache.rs` stores counts, not positions).
-* `TokenKn::read_exact_view` is not an extraction root, so `exactRow` is the specification of the
-  read, not its extracted body. The read's `PairTable::get` consults a `HashMap` when a count
-  saturates at 255, and Aeneas does not model `std::collections::HashMap`; the extracted count
-  histogram (`ContextStat::increment`) is the integer core that is extracted.
+* `TokenKn::read_exact_count_at` is extracted and `TokenKnRefine.read_exact_count_at_spec` proves
+  its depth selection, threshold and fallback. The selected level's `PairTable::get` consults a
+  `HashMap` when a count saturates at 255, and Aeneas does not model
+  `std::collections::HashMap`; that probe and the fallback table read are hypotheses of the spec.
+  `TokenKn::read_exact_view` adds the `f64` division in Rust and is not an extraction root, so
+  `exactRow` is the specification of the value, not the extracted division.
 * `SuffixRead` and `PlanRead` are specifications of `examples/token_bank/suffix.rs` and
   `story.rs`; the example crate is not an extraction root, so their Rust bodies are tested against
   these theorems' shape, not extracted into them.
