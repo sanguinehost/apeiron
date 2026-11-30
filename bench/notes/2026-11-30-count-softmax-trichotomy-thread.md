@@ -770,6 +770,49 @@ Inference footprint on the tape run: **1,999.0 MiB `VmRSS`, 1,995.2 MiB `RssAnon
 generation-phase boundary, 49 MiB under the 2 GiB cap. The tape table is the 220 MiB difference over
 the 1,779.7 MiB exact-base run; a longer key or a larger `top` does not fit.
 
+### 6.15 Result: the prompt-selected plan is legible, and it is retrieval
+
+The suffix base cannot see the prompt premise across `Assistant:` (§6.14 and
+`no_state_decoder_is_coherent16`), so the arm after it is a prompt-level carrier: the rare-cue
+index ranks the training stories by the prompt's content tokens, the top opening is a plan with a
+cursor, and the plan is a mixture expert (not a post-mixture blend). At each step its read is
+`(held + alpha * base) / (mass + alpha)`; a cursor advances on its predicted token, re-syncs on the
+last four output tokens, and dies after eight misses, at which point the expert is exactly the
+exact row.
+
+At 48.4M tokens the EM weight is **0.3674** and the 0.63/0.37 blend is still token-level salad
+(`The laughterwon't stop. .oxo. The raindoesn't matter. I, the hospital bed.`). Fixed at weight
+one, the plan is legible for the whole 200-token protocol:
+
+| quantity | exact row | + plan, w=1 |
+|---|---:|---:|
+| retention | 0.1728 | 0.1761 |
+| late retention | 0.1393 | 0.0436 |
+| annotated name late | 0.9333 | 0.2222 |
+| distinct-3 | 0.9955 | 0.9922 |
+| copy-8 vs prompt | 0.0000 | 0.0000 |
+| plan-copy-8 / longest run | - | **0.9550 / 131.9 words** |
+| generation | 286.6 tok/s | 287.8 tok/s |
+| inference `VmRSS` / `RssAnon` | 1,779.7 MiB | **1,764.0 / 1,760.2 MiB** |
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / 1.6541 |
+
+The paragraph is coherent and it is the training story: 95.5% of continuation 8-grams are the
+plan's, the first sixteen words match in order, and the longest run is 132 words. Inference peaks
+at **1,764.0 MiB `VmRSS` / 1,760.2 MiB `RssAnon`** after the score pass frees the tune rows
+(`/tmp/rss_after.py`, marker `cap 3:`); the whole run's `VmHWM` is 2,242.5 MiB, the tune and table
+build included, the same figure as the exact-row control's 2,233 MiB. The pre-registered
+falsifier fires; the arm is **retrieval-copy**, not generation. Shortening the plan does not buy
+non-copied coherence: spans 64 and 128 cut plan-copy to 0.2788 and 0.6146, and the exact row drifts
+into a different story at the hand-off. A 4-gram count model does not carry a plot past its prime.
+
+The Count-state proof covers the new read: `PlanRead.held_sum`, `PlanRead.prob_sum`,
+`PlanRead.prob_eq_zero` and `PlanRead.prob_of_all_dead` are audited at
+`{propext, Classical.choice, Quot.sound}` in `proof/corpus/AxiomAudit/Core.lean`; the build is the
+scoped `lake build AxiomAudit.Core` on the box. The plan read's Rust body is in
+`examples/token_bank/story.rs`, outside the extraction root, so those theorems are specifications.
+The exact read remains outside the root for the stated reason: `PairTable::get` consults a `HashMap`
+at the 255 saturation and Aeneas does not model it.
+
 ## 7. Next actions
 
 1. The cut is measured (§6.7): exact table **3.6514** bits/token against CP **6.5031**; low-rank

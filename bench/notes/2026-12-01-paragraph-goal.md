@@ -421,7 +421,8 @@ per-token weight will be fit), but it is not the lever to 0.758.
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB
 - [ ] match expert: dropped (2-4 fires in 60; below falsifier)
-- [ ] retrieval expert: bag dropped; token-positional dropped; span read open
+- [x] retrieval expert: bag dropped; token-positional dropped (window re-read garbles)
+- [x] span read: story plan implemented as an expert; 10M smoke legible, 48.4M graded run open
 - [ ] position expert: token-level dropped; sentence-level open
 - [ ] blind verdict: `blind_ledger_i40_s1.html` (Qwen), `blind_tiny33_vs_count_s1.html`
       (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
@@ -663,6 +664,120 @@ the mix gains 0.0027 b/B and the prose does not move (retention 0.1640, seed 1 0
 the same tape on typed events (subject, verb, object), where the proof's witness lives; a longer
 surface order is not the lever.
 
+## Suffix base: the exact row at the longest observed context
+
+Pre-registered before the 20-prompt run. The order-4 row backs off at `Assistant:` to one row
+shared by every prompt, and the word-salad witness is a short suffix plus a bag. This arm keeps the
+whole suffix in a suffix array over the 48.4M-token fit stream and reads the successor counts of
+the longest suffix in `--suffix-floor..=--suffix-order` tokens with at least `--suffix-min`
+occurrences, smoothed over the exact row. The read is a base dial, not a new expert: at a long
+match it replaces the base distribution, and at no match it leaves the exact row unchanged.
+
+Statistic: blind pairwise preference against the exact-row control on the 20 dev prompts x 3 seeds,
+200 tokens, temperature 0.7, top-k 50; retention, late retention, annotated name late, distinct-3,
+copy-8, tok/s and peak RSS. Threshold: preference >= 60%, retention >= 0.147, late >= 0.065, name
+late >= 0.60, distinct-3 within 10% of the control, copy-8 < 0.15, >= 50 tok/s, peak RSS <= 2 GiB.
+Falsifier: preference < 60%, copy-8 >= 0.15, any gate red, or prose still illegible at 200 tokens.
+In that case the suffix read is refused as the coherence mechanism and the next arm is the typed
+event plan. A 3-prompt smoke at order 16, floor 6, min 4 precedes the 20-prompt run; its output is
+read but not graded.
+
+## Story plan: the prompt-selected span read
+
+Pre-registered before the 48.4M-token run. The suffix read conditions on at most sixteen trailing
+tokens, so it cannot see the prompt premise across the `Assistant:` boundary; the count proof says
+the same thing (`no_state_decoder_is_coherent16`). This arm supplies the missing prompt-level state
+as a mixture expert, not a post-mixture blend.
+
+Mechanism: the rare-cue retrieval index ranks the training stories by the prompt's content tokens.
+The top `k` story openings are plans, `--story-span 400` tokens each. Each plan carries a rank
+weight `1/(rank+1)` and a cursor. At each step the expert's held mass is the weight of the live
+plans whose cursor points at the candidate, smoothed over the exact row:
+`(held + alpha * base) / (mass + alpha)`, `--story-alpha 0.05`. A plan advances when its next token
+is sampled, re-syncs on the last four output tokens when it is not, and is dropped after eight
+consecutive misses. When every plan is dropped the expert is exactly the exact row, so it cannot
+contribute a token the base rules out. The expert's weight is fitted by the same tune EM as every
+other expert; it is not a blend applied after the mixture.
+
+Statistic: the 20 dev prompts, 200 tokens, three seeds, temperature 0.7, top-k 50, exact row base,
+`--retrieval-k 1 --story-span 400 --story-alpha 0.05`; retention, late retention, annotated name
+late, distinct-3, copy-8 against the prompt, training-copy against the top-ranked plan, tok/s and
+peak `VmRSS`; blind preference against the exact-row control.
+
+Threshold: retention >= 0.147, late >= 0.065, name late >= 0.60, distinct-3 within 10% of the
+control, copy-8 < 0.15, >= 50 tok/s on 8 vCPU, peak RSS <= 2 GiB.
+
+Falsifier: prose still illegible at 200 tokens, copy-8 >= 0.15, any gate red, or the EM weight is
+one while the continuation matches the plan verbatim. That last case is **retrieval-copy**, not
+generation: the arm is then recorded as a retrieval baseline and does not close the coherence gate
+on its own. Training-copy is reported for every record so the distinction is measured, not
+asserted.
+
+Ungraded smoke at 10.0M tokens, 3 prompts: k=1 is legible prose (`story-k1-a0.05.jsonl`), k=8 mixes
+the plans at a token boundary (`st...`) because eight cursors disagree at the first step, and the
+k=1 continuation follows the top plan. The 48.4M run is the graded one.
+
+**Fixed-weight arm, pre-registered before its output was read.** The 48.4M tune puts the plan at
+0.3674 and the 0.63/0.37 blend is still token-level salad: the fitted weight optimises held-out
+bits, and the plan's generation value is not its held-out bits. This arm fixes the plan's weight at
+one *inside* the mixture, with the other experts at zero. The expert still smooths over the exact
+row (`alpha 0.05`) and, when every cursor is dead, is exactly the exact row; the mixture is convex
+and the fixed weight is the only change. Statistic and thresholds are the same as the fitted arm,
+plus `plan_copy8` and the longest plan run (`bench/tools/plan_copy.py`). Falsifier: text still
+illegible, or `plan_copy8 >= 0.5` / plan run `>= 16` words, in which case the arm is recorded as
+**retrieval-copy** and does not close the generation gate. The arm is run to measure the legibility
+and copy of the only configuration that was legible at 10M, not to pass the gate by relabelling
+retrieval as generation.
+
+### Result: the plan is legible, and it is retrieval
+
+The fitted weight at 48.4M is **0.3674** (base 0.6326), tune 1.6429 b/B, score mix **1.6541** against
+the base 1.6424. The generation is still token-level salad: `The laughterwon't stop. .oxo. The
+raindoesn't matter. I, the hospital bed. certainlydoesn't matter.` The plan wins held-out bits on
+the tune half and loses on the score half; the weight is not a generation control.
+
+Fixed at weight one, 20 prompts x 3 seeds, 200 tokens, 48.4M fit:
+
+| quantity | exact row | + story plan, w=1 |
+|---|---:|---:|
+| val b/B, base / mix | 1.6424 / 1.6103 | 1.6424 / **1.6541** |
+| fitted plan weight | - | 0.3674 (fixed to 1.0) |
+| retention | 0.1728 | **0.1761** |
+| late retention | 0.1393 | **0.0436** |
+| annotated name late | 0.9333 | **0.2222** |
+| distinct-3 | 0.9955 | 0.9922 |
+| copy-8 vs prompt | 0.0000 | 0.0000 |
+| plan-copy-8 / longest run | - | **0.9550 / 131.9 words** |
+| generation | 286.6 tok/s | 287.8 tok/s |
+| inference `VmRSS` / `RssAnon` | 1,779.7 MiB | **1,764.0 / 1,760.2 MiB** |
+| whole-run `VmHWM` (tune included) | 2,233 MiB | 2,242.5 MiB |
+
+The text is legible and coherent at 200 tokens: `The glass bottle clanked to the sidewalk one last
+time. It has been a mild winter, but the first snows fell on him...` It is also **the training
+story**: 95.5% of continuation word 8-grams and 97.8% of the first sixteen words are the top-ranked
+plan's, with a 132-word verbatim run. The pre-registered falsifier fires, so this arm is recorded as
+**retrieval-copy**; it does not close the generation gate. Retention, distinct-3, copy-8 against the
+prompt and throughput pass; late retention (0.0436 < 0.065) and annotated name late (0.2222 < 0.60)
+are red, because the retrieved story carries its own names, not the prompt's.
+
+The exact row does not continue the plan. Span 64 and 128 runs cut the plan at a token boundary and
+hand the context to the exact row:
+
+| plan span | plan-copy-8 | longest plan run | text after the plan |
+|---:|---:|---:|---|
+| 64 | 0.2788 | 46.0 words | `...Then they ate cereal. I step back and put my hands on the table` (new story) |
+| 128 | 0.6146 | 91.0 words | dialogue continues, then `I had been in the game. A perfect time for the Fourth of July` |
+| 400 | 0.9550 | 131.9 words | plan to the 200-token boundary, legible |
+
+A 4-gram count model cannot carry a plot past its prime, so shortening the plan buys copy reduction
+at the price of coherence. The coherence mechanism is the plan; the exact cut supplies the 5%
+smoothing and the fallback distribution, not the paragraph.
+
+The next mechanism is the typed event plan (subject, verb, object), which is the state the
+`no_state_factors_eventTape` theorem names. It is not built: the tokenizer has no parser and the
+arm needs a typed-event extractor before it can be a mixture expert. The retrieval arm is the
+legibility baseline it must beat on copy.
+
 ## Status
 
 - [x] normalized corpus and baseline
@@ -679,12 +794,24 @@ surface order is not the lever.
 - [x] ordered event tape: order 2, 9.4 s fit, 5.4M keys, weight 0.0108, mix 1.6076, retention
       0.1640 (seed 1 0.1424), no prose move; order over surface ids is measured and nearly valueless
 - [ ] typed event tape: key on (subject, verb, object) transitions; the next arm
+- [x] suffix base: longest exact suffix over the fit stream, 6..=16 tokens, min 4; 10M smoke
+      legible locally but not prompt-coherent, order 24/floor 8 never fires; full-corpus run
+      cancelled as superseded. Refused as the coherence mechanism: a <=16-token suffix cannot
+      carry the older plot (`no_state_decoder_is_coherent16`)
+- [x] story plan: prompt-selected retrieved opening, cursor with four-token re-sync and eight-token
+      stall; fitted weight 0.3674 at 48.4M still salad, fixed weight 1.0 legible. Gate: retention
+      0.1761, late 0.0436, name late 0.2222, distinct-3 0.9922, copy-8 0.0000, 287.8 tok/s.
+      `plan_copy8 0.9550`, run 131.9 words: **retrieval-copy**, generation gate open
+- [x] short plan prime: span 64/128 cuts copy to 0.2788/0.6146 and the exact row drifts after the
+      prime; a 4-gram count model cannot continue a plot. The plan carries the paragraph
+- [ ] typed event plan: subject/verb/object state, the arm `no_state_factors_eventTape` names
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB
 - [x] disk reclaimed: laptop 82 GB free, box 99 GB free; store size is no longer the blocker
 - [ ] match expert: dropped (2-4 fires in 60; below falsifier)
-- [ ] retrieval expert: bag dropped; token-positional dropped; span read open
+- [x] retrieval expert: bag dropped; token-positional dropped (window re-read garbles)
+- [x] span read: story plan implemented as an expert; 10M smoke legible, 48.4M graded run open
 - [ ] position expert: token-level dropped; sentence-level open
 - [x] transformer arm: closed. The comparison is external, TinyStories-33M and nanochat; a local
       rerun adds no evidence and is not scheduled. The step-500 checkpoint at

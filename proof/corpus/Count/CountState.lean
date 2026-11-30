@@ -26,6 +26,13 @@ event order is strictly finer than the current one.
 * `no_state_decoder_is_coherent`, `no_state_function_outputs_both` — no state-only decoder is
   plot-coherent on both witnesses.
 * `no_state_factors_eventTape` — the event tape does not factor through the state.
+* `witness_state16`, `no_state_decoder_is_coherent16` — the same witness with a shared sixteen-token
+  tail: a base that reads the whole suffix-array context is still blind to older event order.
+* `SuffixRead.prob_sum` — the longest-match read `(count + alpha * base) / (total + alpha)` is a
+  distribution; `prob_eq_zero` — it cannot invent a successor the match never saw.
+* `PlanRead.prob_sum` — the prompt-selected plan expert `(held + alpha * base) / (mass + alpha)` is
+  a distribution; `PlanRead.prob_eq_zero` — a token no live plan names and the base rules out has
+  probability zero.
 * `exactRow_of_singleton` — a singleton exact row is a point mass.
 
 ## What this does not cover
@@ -34,13 +41,20 @@ event order is strictly finer than the current one.
   histogram update is `Apeiron.TokenKn.increment_swap_of_ne` in `Count/TokenKn.lean`; the cache's
   own bag property is by construction (`src/doc_cache.rs` stores counts, not positions).
 * `TokenKn::read_exact_view` is not an extraction root, so `exactRow` is the specification of the
-  read, not its extracted body.
+  read, not its extracted body. The read's `PairTable::get` consults a `HashMap` when a count
+  saturates at 255, and Aeneas does not model `std::collections::HashMap`; the extracted count
+  histogram (`ContextStat::increment`) is the integer core that is extracted.
+* `SuffixRead` and `PlanRead` are specifications of `examples/token_bank/suffix.rs` and
+  `story.rs`; the example crate is not an extraction root, so their Rust bodies are tested against
+  these theorems' shape, not extracted into them.
 * The theorems are about the conditioning state, not about the fitted weights, the tokenizer or
   the sampler. Another expert is covered only if it is a function of `(suffix, bag)`; `score` is
   the base-plus-cache case.
 -/
 
 noncomputable section
+
+open scoped BigOperators
 
 namespace Apeiron.CountState
 
@@ -173,6 +187,161 @@ theorem no_state_factors_eventTape :
   have h : eventTape P = eventTape Q := by
     rw [hf P, hf Q, witness_state]
   exact witness_plot h
+
+/-- A neutral non-event tail, sixteen tokens long: the suffix the suffix-array base reads. -/
+def neutral : List Token := List.replicate 16 stop
+
+/-- The two plotted prefixes with a shared sixteen-token tail. The suffix-array base sees only
+this tail; the events that distinguish the plots are earlier. -/
+def P16 : List Token := P ++ neutral
+def Q16 : List Token := Q ++ neutral
+
+theorem suffix_sixteen_P : suffix 16 P16 = neutral := by decide
+theorem suffix_sixteen_Q : suffix 16 Q16 = neutral := by decide
+
+theorem P16_perm_Q16 : P16.Perm Q16 := P_perm_Q.append_right neutral
+
+/-- **The long-suffix witness.** Even a base that reads the whole sixteen-token suffix gives the
+two plots the same conditioning state once the tail is shared. -/
+theorem witness_state16 : stateOf 16 P16 = stateOf 16 Q16 :=
+  stateOf_eq_of_perm P16_perm_Q16 (suffix_sixteen_P.trans suffix_sixteen_Q.symm)
+
+theorem plot_P16 : plot P16 = [draws, dies] := by decide
+theorem plot_Q16 : plot Q16 = [dies, draws] := by decide
+
+theorem witness_plot16 : plot P16 ≠ plot Q16 := by
+  rw [plot_P16, plot_Q16]
+  decide
+
+theorem coherent_P16 : coherent P16 = avenge := by
+  simp [coherent, plot_P16]
+
+theorem coherent_Q16 : coherent Q16 = mourn := by
+  simp [coherent, plot_Q16]
+
+/-- **No sixteen-token-suffix decoder is plot-coherent on both witnesses.** The suffix-array base
+is a function of at most sixteen trailing tokens; the witness's plot order is older than that, and
+the coherent continuation differs. The event tape, not a longer surface suffix, is the separating
+state. -/
+theorem no_state_decoder_is_coherent16
+    (d : State Token 16 → Token → ℝ)
+    (hP : IsPointMass (fun y => d (stateOf 16 P16) y) (coherent P16))
+    (hQ : IsPointMass (fun y => d (stateOf 16 Q16) y) (coherent Q16)) : False := by
+  have ha : d (stateOf 16 P16) avenge = 1 := by
+    simpa [coherent_P16] using hP.1
+  have ha' : d (stateOf 16 Q16) avenge = 1 := by
+    simpa [witness_state16] using ha
+  have hzero : d (stateOf 16 Q16) avenge = 0 := by
+    apply hQ.2
+    rw [coherent_Q16]
+    decide
+  rw [hzero] at ha'
+  norm_num at ha'
+
+/-- The successor table of a longest-suffix read: counts over the alphabet, the matched total, the
+caller's base distribution and the smoothing mass. -/
+structure SuffixRead (V : ℕ) where
+  counts : Fin V → ℕ
+  total : ℕ
+  base : Fin V → ℝ
+  alpha : ℝ
+
+namespace SuffixRead
+
+variable {V : ℕ}
+
+/-- The read `(count + alpha * base) / (total + alpha)`: the longest match's empirical successor
+distribution smoothed by the base. This is `SuffixRead::prob` in `examples/token_bank/suffix.rs`. -/
+def prob (r : SuffixRead V) (y : Fin V) : ℝ :=
+  ((r.counts y : ℝ) + r.alpha * r.base y) / ((r.total : ℝ) + r.alpha)
+
+/-- **The suffix read is a distribution.** If the base sums to one and the matched total is the sum
+of the successor counts, the smoothed read sums to one for any nonzero smoothing denominator. -/
+theorem prob_sum (r : SuffixRead V) (hbase : ∑ y, r.base y = 1)
+    (htotal : (r.total : ℝ) = ∑ y, (r.counts y : ℝ))
+    (hden : (r.total : ℝ) + r.alpha ≠ 0) :
+    ∑ y, r.prob y = 1 := by
+  have hnum : ∑ y, ((r.counts y : ℝ) + r.alpha * r.base y) =
+      (r.total : ℝ) + r.alpha := by
+    rw [Finset.sum_add_distrib, ← Finset.mul_sum, hbase, mul_one, ← htotal]
+  simp only [prob]
+  rw [← Finset.sum_div, hnum, div_self hden]
+
+/-- A token the match never saw and the base gives no mass has probability zero: smoothing cannot
+invent a successor. -/
+theorem prob_eq_zero (r : SuffixRead V) {y : Fin V} (hc : r.counts y = 0)
+    (hb : r.base y = 0) : r.prob y = 0 := by
+  simp [prob, hc, hb]
+
+end SuffixRead
+
+/-- One decode step's story plans: each plan's live flag, the token its cursor names, its rank
+weight, the caller's base over the alphabet and the smoothing mass. This is the state
+`StoryRead::prob` reads in `examples/token_bank/story.rs`, one entry per retrieved plan. -/
+structure PlanRead (V I : ℕ) where
+  alive : Fin I → Bool
+  next : Fin I → Fin V
+  weight : Fin I → ℝ
+  base : Fin V → ℝ
+  alpha : ℝ
+
+namespace PlanRead
+
+variable {V I : ℕ}
+
+/-- The weight a plan contributes while it is live. -/
+def liveWeight (r : PlanRead V I) (i : Fin I) : ℝ := if r.alive i then r.weight i else 0
+
+/-- The live mass that normalises the read. -/
+def mass (r : PlanRead V I) : ℝ := ∑ i, r.liveWeight i
+
+/-- The mass the live plans put on `y`: the plans whose cursor points at it. -/
+def held (r : PlanRead V I) (y : Fin V) : ℝ :=
+  ∑ i, if r.alive i ∧ r.next i = y then r.weight i else 0
+
+/-- The plan expert at `y`: the held mass smoothed over the base, split by the live mass. This is
+`StoryRead::prob`; when no plan is alive `mass` is zero and the read is the base. -/
+def prob (r : PlanRead V I) (y : Fin V) : ℝ :=
+  (r.held y + r.alpha * r.base y) / (r.mass + r.alpha)
+
+/-- Each live plan's weight is counted at exactly the token its cursor names, so the held masses sum
+to the live mass. -/
+theorem held_sum (r : PlanRead V I) : ∑ y, r.held y = r.mass := by
+  simp only [held, mass, liveWeight]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro i _
+  by_cases ha : r.alive i = true
+  · simp [ha]
+  · simp [ha]
+
+/-- **The plan read is a distribution.** If the base sums to one and the smoothing denominator is
+nonzero, the plan expert sums to one: a retrieved plan cannot break the mixture's normalisation. -/
+theorem prob_sum (r : PlanRead V I) (hbase : ∑ y, r.base y = 1)
+    (hden : r.mass + r.alpha ≠ 0) : ∑ y, r.prob y = 1 := by
+  have hnum : ∑ y, (r.held y + r.alpha * r.base y) = r.mass + r.alpha := by
+    rw [Finset.sum_add_distrib, ← Finset.mul_sum, hbase, mul_one, r.held_sum]
+  simp only [prob]
+  rw [← Finset.sum_div, hnum, div_self hden]
+
+/-- A token no live plan names and the base gives no mass has probability zero: the plan read
+cannot invent a successor. -/
+theorem prob_eq_zero (r : PlanRead V I) {y : Fin V} (hheld : r.held y = 0)
+    (hbase : r.base y = 0) : r.prob y = 0 := by
+  simp [prob, hheld, hbase]
+
+/-- **When every plan is dropped the expert is the base.** The live mass and the held mass are
+zero, so the read is the exact row for every token: a dead plan contributes nothing and cannot
+widen the base's support. -/
+theorem prob_of_all_dead (r : PlanRead V I) (hdead : ∀ i, r.alive i = false)
+    (halpha : r.alpha ≠ 0) (y : Fin V) : r.prob y = r.base y := by
+  have hmass : r.mass = 0 := by
+    simp [mass, liveWeight, hdead]
+  have hheld : r.held y = 0 := by
+    simp [held, hdead]
+  simp [prob, hmass, hheld, halpha]
+
+end PlanRead
 
 /-- The exact row: `count / total`, the read `TokenKn::read_exact_view` returns for the deepest
 observed context. -/

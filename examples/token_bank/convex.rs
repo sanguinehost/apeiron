@@ -122,6 +122,14 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut gen_attempts = 1usize;
     let mut gen_no_abstain = false;
     let mut gen_exact_base = false;
+    let mut gen_suffix = false;
+    let mut gen_suffix_order = 16usize;
+    let mut gen_suffix_floor = 6usize;
+    let mut gen_suffix_min = 4u32;
+    let mut gen_story = false;
+    let mut gen_story_span = 400usize;
+    let mut gen_story_alpha = 0.05f64;
+    let mut gen_story_weight: Option<f64> = None;
     let mut gen_prompt_weight = 0.0f64;
     let mut gen_prompt_file: Option<String> = None;
     let mut gen_out: Option<String> = None;
@@ -316,6 +324,14 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--attempts" => gen_attempts = value()?.parse()?,
             "--no-abstain" => gen_no_abstain = true,
             "--exact-base" => gen_exact_base = true,
+            "--suffix" => gen_suffix = true,
+            "--suffix-order" => gen_suffix_order = value()?.parse()?,
+            "--suffix-floor" => gen_suffix_floor = value()?.parse()?,
+            "--suffix-min" => gen_suffix_min = value()?.parse()?,
+            "--story" => gen_story = true,
+            "--story-span" => gen_story_span = value()?.parse()?,
+            "--story-alpha" => gen_story_alpha = value()?.parse()?,
+            "--story-weight" => gen_story_weight = Some(value()?.parse()?),
             "--prompt-weight" => gen_prompt_weight = value()?.parse()?,
             "--session" => session_path = Some(value()?.clone()),
             "--ttt" => ttt = true,
@@ -427,6 +443,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(count_attn)
         + usize::from(plan_k != 0)
         + usize::from(tape_order != 0)
+        + usize::from(gen_story)
         > MAX_EXPERTS
     {
         return Err(format!(
@@ -534,6 +551,42 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--exact-base changes the generation read; pass --prompt or --prompt-file".into(),
         );
     }
+    if gen_suffix
+        && (!(1..=crate::suffix::SUFFIX_MAX_ORDER).contains(&gen_suffix_order)
+            || gen_suffix_floor == 0
+            || gen_suffix_floor > gen_suffix_order
+            || gen_suffix_min == 0)
+    {
+        return Err(format!(
+            "--suffix-order 1..={}, --suffix-floor in 1..=order, --suffix-min positive",
+            crate::suffix::SUFFIX_MAX_ORDER
+        )
+        .into());
+    }
+    if gen_suffix && gen_prompt.is_none() && gen_prompt_file.is_none() {
+        return Err("--suffix changes the generation read; pass a prompt".into());
+    }
+    if gen_story
+        && (gen_story_span == 0
+            || gen_story_span > 1_000_000
+            || !(gen_story_alpha.is_finite() && gen_story_alpha > 0.0))
+    {
+        return Err("--story-span in 1..=1000000 and --story-alpha positive and finite".into());
+    }
+    if gen_story && gen_prompt.is_none() && gen_prompt_file.is_none() {
+        return Err("--story changes the generation read; pass a prompt".into());
+    }
+    if let Some(weight) = gen_story_weight {
+        if !(weight.is_finite() && (0.0..=1.0).contains(&weight)) {
+            return Err("--story-weight outside 0..=1".into());
+        }
+        if !gen_story {
+            return Err("--story-weight fixes the plan expert; pass --story".into());
+        }
+        if token_gate_flag {
+            return Err("--story-weight and --token-gate cannot own the mixture together".into());
+        }
+    }
     for (name, weight) in [
         ("--local-match-weight", gen_local_match_weight),
         ("--retrieval-weight", gen_retrieval_weight),
@@ -597,7 +650,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(low_rank_flag)
         + usize::from(long_head_flag)
         + usize::from(plan_k != 0)
-        + usize::from(tape_order != 0);
+        + usize::from(tape_order != 0)
+        + usize::from(gen_story);
     let names: Vec<String> = std::iter::once("base".to_string())
         .chain(std::iter::once("doc".to_string()))
         .chain(decay.iter().map(|tau| format!("decay {tau}")))
@@ -651,6 +705,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             None
         } else {
             Some(format!("tape {tape_order}"))
+        })
+        .chain(if gen_story {
+            Some(format!("story {gen_story_span}"))
+        } else {
+            None
         })
         .take(experts)
         .collect();
@@ -716,6 +775,16 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let content_mask = rare_mask(&token_freq, fit_tokens, 1000);
     let entity_mask = rare_mask(&token_freq, fit_tokens, 200);
     let story_offsets = story_starts(fit, &fit_ranges, &token_bytes);
+    let story_trace = if gen_story {
+        story_offsets.clone()
+    } else {
+        Vec::new()
+    };
+    let val_story = if gen_story {
+        story_starts(&val, &val_ranges, &token_bytes)
+    } else {
+        Vec::new()
+    };
     // A token that spells a chat role is document format. The block is a decoder control, like
     // top-k: it does not change any fitted count.
     let role_block: Vec<bool> = if gen_block_role {
@@ -733,17 +802,31 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     } else {
         Vec::new()
     };
-    let retrieval_index = if gen_retrieval_weight > 0.0 || gen_retrieval_position_weight > 0.0 {
-        Some(build_retrieval(
-            fit,
-            &fit_ranges,
-            gen_retrieval_buckets,
-            &content_mask,
-            story_offsets,
-            gen_retrieval_sparse,
-        ))
-    } else {
-        None
+    let retrieval_index =
+        if gen_retrieval_weight > 0.0 || gen_retrieval_position_weight > 0.0 || gen_story {
+            Some(build_retrieval(
+                fit,
+                &fit_ranges,
+                gen_retrieval_buckets,
+                &content_mask,
+                story_offsets,
+                gen_retrieval_sparse,
+            ))
+        } else {
+            None
+        };
+    let story_view = match (gen_story, retrieval_index.as_ref()) {
+        (true, Some(index)) => Some(StoryView {
+            index,
+            fit_stream: fit,
+            fit_ranges: &fit_ranges,
+            val_story: &val_story,
+            content: &content_mask,
+            k: gen_retrieval_k,
+            span: gen_story_span,
+            alpha: gen_story_alpha,
+        }),
+        _ => None,
     };
     println!(
         "vocab {vocab}, fit {:.1}M tokens, val {:.1}M tokens, experts {experts} ({names:?}), \
@@ -751,6 +834,22 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         fit_tokens as f64 / 1e6,
         val_tokens as f64 / 1e6
     );
+    let suffix_started = Instant::now();
+    let suffix_index = if gen_suffix {
+        let index = SuffixIndex::build(fit);
+        println!(
+            "suffix array: {} tokens, {} MB, order {}..={}, min {}, {:.1}s",
+            fit.len(),
+            fit.len() / 250_000,
+            gen_suffix_floor,
+            gen_suffix_order,
+            gen_suffix_min,
+            suffix_started.elapsed().as_secs_f64()
+        );
+        Some(index)
+    } else {
+        None
+    };
     let fit_docs: Vec<&[u32]> = fit_ranges.iter().map(|&(a, b)| &fit[a..b]).collect();
     let attn_started = Instant::now();
     let count_attn_read = if count_attn {
@@ -1017,6 +1116,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         count_attn_read.as_ref(),
         factors.low_rank.as_ref(),
         long_candidates,
+        story_view.as_ref(),
         &[[0.0; MAX_EXPERTS]],
         None,
         experts,
@@ -1079,6 +1179,28 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             }
             bucket_weights[bucket] = w;
         }
+    }
+    // A fixed weight keeps the plan a proper mixture member: the target mass goes to the plan and
+    // the remaining experts are renormalised, never blended after the mixture. The fitted weight
+    // optimises held-out bits; generation coherence and copy are a different objective, so the
+    // arm states the weight it used.
+    if let Some(target) = gen_story_weight {
+        let index = experts - 1;
+        let fitted = bucket_weights[0][index];
+        for w in &mut bucket_weights {
+            let rest: f64 = w[..experts].iter().sum::<f64>() - w[index];
+            if rest > 0.0 {
+                for k in 0..experts {
+                    if k != index {
+                        w[k] *= (1.0 - target) / rest;
+                    }
+                }
+            } else if target < 1.0 {
+                w[0] += 1.0 - target;
+            }
+            w[index] = target;
+        }
+        println!("story weight fixed at {target:.4} (fitted {fitted:.4})");
     }
     let token_gate = if token_gate_flag {
         if tune.features.len() != tune.rows.len() {
@@ -1150,6 +1272,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         count_attn_read.as_ref(),
         factors.low_rank.as_ref(),
         long_candidates,
+        story_view.as_ref(),
         &bucket_weights,
         token_gate.as_ref(),
         experts,
@@ -1322,6 +1445,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             count_attn_read.as_ref(),
             factors.low_rank.as_ref(),
             long_candidates,
+            story_view.as_ref(),
             w,
             None,
             experts,
@@ -1503,6 +1627,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_no_repeat,
                 true,
                 gen_exact_base,
+                suffix_index.as_ref(),
+                gen_suffix_order,
+                gen_suffix_floor,
+                gen_suffix_min,
+                gen_story.then_some((gen_story_span, gen_story_alpha)),
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index
@@ -1522,6 +1651,27 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             all.extend_from_slice(sampled);
             let text = gen_bpe.decode(&all)?;
             let cont = gen_bpe.decode(sampled)?;
+            // Training-copy is measured against the paragraph the plan followed, so the record
+            // carries the top retrieved opening beside the continuation.
+            let plan_field = if gen_story {
+                let top = retrieval_index.as_ref().and_then(|index| {
+                    let docs = index.top_k(&prompt_ids, &content_mask, 1);
+                    let &doc = docs.first()?;
+                    let (start, end) = fit_ranges[doc];
+                    let offset = *story_trace.get(doc)? as usize;
+                    if offset == 0 {
+                        return None;
+                    }
+                    let base = start.checked_add(offset)?;
+                    let stop = base.saturating_add(gen_story_span).min(end);
+                    (base < stop).then(|| gen_bpe.decode(&fit[base..stop]).ok())?
+                });
+                top.map_or_else(String::new, |plan| {
+                    format!(",\"plan\":{}", json_escape(&plan))
+                })
+            } else {
+                String::new()
+            };
             // Per-token pieces let the metrics harness map a token index to a character offset
             // without re-tokenizing the decoded text in another language.
             let pieces = sampled
@@ -1537,7 +1687,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 writer,
                 "{{\"i\":{index},\"seed\":{seed},\"prompt\":{},\"cont\":{},\"text\":{},\
                  \"pieces\":[{pieces}],\"bits\":{bits},\"sum_error\":{sum_error},\
-                 \"seconds\":{seconds},\"provenance\":\"{provenance}\"}}",
+                 \"seconds\":{seconds},\"provenance\":\"{provenance}\"{plan_field}}}",
                 json_escape(prompt),
                 json_escape(&cont),
                 json_escape(&text)
@@ -1739,6 +1889,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_no_repeat,
                 gen_no_abstain,
                 gen_exact_base,
+                suffix_index.as_ref(),
+                gen_suffix_order,
+                gen_suffix_floor,
+                gen_suffix_min,
+                gen_story.then_some((gen_story_span, gen_story_alpha)),
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index

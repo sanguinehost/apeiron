@@ -832,6 +832,21 @@ elab "#audit " id:ident : command => do
 #audit Apeiron.CountState.eventTape_separates
 #audit Apeiron.CountState.no_state_factors_eventTape
 #audit Apeiron.CountState.exactRow_of_singleton
+-- The suffix-array base reads at most sixteen trailing tokens, so the witness shares a sixteen-token
+-- neutral tail; the event order that decides the coherent continuation is older than the read.
+#audit Apeiron.CountState.witness_state16
+#audit Apeiron.CountState.witness_plot16
+#audit Apeiron.CountState.no_state_decoder_is_coherent16
+-- The longest-match read `(count + alpha * base) / (total + alpha)` is a distribution and cannot
+-- invent a successor the match never saw.
+#audit Apeiron.CountState.SuffixRead.prob_sum
+#audit Apeiron.CountState.SuffixRead.prob_eq_zero
+-- The prompt-selected plan read `(held + alpha * base) / (mass + alpha)` is a distribution, and a
+-- token no live plan names with no base mass has probability zero.
+#audit Apeiron.CountState.PlanRead.held_sum
+#audit Apeiron.CountState.PlanRead.prob_sum
+#audit Apeiron.CountState.PlanRead.prob_eq_zero
+#audit Apeiron.CountState.PlanRead.prob_of_all_dead
 
 #audit Sanguine.CountLMFloor.refine_gap_zero_of_kappa_sufficient
 #audit Sanguine.AttentionSpinor.attention_is_spinor_scan
