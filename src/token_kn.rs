@@ -130,6 +130,156 @@ impl ContextStat {
     }
 }
 
+/// The exact counts of the saturated head entries: an open-addressed `u64 → u32` table.
+///
+/// [`PairTable`] stores one byte per slot, with `255` marking a count that does not fit. The exact
+/// value lives here. The table is separate from the main probe because the head is small — the
+/// 48.4M-token 4-gram has 46k saturated entries against 52.4M pairs — and a `HashMap` there would
+/// pay bucket overhead on every level.
+///
+/// `occupied` is the state: `0` empty, `1` live, `2` deleted. A tombstone does not stop a probe;
+/// it is reused by the next insert and dropped by `grow`. Deletion exists because `set_at` can
+/// lower a count below 255 when a table is rebuilt or merged.
+#[derive(Clone, Debug)]
+struct HeadTable {
+    keys: Vec<u64>,
+    values: Vec<u32>,
+    occupied: Vec<u8>,
+    len: usize,
+    tombs: usize,
+}
+
+impl Default for HeadTable {
+    fn default() -> Self {
+        Self::with_slots(16)
+    }
+}
+
+impl HeadTable {
+    fn with_slots(slots: usize) -> Self {
+        let slots = slots.max(16);
+        Self {
+            keys: vec![0; slots],
+            values: vec![0; slots],
+            occupied: vec![0; slots],
+            len: 0,
+            tombs: 0,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn capacity(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// The home slot of `key`. The head is small, so a modulo keeps the probe in `u64`; the main
+    /// table's Lemire reduction is not needed at 46k entries.
+    #[inline]
+    fn index(&self, key: u64) -> usize {
+        let slots = self.keys.len() as u64;
+        (finalize(key) % slots) as usize
+    }
+
+    /// The exact count of `key`, `None` when absent.
+    fn get(&self, key: u64) -> Option<u32> {
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            match self.occupied[index] {
+                0 => return None,
+                1 if self.keys[index] == key => return Some(self.values[index]),
+                _ => {}
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        None
+    }
+
+    /// Set `key → value`, reusing a tombstone on the probe path and growing past 3/4 occupancy.
+    fn insert(&mut self, key: u64, value: u32) {
+        if (self.len + self.tombs + 1) * 4 > self.keys.len() * 3 {
+            self.grow();
+        }
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        let mut first_tomb = None;
+        for _ in 0..slots {
+            match self.occupied[index] {
+                0 => {
+                    let at = first_tomb.unwrap_or(index);
+                    self.keys[at] = key;
+                    self.values[at] = value;
+                    self.occupied[at] = 1;
+                    self.len += 1;
+                    if first_tomb.is_some() {
+                        self.tombs -= 1;
+                    }
+                    return;
+                }
+                1 if self.keys[index] == key => {
+                    self.values[index] = value;
+                    return;
+                }
+                2 if first_tomb.is_none() => first_tomb = Some(index),
+                _ => {}
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        // Every slot is live or a tombstone; the load check should have grown first.
+        self.grow();
+        self.insert(key, value);
+    }
+
+    /// Delete `key`, leaving a tombstone that does not break another key's probe.
+    fn remove(&mut self, key: u64) {
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            match self.occupied[index] {
+                0 => return,
+                1 if self.keys[index] == key => {
+                    self.occupied[index] = 2;
+                    self.len -= 1;
+                    self.tombs += 1;
+                    return;
+                }
+                _ => {}
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+    }
+
+    /// Double the slot count and reinsert every live key, dropping tombstones.
+    fn grow(&mut self) {
+        let slots = self.keys.len() * 2 + 1;
+        let keys = std::mem::take(&mut self.keys);
+        let values = std::mem::take(&mut self.values);
+        let occupied = std::mem::take(&mut self.occupied);
+        self.keys = vec![0; slots];
+        self.values = vec![0; slots];
+        self.occupied = vec![0; slots];
+        self.len = 0;
+        self.tombs = 0;
+        for index in 0..keys.len() {
+            if occupied[index] == 1 {
+                self.insert(keys[index], values[index]);
+            }
+        }
+    }
+}
+
 /// An open-addressed `u64 → u32` count table: **9 bytes per slot** (8-byte key, 1-byte count,
 /// head counts in `overflow`), against 12 for the wide form.
 ///
@@ -152,7 +302,7 @@ struct PairTable {
     /// count is in `overflow`. Saturation at 255 keeps the overflow to the top of the head, where
     /// a 4-bit code would have pushed millions of entries into it and spent more than it saved.
     codes: Vec<u8>,
-    overflow: std::collections::HashMap<u64, u32>,
+    overflow: HeadTable,
     len: usize,
 }
 
@@ -163,7 +313,7 @@ impl PairTable {
         Self {
             keys: vec![0; slots],
             codes: vec![0; slots],
-            overflow: std::collections::HashMap::new(),
+            overflow: HeadTable::with_slots(16),
             len: 0,
         }
     }
@@ -173,11 +323,11 @@ impl PairTable {
         self.len
     }
 
-    /// Resident bytes: the 8-byte keys, the 1-byte codes and the head overflow's capacity.
+    /// Resident bytes: the 8-byte keys, the 1-byte codes and the head table's three arrays.
     fn bytes(&self) -> usize {
         self.keys.len() * 8
             + self.codes.len()
-            + self.overflow.capacity() * (std::mem::size_of::<(u64, u32)>() + 1)
+            + self.overflow.capacity() * (8 + std::mem::size_of::<u32>() + 1)
     }
 
     /// The number of head entries held in `overflow`.
@@ -203,7 +353,7 @@ impl PairTable {
             }
             let key = self.keys[index];
             let value = if code == 255 {
-                self.overflow[&key]
+                self.overflow.get(key).unwrap_or(255)
             } else {
                 u32::from(code)
             };
@@ -229,7 +379,7 @@ impl PairTable {
     fn set_at(&mut self, index: usize, key: u64, value: u32) {
         if value < 255 {
             self.set_code(index, u8::try_from(value).expect("value below 255"));
-            self.overflow.remove(&key);
+            self.overflow.remove(key);
         } else {
             self.set_code(index, 255);
             self.overflow.insert(key, value);
@@ -257,7 +407,7 @@ impl PairTable {
                 return if code < 255 {
                     u32::from(code)
                 } else {
-                    self.overflow.get(&key).copied().unwrap_or(255)
+                    self.overflow.get(key).unwrap_or(255)
                 };
             }
             index += 1;
@@ -309,7 +459,7 @@ impl PairTable {
         let overflow = std::mem::take(&mut self.overflow);
         self.keys = vec![0; slots];
         self.codes = vec![0; slots];
-        self.overflow = std::collections::HashMap::new();
+        self.overflow = HeadTable::with_slots(16);
         self.len = 0;
         for (index, &key) in keys.iter().enumerate() {
             let code = codes[index];
@@ -319,7 +469,7 @@ impl PairTable {
             let count = if code < 255 {
                 u32::from(code)
             } else {
-                overflow[&key]
+                overflow.get(key).unwrap_or(255)
             };
             self.insert_here(key, count);
         }
@@ -347,7 +497,10 @@ impl PairTable {
                         self.set_code(index, 255);
                         self.overflow.insert(key, 255);
                     }
-                    _ => *self.overflow.entry(key).or_insert(255) += 1,
+                    _ => {
+                        let count = self.overflow.get(key).unwrap_or(255);
+                        self.overflow.insert(key, count.saturating_add(1));
+                    }
                 }
                 return;
             }
@@ -370,7 +523,7 @@ impl PairTable {
             let count = if code < 255 {
                 u32::from(code)
             } else {
-                self.overflow.get(&key).copied().unwrap_or(255)
+                self.overflow.get(key).unwrap_or(255)
             };
             visit(key, count);
         }
@@ -1774,36 +1927,57 @@ impl TokenKn {
             .map(|reads| reads[view.depth_max])
     }
 
-    /// The exact conditional of `token` after the deepest observed context in `view`.
+    /// The exact conditional's integer read: `(count, total)` at the deepest observed context.
     ///
     /// The exact cut is the count row itself: at the deepest level whose context total reaches the
-    /// fold's `min_total`, the read is `count / total`, with no discount and no interpolation. A
-    /// successor the context never saw reads zero. A context the table does not hold backs off to
-    /// the next shorter level, and a context with no observed level reads the continuation unigram,
-    /// the same base [`TokenKn::reads_view`] uses.
+    /// fold's `min_total`, the row is `count / total`, with no discount and no interpolation. A
+    /// successor the context never saw has count zero. A context the table does not hold backs off
+    /// to the next shorter level, and a context with no observed level reads the continuation
+    /// unigram, the same base [`TokenKn::reads_view`] uses.
     ///
-    /// This is a sampling read, not a likelihood. On held-out text a zero successor of a seen
-    /// context makes the cross-entropy unbounded; use [`TokenKn::read_view`] for the smoothed read.
+    /// The `f64` division lives in [`TokenKn::read_exact_view`] so this body — the count selection
+    /// and the table probe — is an integer fragment Aeneas translates. `total` is zero only for an
+    /// unfitted fold, where the caller's probability is zero.
     ///
     /// # Complexity
     ///
     /// `O(order)` expected time, one count read at the deepest observed level.
     #[must_use]
-    pub fn read_exact_view(&self, view: &KnView, token: u32) -> Option<f64> {
+    pub fn read_exact_count(&self, view: &KnView, token: u32) -> Option<(u64, u64)> {
+        self.read_exact_count_at(view, token, usize::MAX)
+    }
+
+    /// [`TokenKn::read_exact_count`] starting no deeper than `depth_cap`.
+    ///
+    /// The exact row at a shallower depth has wider support: a 4-gram context at `Assistant:` may
+    /// hold only a handful of openings, while its 2-gram row holds the vocabulary of every prompt
+    /// continuation. The cap is a read dial, not a second table; the row is still exact.
+    ///
+    /// # Complexity
+    ///
+    /// `O(order)` expected time, one count read at the deepest observed level at or below the cap.
+    #[must_use]
+    pub fn read_exact_count_at(
+        &self,
+        view: &KnView,
+        token: u32,
+        depth_cap: usize,
+    ) -> Option<(u64, u64)> {
         if token >= self.vocab {
             return None;
         }
-        for depth in (1..=view.depth_max).rev() {
+        let mut depth = view.depth_max.min(depth_cap);
+        while depth >= 1 {
             let stat = view.stat[depth];
-            if stat.total < self.min_total {
-                continue;
+            if stat.total >= self.min_total {
+                let level = &self.shards[shard_of(view.keys[depth], self.shard_mask)][depth];
+                let seen = table_get(
+                    &level.counts,
+                    entry_key(view.keys[depth], token, self.keying),
+                );
+                return Some((u64::from(seen), u64::from(stat.total)));
             }
-            let level = &self.shards[shard_of(view.keys[depth], self.shard_mask)][depth];
-            let seen = table_get(
-                &level.counts,
-                entry_key(view.keys[depth], token, self.keying),
-            );
-            return Some(f64::from(seen) / f64::from(stat.total));
+            depth -= 1;
         }
         let (count, total) = if self.cont_total > 0 {
             (u64::from(self.cont[token as usize]), self.cont_total)
@@ -1814,6 +1988,30 @@ impl TokenKn {
                 u64::try_from(self.total).unwrap_or(0),
             )
         };
+        Some((count, total))
+    }
+
+    /// The exact conditional of `token` after the deepest observed context in `view`.
+    ///
+    /// This is a sampling read, not a likelihood. On held-out text a zero successor of a seen
+    /// context makes the cross-entropy unbounded; use [`TokenKn::read_view`] for the smoothed read.
+    ///
+    /// # Complexity
+    ///
+    /// `O(order)` expected time, one count read at the deepest observed level.
+    #[must_use]
+    pub fn read_exact_view(&self, view: &KnView, token: u32) -> Option<f64> {
+        self.read_exact_view_at(view, token, usize::MAX)
+    }
+
+    /// [`TokenKn::read_exact_view`] starting no deeper than `depth_cap`.
+    ///
+    /// # Complexity
+    ///
+    /// `O(order)` expected time.
+    #[must_use]
+    pub fn read_exact_view_at(&self, view: &KnView, token: u32, depth_cap: usize) -> Option<f64> {
+        let (count, total) = self.read_exact_count_at(view, token, depth_cap)?;
         Some(if total == 0 {
             0.0
         } else {

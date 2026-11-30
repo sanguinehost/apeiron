@@ -778,6 +778,16 @@ Artifacts: `bench/runs/wp-story/` — `wp_story_o48_s{1,2,3}.jsonl` (fitted weig
 `wp_story_o48_w1_s{1,2,3}.jsonl` (fixed weight) with their logs, `wp_prime{64,128}_o48_s1.jsonl`,
 and `rss.log`. The fixed arm adds `--story-weight 1.0` to the command above.
 
+### Diagnostic: is there a legible non-verbatim cursor weight?
+
+The fitted 0.37 blend is salad and the fixed 1.0 is copy. This diagnostic sweeps the cursor weight
+and the two bag experts that already exist, seed 1, 20 dev prompts, 200 tokens, same table and
+command. It is a diagnostic, not a graded arm: the statistic is the text plus `plan_copy8`, and the
+falsifier for a candidate is text that is not legible or `plan_copy8 >= 0.5`. Configurations:
+cursor 0.70/0.85/0.95; prompt bag 0.10 and retrieval bag 0.10 without the cursor; prompt bag 0.10
+with cursor 0.80. A cursor configuration that is legible with `plan_copy8 < 0.5` becomes the next
+graded arm; otherwise the cursor is recorded as a copy dial with no legible non-copy point.
+
 The next mechanism is the typed event plan (subject, verb, object), which is the state the
 `no_state_factors_eventTape` theorem names. It is not built: the tokenizer has no parser and the
 arm needs a typed-event extractor before it can be a mixture expert. The retrieval arm is the
@@ -829,3 +839,43 @@ legibility baseline it must beat on copy.
       (TinyStories), `blind_wp_ledger_vs_tiny33.html` (WP); owner not yet judged
 - [ ] scene (Phase 2): 1000 tokens at 319 tok/s, 1778 MiB; generated, no plot (the key gap)
 - [ ] restart with the fixed 50 test prompts only after config and gates are fixed
+
+## Plan-content read (pre-registered)
+
+The cursor expert copies because its successor distribution is the plan's next token, not the
+row's. The content read instead tilts the exact row itself:
+`p(y) = p0(y) · (1 + beta · bag(y)/total) / Z`, where `bag(y)` is the rank-weighted count of `y`
+in the live plans' next `window` tokens and `Z = 1 + beta · Σ p0 · bag/total`. The support is the
+row's, so a token the exact table rules out stays at zero. A plan schedule advances one plan token
+per output token, independent of whether the row matched it; the plan proposes content, the row
+disposes.
+
+Statistic: `plan_copy8` (`bench/tools/plan_copy.py`), retention and distinct-3
+(`bench/tools/prose_metrics.py`), annotated name late (`bench/tools/entity_metrics.py`), plus a
+read of the text. Arms: fixed story weight 1.0, `--story-span 400`, seed 1, 20 dev prompts, 200
+tokens; beta 0.5/1/2/4 at window 16, beta 2 at window 8, on the repaired corpus
+(`wp_train_fixed.tok`). A candidate is legible and `plan_copy8 < 0.50`; the phase-1 target is
+`< 0.15`. Falsifier: if every arm is illegible or `plan_copy8 >= 0.50`, the row-tilt mechanism is
+refused and the next mechanism is the typed event plan.
+
+## Sentence openers: the arm that reads
+
+The content read's window was the wrong unit. At `Assistant:` the row's support is generic
+openers; the plan's content is not in it, so the tilt reweights only generic words (the
+full-depth grid: `plan_copy8` 0.0000–0.0003, base-like text). The noun-slot read fires only after
+a determiner, and the anchor read fired 15 times in 200 tokens and left the predicates generic.
+The unit that works is the **sentence opening**: force at most four plan tokens at a sentence
+boundary, gated by the exact row's depth-1 successor, and let the row write the rest. The forced
+span is the context the row continues from, so the plan's topic survives into the sentence.
+
+With the entity ledger at interval 40 and `--kn-deep-min-total 2`, the arm passes the phase-1
+quality gates and the 2 GiB gate: retention 0.205, late retention 0.139, annotated name late
+1.000, distinct-3 0.9964, copy-8 0.0000, `plan_copy8` 0.0005 (longest run 5.72 words), inference
+peak 1366.2 MiB `VmRSS` / 1362.3 MiB `RssAnon`, 313 tok/s generation. `min_total` 2 drops
+singleton contexts, the memory bulk, for 0.0027 b/B. The full table and commands are in
+[`2026-12-01-open4-arm.md`](2026-12-01-open4-arm.md).
+
+The arm is sentence-coherent, not story-coherent. The clause stitch remains the only arm that
+reads as a paragraph, and it is extractive: it emits the plan's clauses at punctuation boundaries
+(`plan_copy8` 0.0513, longest run 10.85 words) and is refused as generation. The blind page
+`blind-open4-vs-o5.html` is prepared; the owner has not judged it.

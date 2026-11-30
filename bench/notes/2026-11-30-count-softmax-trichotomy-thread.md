@@ -799,7 +799,8 @@ one, the plan is legible for the whole 200-token protocol:
 The paragraph is coherent and it is the training story: 95.5% of continuation 8-grams are the
 plan's, the first sixteen words match in order, and the longest run is 132 words. Inference peaks
 at **1,764.0 MiB `VmRSS` / 1,760.2 MiB `RssAnon`** after the score pass frees the tune rows
-(`/tmp/rss_after.py`, marker `cap 3:`); the whole run's `VmHWM` is 2,242.5 MiB, the tune and table
+(`bench/tools/rss_after.py`, marker `cap 3:`; command and output in
+`bench/runs/wp-story/rss_after.txt`); the whole run's `VmHWM` is 2,242.5 MiB, the tune and table
 build included, the same figure as the exact-row control's 2,233 MiB. The pre-registered
 falsifier fires; the arm is **retrieval-copy**, not generation. Shortening the plan does not buy
 non-copied coherence: spans 64 and 128 cut plan-copy to 0.2788 and 0.6146, and the exact row drifts
