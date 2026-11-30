@@ -604,6 +604,37 @@ ledger keeps `Elon Musk` in the text every 40 tokens; the 4-gram read supplies g
 (`Elon Musk is actually a small child`, `Elon Musk is convinced that we live in a world`), not a
 plot. The scene gate stays red.
 
+## Exact row generation base
+
+The fit is the exact table; the generation base was still the discounted KN interpolation
+(`TokenKn::read_view`). `--exact-base` reads the exact row of the deepest observed context,
+`c(x,y)/c(x)`, with no discount, zero on an unobserved successor, and a context-level backoff to
+the next shorter row. `TokenKn::read_exact_view` is the read; it is a sampling read, not a
+likelihood (an unseen successor of a seen context has zero mass).
+
+```sh
+token_bank convex ... --exact-base --prompt-file ~/corpus/wp20dev.txt --gen 200 \
+  --temp 0.7 --top-k 50 --seed <1..3> --no-abstain --block-role \
+  --ledger --ledger-interval 40 --out ~/corpus/wp_exact_base_o4_s<seed>.jsonl
+```
+
+| quantity | KN base | exact row |
+|---|---:|---:|
+| retention, seed 1 / 2 / 3 | 0.1578 / 0.1431 / 0.1266 | **0.1647 / 0.2005 / 0.1533** |
+| retention, mean | 0.1425 | **0.1728** |
+| late retention | 0.1005 | **0.1393** |
+| annotated name late | 0.800 | **0.9333** |
+| distinct-3 / copy-8 | 0.9889 / 0.000 | 0.9955 / 0.000 |
+| generation, 3 seeds | 306.5 tok/s | 286.6 tok/s |
+| val b/B, base / mix | 1.6424 / 1.6103 | unchanged |
+
+All three seeds clear the 0.147 human mean, and the mean gains **+0.0303**. The text is still word
+salad: the Elon Musk prompt produces `Elon Musk's emails`, `Elon Musk is actually a stranded
+alien`, and `stream video back to Earth`, but no plot. The retention, late and name gates are green;
+the coherence gate is not measured by them and the blind preference is unread. The exact row is a
+harder key on observed contexts, not a soft key; the next lever is `--long-head`, the document's own
+exact longest-suffix match.
+
 ## Status
 
 - [x] normalized corpus and baseline
@@ -611,6 +642,8 @@ plot. The scene gate stays red.
 - [x] human ceiling measured; absolute 0.60 gates replaced by human-relative gates (owner)
 - [x] exact table: order-4 full table, 551 MB, 1.6424 b/B, 1.78 GiB inference; 3-seed retention
       0.1425 (below the 0.147 human mean)
+- [x] exact row generation base: 3-seed retention **0.1728** (all seeds >= 0.147), late 0.1393,
+      name late 0.9333; text still word salad, so the coherence gate is open
 - [x] block-role decoder control (role escape 0.387 -> 0.000)
 - [x] rare-cue retrieval index (top-1 Jaccard 0.016 -> 0.098)
 - [x] entity ledger: annotated name late 0.80-1.00, retention at human mean, RSS 1.16 GiB

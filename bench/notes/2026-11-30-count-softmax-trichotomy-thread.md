@@ -455,6 +455,68 @@ settled at 3.6514 bits/token against the CP fit's 6.5031 (§6.7); the open gap i
 read. Record:
 `bench/notes/2026-12-01-paragraph-goal.md`, "Exact table".
 
+### 6.9 Pre-registration: the exact row as the generation base
+
+The fit is settled; the paragraph gate is not. The generation base is `TokenKn::read_view`, the
+discounted KN interpolation. This arm replaces it with `TokenKn::read_exact_view`, the exact row of
+the deepest observed context: `c(x,y)/c(x)` with no discount, zero on an unobserved successor, and
+a context-level backoff to the next shorter level when the context is not in the table.
+
+- **Statistic.** WP 20 dev prompts x 3 seeds, 200 tokens, temp 0.7, top-k 50, the same order-4
+  full table, mixture and ledger interval 40. Retention, late retention, annotated name late,
+  distinct-3, copy-8; the text; and the generation distribution's sum error.
+- **Threshold.** Mean retention over the 3 seeds **>= 0.147**, the human mean the smoothed base
+  missed at 0.1425. The other paragraph gates are unchanged.
+- **Falsifier.** Mean retention < 0.147, or no seed at or above 0.147, or the sum error above
+  `1e-6` (the exact row zeroes the smoothed prior the other experts interpolate, so the mixed
+  distribution may not sum to one; the sampler renormalises, but a large error means the read is
+  not a probability and is refused as a read). Word salad is recorded as a qualitative failure.
+- **Control.** The same command without `--exact-base` is the 3-seed KN result already recorded:
+  retention 0.1425 (0.1578 / 0.1431 / 0.1266), late 0.1005, name 0.800.
+- **b/B.** The exact row has no finite held-out density: an unseen successor of a seen context
+  reads zero. The val b/B stays the smoothed KN read and is not this arm's statistic; quoting
+  1.6424 as the exact arm's b/B would be wrong. This replaces the earlier "b/B worse by 0.10"
+  clause before the run, for that reason.
+- **Scope.** One change: the generation base read. The table, fit, tune and mixture weights are
+  untouched. The fixed 50 test prompts stay unused.
+
+### 6.10 Result: the exact row clears retention, not coherence
+
+The pre-registered run (same table, same mixture, same prompts; only `--exact-base` added):
+
+| quantity | KN base | exact row | delta |
+|---|---:|---:|---:|
+| retention, seeds 1/2/3 | 0.1578 / 0.1431 / 0.1266 | **0.1647 / 0.2005 / 0.1533** | +0.0069 / +0.0574 / +0.0267 |
+| retention, mean | 0.1425 | **0.1728** | **+0.0303** |
+| late retention | 0.1005 | **0.1393** | +0.0388 |
+| annotated name late | 0.800 | **0.9333** | +0.1333 |
+| distinct-3 | 0.9889 | 0.9955 | +0.0066 |
+| copy-8 | 0.000 | 0.000 | 0 |
+| entity persist / entities | 0.0833 / 0.5500 | 0.0667 / 0.6667 | -0.0166 / +0.1167 |
+| generation, 3 seeds | 306.5 tok/s | 286.6 tok/s | -19.9 |
+| sum error | 0 | 0 | 0 |
+
+All three seeds clear the 0.147 human mean, so the threshold is met on the mean and on every seed.
+The fit, tune and score are identical to the control (`1.6424` base, `1.6103` mix, `w [0.9359,
+0.0187, 0.0241, 0.0212]`), which is the point: the row changes the sample, not the likelihood.
+The sum error is zero because a context row sums to one, so the experts that interpolate `p0` stay
+normalised.
+
+The text is still word salad. The Elon Musk/Prometheus prompt on seed 1:
+
+```text
+" I just wished you could understand nary' a word he'd grown to accept the weirdness of it. It's a
+little kill-switch lurking in the shadows, "Did you really think I am. Elon Musk's emails and found
+out that I was being honest, I was on the phone with Ellie. ... Elon Musk is actually a stranded
+alien who " looked like hell.
+```
+
+It follows the prompt's topic more than the KN base (`Elon Musk's emails`, `stranded alien`,
+`stream video back to Earth`) and keeps the entity at 0.9333, but it has no plot. The numeric
+paragraph gate is green; the coherence gate is not measured by it and the blind preference is
+unread. The exact row is a better *key* on observed contexts, not a soft key; the remaining lever is
+the long/span head (`--long-head`), which is the document's own exact longest-suffix match.
+
 ## 7. Next actions
 
 1. The cut is measured (§6.7): exact table **3.6514** bits/token against CP **6.5031**; low-rank

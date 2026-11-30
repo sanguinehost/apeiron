@@ -112,6 +112,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut gen_no_repeat = 0usize;
     let mut gen_attempts = 1usize;
     let mut gen_no_abstain = false;
+    let mut gen_exact_base = false;
     let mut gen_prompt_weight = 0.0f64;
     let mut gen_prompt_file: Option<String> = None;
     let mut gen_out: Option<String> = None;
@@ -296,6 +297,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--no-repeat" => gen_no_repeat = value()?.parse()?,
             "--attempts" => gen_attempts = value()?.parse()?,
             "--no-abstain" => gen_no_abstain = true,
+            "--exact-base" => gen_exact_base = true,
             "--prompt-weight" => gen_prompt_weight = value()?.parse()?,
             "--session" => session_path = Some(value()?.clone()),
             "--ttt" => ttt = true,
@@ -481,6 +483,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if gen_prompt.is_some() && gen_prompt_file.is_some() {
         return Err("--prompt and --prompt-file are exclusive".into());
+    }
+    if gen_exact_base && gen_prompt.is_none() && gen_prompt_file.is_none() {
+        return Err(
+            "--exact-base changes the generation read; pass --prompt or --prompt-file".into(),
+        );
     }
     for (name, weight) in [
         ("--local-match-weight", gen_local_match_weight),
@@ -1374,6 +1381,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 0,
                 gen_no_repeat,
                 true,
+                gen_exact_base,
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index
@@ -1607,6 +1615,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 gen_show_top,
                 gen_no_repeat,
                 gen_no_abstain,
+                gen_exact_base,
                 gen_prompt_weight,
                 gen_local_match_weight,
                 retrieval_index
