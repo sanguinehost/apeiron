@@ -7,11 +7,11 @@ per-part attribution below. Host: OVH box (AMD EPYC-Milan, 8 vCPU, 2.4 GHz, 32 G
 AVX-512, no AVX-VNNI), `APEIRON_THREADS=8`, i8 KV carrier, 128 greedy tokens. Result: with both
 engines interleaved in both positions over four runs, llama.cpp at `049326a` decodes
 `Qwen3-8B-Q4_K_M` at **18.06 tok/s** (17.68 / 18.19 / 18.23 / 18.14) and the 1.00 b/w pack at
-**16.21** (16.29 / 16.34 / 16.19 / 16.00), **1.115× faster**. The pack's two changes are the greedy
+**16.21** (16.29 / 16.34 / 16.19 / 16.00), **1.114× faster**. The pack's two changes are the greedy
 head's default moving from the bit-plane argmax to the dense `Q8_0` reader and the blocked sign
 reader taking the equal-scale runs its `CodeTerms` already computed; together they measure
 **11.64 → 16.19 tok/s (1.392×)** on the same tree in the pair2b window, and the pack's gap to
-llama.cpp narrows from **1.59×** (Dec-1 pair, 16.62 / 10.44) to **1.115×**. The arithmetic is
+llama.cpp narrows from **1.59×** (Dec-1 pair, 16.62 / 10.44) to **1.114×**. The arithmetic is
 unchanged — the head returns the same argmax and the reader is bit-equal to its twin — so no quality
 or rate number moves. This receipt closes no criterion: 16.21 is **81%** of T1's 20 tok/s, the box is
 not the target device, and the measured head and KV excesses (9.4 ms at llama.cpp's average rate)
@@ -199,7 +199,7 @@ because it wins both orders and the arithmetic is identical.
 fold fell 19.4% and the head 64.3% between the windows, and the head's share fell from 28.6% to
 14.3%.
 
-## 6. Where the 1.115× lives
+## 6. Where the 1.114× lives
 
 Both engines, per-token bytes and the measured wall:
 
@@ -217,7 +217,7 @@ Both engines, per-token bytes and the measured wall:
 llama.cpp's 4.947 GB at 89.3 GB/s accounts for its whole wall, so 89.3 is its average rate. The
 pack's per-part rates are not uniform: the fold is **18.9 GB/s** (issue-bound at 8.66 terms/cycle),
 the head 70.5, the attention 15.5 (compute-bound; its AVX2 body runs eight-position tiles and eight
-independent dot chains, ~1.1 uops per term). The fold's 8.66 terms/cycle is per core. The 61.71 ms wall is the four untraced 128-token runs;
+independent dot chains, ~1.1 uops per term). The 61.71 ms wall is the four untraced 128-token runs;
 the KV row and the fold are the 8-step traced split (`final-split/`, 67.38 ms with trace overhead),
 and the head row is the separate 8-step head A/B (`head-ab/bp0.log`, 66.47 ms). Charging both
 engines' head and KV at llama.cpp's average 89.3 GB/s isolates the two structural losses:
