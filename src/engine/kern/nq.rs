@@ -716,7 +716,8 @@ impl<'a> CodeTerms<'a> {
     /// The quantized selection of `rows` factor rows against this activation: row `r` reads
     /// `words[r·stride..]`. `true` when every row is served; `false` when the reader cannot serve
     /// `len`, which leaves the caller on its per-row entry. On `false` a prefix of `out` may hold
-    /// rows already folded, so the caller must not read `out`.
+    /// rows already folded, so the caller must not read `out`. The vector body serves the full
+    /// length `len == n`; a shorter `len` is served by the per-row twin, which stops at `len`.
     ///
     /// # Complexity
     ///
@@ -731,7 +732,8 @@ impl<'a> CodeTerms<'a> {
         out: &mut [i64],
     ) -> bool {
         let blocks = len.div_ceil(32);
-        if self.codes.len() < blocks.saturating_mul(32)
+        if len > self.n
+            || self.codes.len() < blocks.saturating_mul(32)
             || self.shift_vecs.len() < blocks
             || stride < blocks
         {
@@ -744,7 +746,9 @@ impl<'a> CodeTerms<'a> {
             return false;
         }
         #[cfg(target_arch = "x86_64")]
-        if self.vector {
+        // The vector body reads full 32-lane blocks, so a shorter `len` whose final word carries
+        // bits past it would fold codes the twin never reaches; the twin serves that length.
+        if self.vector && len == self.n {
             // SAFETY: `vector` names AVX2; the length, row-span, shift and code bounds were
             // checked above; `shift_vecs` and `scales` cover `blocks`; and `CodeTerms::new`
             // admitted only a lane sum inside `i32` and a total inside `i64`, per row.
@@ -758,6 +762,7 @@ impl<'a> CodeTerms<'a> {
                     stride,
                     rows,
                     len,
+                    self.group,
                     out,
                 )
             }
@@ -1447,18 +1452,24 @@ fn code_select_rows_twin(
 /// per 32-term block and folded against every row's word before the next block. The per-row
 /// arithmetic is [`code_select_avx2`]'s, block for block, so each row's total is unchanged; only
 /// the code load and the shift load are shared, and the constants are built once per block.
+/// When `group >= 2` every run of `group` equal-scale blocks folds its pair sums in `i16` and
+/// pays one `vpmaddwd`/`vpsllvd`/`vpaddd` per row per run instead of one per block, the same
+/// nesting [`code_select_row_c_avx2`] uses; a tail shorter than the run keeps the per-block
+/// chain.
 ///
 /// # Complexity
 ///
-/// `O(rows·len)` terms: `len/32` blocks of one code load, one shift load and `rows·9` vector
-/// operations, then one horizontal fold per row. `O(rows)` space: `R` accumulators in registers.
+/// `O(rows·len)` terms: `len/32` blocks of one code load, one word expansion and one
+/// `vpmaddubsw`/`vpaddw` per row, one shift load and three vector operations per row per run,
+/// then one horizontal fold per row. `O(rows)` space: `R` accumulators in registers.
 ///
 /// # Safety
 ///
 /// The host CPU supports AVX2; `len <= codes.len()`; every row's words cover `len` bits at
-/// `words[r·stride..]`; `shift_vecs` and `scales` cover `len.div_ceil(32)` blocks; `R ≤
-/// NQ_BLOCK_MAX` and `out.len() >= R`; and the [`CodeTerms::new`] bounds hold, so every lane shift
-/// and each row's total are exact.
+/// `words[r·stride..]`; `shift_vecs` and `scales` cover `len.div_ceil(32)` blocks; `group` is
+/// `1` or a run of equal scales with `2·127·group ≤ 32767`; `R ≤ NQ_BLOCK_MAX` and
+/// `out.len() >= R`; and the [`CodeTerms::new`] bounds hold, so every lane shift and each row's
+/// total are exact.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 #[allow(
@@ -1474,13 +1485,14 @@ unsafe fn code_select_block_avx2<const R: usize>(
     words: &[u32],
     stride: usize,
     len: usize,
+    group: usize,
     out: &mut [i64],
 ) -> Option<()> {
     use std::arch::x86_64::{
-        __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_castsi256_si128,
-        _mm256_cvtepi32_epi64, _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_madd_epi16,
-        _mm256_maddubs_epi16, _mm256_min_epu8, _mm256_set1_epi16, _mm256_set1_epi32,
-        _mm256_set1_epi8, _mm256_setr_epi32, _mm256_setr_epi8, _mm256_setzero_si256,
+        __m256i, _mm256_add_epi16, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256,
+        _mm256_castsi256_si128, _mm256_cvtepi32_epi64, _mm256_extracti128_si256,
+        _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_set1_epi16,
+        _mm256_set1_epi32, _mm256_setr_epi32, _mm256_setr_epi8, _mm256_setzero_si256,
         _mm256_shuffle_epi8, _mm256_sllv_epi32, _mm256_srlv_epi32, _mm_add_epi64,
         _mm_cvtsi128_si64, _mm_unpackhi_epi64,
     };
@@ -1499,10 +1511,56 @@ unsafe fn code_select_block_avx2<const R: usize>(
         0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 12, 12, 0, 0, 0, 0, 4, 4, 4, 4, 8, 8, 8, 8, 12,
         12, 12, 12,
     );
-    let one = _mm256_set1_epi8(1);
+    // The AND leaves one of `1, 2, 4, 8` (or zero) per byte. A 16-entry byte shuffle maps any
+    // set bit to one, replacing the compare-and-mask pair the backend emits for `min(x, 1)` with
+    // one shuffle-port op; the selector is the same 0/1 byte either way.
+    let one_at = _mm256_setr_epi8(
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1,
+    );
     let ones = _mm256_set1_epi16(1);
+    // A run of equal scales folds its pair sums in `i16` and shifts once. `uniform_group`
+    // admitted every aligned run only when `254·run ≤ 32767`, so no lane leaves `i16`; the `i32`
+    // accumulator's bound is `CodeTerms::new`'s, run or no run. The final aligned run may be
+    // shorter than `group`; it is still one scale, so it folds as its own run.
+    let run = if group >= 2 && group <= blocks {
+        group
+    } else {
+        1
+    };
     let mut acc = [_mm256_setzero_si256(); R];
     let mut b = 0usize;
+    while run >= 2 && b < blocks {
+        let take = run.min(blocks - b);
+        if take < 2 {
+            break;
+        }
+        // SAFETY: the run's blocks share one scale, so the first block's shift vector is the
+        // run's; `b + take <= blocks` covers every shift vector and code plane below.
+        let sv = unsafe { _mm256_loadu_si256(shift_vecs.as_ptr().add(b).cast::<__m256i>()) };
+        let mut r = 0usize;
+        while r < R {
+            let mut pair = _mm256_setzero_si256();
+            let mut k = 0usize;
+            while k < take {
+                // SAFETY: `b + k < blocks`, `codes` covers `blocks·32` bytes, and the span check
+                // above covers `r·stride + b + k`.
+                let plane = unsafe {
+                    _mm256_loadu_si256(codes.as_ptr().add((b + k) * 32).cast::<__m256i>())
+                };
+                let word = unsafe { *words.get_unchecked(r * stride + b + k) };
+                let spread = _mm256_srlv_epi32(_mm256_set1_epi32(word.cast_signed()), bit_at);
+                let nibble = _mm256_shuffle_epi8(spread, repeat);
+                let select = _mm256_shuffle_epi8(one_at, _mm256_and_si256(nibble, digit_mask));
+                pair = _mm256_add_epi16(pair, _mm256_maddubs_epi16(select, plane));
+                k += 1;
+            }
+            let part = _mm256_madd_epi16(pair, ones);
+            acc[r] = _mm256_add_epi32(acc[r], _mm256_sllv_epi32(part, sv));
+            r += 1;
+        }
+        b += take;
+    }
     while b < blocks {
         // SAFETY: `b < blocks = ceil(len/32)`, `codes` covers `blocks·32` bytes with zeros past
         // `len`, and `shift_vecs` covers every block, so both loads read inside their own block.
@@ -1515,9 +1573,7 @@ unsafe fn code_select_block_avx2<const R: usize>(
             let word = unsafe { *words.get_unchecked(r * stride + b) };
             let spread = _mm256_srlv_epi32(_mm256_set1_epi32(word.cast_signed()), bit_at);
             let nibble = _mm256_shuffle_epi8(spread, repeat);
-            // The masked byte holds exactly one of `1, 2, 4, 8` (or zero), so `min(x, 1)` is the
-            // same selector as the table it replaces, on an ALU port instead of a shuffle port.
-            let select = _mm256_min_epu8(_mm256_and_si256(nibble, digit_mask), one);
+            let select = _mm256_shuffle_epi8(one_at, _mm256_and_si256(nibble, digit_mask));
             let pair = _mm256_maddubs_epi16(select, plane);
             let part = _mm256_madd_epi16(pair, ones);
             acc[r] = _mm256_add_epi32(acc[r], _mm256_sllv_epi32(part, sv));
@@ -1564,6 +1620,7 @@ unsafe fn code_select_rows_avx2(
     stride: usize,
     rows: usize,
     len: usize,
+    group: usize,
     out: &mut [i64],
 ) -> Option<()> {
     macro_rules! dispatch {
@@ -1573,7 +1630,7 @@ unsafe fn code_select_rows_avx2(
                     // SAFETY: the caller's contract is `rows` rows; the arm fixes `R = rows`.
                     unsafe {
                         code_select_block_avx2::<$r>(
-                            codes, scales, shift_vecs, e_min, words, stride, len, out,
+                            codes, scales, shift_vecs, e_min, words, stride, len, group, out,
                         )
                     }
                 })*
@@ -4761,6 +4818,104 @@ mod tests {
                     assert_eq!(blocked, want, "len {len} e {e} rows {rows}: blocked source");
                 }
             }
+        }
+    }
+
+    /// The equal-scale run path of the blocked reader against the per-row twin: one 32-block
+    /// group, a final group shorter than 32 whose blocks are the tail of the run path, a
+    /// one-block per-block tail after a full run, and a run that covers the whole row. The run
+    /// accumulates pair sums in `i16` before one shift per row, so every row's total must stay
+    /// the twin's.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn the_grouped_block_source_equals_the_per_row_source() {
+        if !std::arch::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for len in [64usize, 1024, 1025, 2048, 2656, 4096] {
+            for e in [0u32, 40] {
+                let blocks = len.div_ceil(32);
+                let codes: Vec<i8> = (0..len)
+                    .map(|_| {
+                        i8::try_from(i32::try_from(next_u32(&mut state) % 255).expect("byte") - 127)
+                            .expect("[-127, 127]")
+                    })
+                    .collect();
+                // One scale per 32 blocks: 32 groups, the last possibly shorter, so the run path
+                // covers every block without a per-block shift and the 33rd block is a tail.
+                let scales: Vec<i64> = (0..blocks)
+                    .map(|b| 1i64 << (e + u32::from((b / 32) % 2 == 0) * 2))
+                    .collect();
+                let q = QuantAct::from_parts(scales.clone(), codes.clone());
+                let terms = CodeTerms::new(&q).expect("the code plan admits the fixture");
+                assert_eq!(
+                    terms.group,
+                    32.min(blocks),
+                    "len {len} e {e}: the run is admitted"
+                );
+                for rows in 1..=NQ_BLOCK_MAX {
+                    let stride = blocks + rows % 2;
+                    let mut words: Vec<u32> =
+                        (0..rows * stride).map(|_| next_u32(&mut state)).collect();
+                    if len % 32 != 0 {
+                        for r in 0..rows {
+                            words[r * stride + blocks - 1] |= !0u32 << (len % 32);
+                        }
+                    }
+                    let mut want = vec![0i64; rows];
+                    assert!(
+                        code_select_rows_twin(
+                            &codes, &scales, &words, stride, rows, len, &mut want
+                        ),
+                        "len {len} e {e} rows {rows}: the twin refused"
+                    );
+                    let mut blocked = vec![0i64; rows];
+                    assert!(
+                        terms.selected_rows(&words, stride, rows, len, &mut blocked),
+                        "len {len} e {e} rows {rows}: the blocked source refused"
+                    );
+                    assert_eq!(blocked, want, "len {len} e {e} rows {rows}: grouped source");
+                }
+            }
+        }
+    }
+
+    /// A shorter `len` than the activation takes the per-row twin: the vector body reads full
+    /// 32-lane blocks, so a set bit past `len` would fold a code the twin never reaches. Every
+    /// bit through `len` is set and the codes in `[len, n)` are nonzero, so dropping the
+    /// `len == n` guard would change the result.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn a_short_length_falls_back_to_the_per_row_source() {
+        if !std::arch::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let n = 100usize;
+        let codes: Vec<i8> = (0..n)
+            .map(|j| i8::try_from(i32::try_from(j % 11).expect("small") - 5).expect("code"))
+            .collect();
+        let scales: Vec<i64> = (0..n.div_ceil(32))
+            .map(|b| 1i64 << if b % 2 == 0 { 0 } else { 1 })
+            .collect();
+        let q = QuantAct::from_parts(scales.clone(), codes.clone());
+        let terms = CodeTerms::new(&q).expect("the code plan admits the fixture");
+        assert_eq!(terms.n, n);
+        let len = 93usize;
+        let blocks = len.div_ceil(32);
+        for rows in 1..=NQ_BLOCK_MAX {
+            let words = vec![u32::MAX; rows * blocks];
+            let mut want = vec![0i64; rows];
+            assert!(
+                code_select_rows_twin(&codes, &scales, &words, blocks, rows, len, &mut want),
+                "rows {rows}: the twin refused"
+            );
+            let mut got = vec![0i64; rows];
+            assert!(
+                terms.selected_rows(&words, blocks, rows, len, &mut got),
+                "rows {rows}: the source refused"
+            );
+            assert_eq!(got, want, "rows {rows}: a short length stays bit-equal");
         }
     }
 

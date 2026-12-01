@@ -492,10 +492,14 @@ pub(crate) fn prefill_block() -> usize {
     })
 }
 
-/// The bit-plane head on the greedy path unless `APEIRON_BITPLANE=0`; read once per process.
+/// The bit-plane head on the greedy path when `APEIRON_BITPLANE` is set and not `"0"`; off by
+/// default. Stage 1 reads 18 of the 34 bytes a `Q8_0` block stores, so the path is a byte
+/// saving; the head is compute-bound, so it is slower: on the OVH box the 8B head is 27.04
+/// ms/token against the dense 9.385 (`bench/cpu/2026-12-02-parity-pass.md` §3). Both paths
+/// return the same argmax, so the switch is a time dial, not a quality dial.
 fn bitplane_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("APEIRON_BITPLANE").map_or(true, |v| v != "0"))
+    *ON.get_or_init(|| std::env::var("APEIRON_BITPLANE").is_ok_and(|v| v != "0"))
 }
 
 /// Number of layers of kind `kind`.
@@ -2157,9 +2161,10 @@ impl Engine {
         argmax_fixed(&logits).map_err(StepError::Sampler)
     }
 
-    /// The greedy next token of one decode step over any schedule. In `Q8Act` with a `Q8_0` head it
-    /// reads the head through the bit-plane argmax ([`super::kern::bitplane`], licensed by
-    /// `BitplaneArgmax.bitplane_argmax_exact`); it returns exactly `argmax_fixed` of
+    /// The greedy next token of one decode step over any schedule. In `Q8Act` with a `Q8_0` head
+    /// and `APEIRON_BITPLANE` set and not `"0"`, it reads the head through the bit-plane argmax
+    /// ([`super::kern::bitplane`], licensed by `BitplaneArgmax.bitplane_argmax_exact`); otherwise
+    /// it uses the dense head. It returns exactly `argmax_fixed` of
     /// [`Engine::step_logits_state`]'s logits, without forming them.
     ///
     /// # Errors

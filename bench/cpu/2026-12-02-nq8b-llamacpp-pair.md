@@ -21,6 +21,14 @@ is close to 20 but still short. The 20 tok/s target is still refused, and the pa
 Quality is not matched: the pack is 0.999998 b/w, `Q4_K_M` is about 4.9 b/w. This receipt compares
 decode speed and bytes, not PPL.
 
+**Later.** The pack's reader and its greedy head default changed after this receipt:
+`bench/cpu/2026-12-02-parity-pass.md` re-runs both engines same-day, interleaved in both positions,
+at **18.06** (llama.cpp) and **16.21** (pack) tok/s on the prose stream, **1.115×**, against
+**1.592×** here. The pack's two changes are 1.392× on the same tree (11.64 → 16.19). The same-day
+llama.cpp row is 8.7% faster than the 16.62 here, so this receipt's absolute rows are a slower
+window; the ratio is the comparison that carries. The per-byte gap quoted below tightens from 4.72×
+to 3.31×.
+
 ## 1. Host, build and files
 
 OVH box: AMD EPYC-Milan, 8 vCPU, 1 thread/core, 32,091,960 kB RAM, Ubuntu 24.04, no GPU.
