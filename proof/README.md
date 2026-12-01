@@ -667,8 +667,9 @@ public upstream repositories by commit), runs `proof/install-patches.sh` (which 
 the git tree and every base file digest in `PINS`), builds `charon`/`charon-driver` (Rust) and
 `aeneas` (OCaml `dune`) when the pinned products are absent, strips each binary with
 `strip -R .note.gnu.build-id` before installing it, installs `target/aeneas`, and asserts the three
-stripped digests equal `PINS:AENEAS_TRANSLATOR_SHA256`, `PINS:CHARON_SHA256` and
-`PINS:CHARON_DRIVER_SHA256`. `--check` re-verifies an existing install without building.
+stripped digests equal one of the three `PINS` sets: the original installation (`*_SHA256`), the CI
+runner image's canonical build (`*_CANON_SHA256`), or the recorded host build (`*_HOST_SHA256`).
+`--check` re-verifies an existing install without building.
 
 The fixed-shard table constructor extraction requires the patched Charon/Aeneas: Charon's `Repeat`
 carries an `Option<TraitRef>` so a `const` element operand needs no `Copy` clause, and Aeneas lowers
@@ -791,11 +792,15 @@ proof/regen.sh --check          # prints: extraction is fresh
   `/tmp/apeiron-opam` (`opam init --bare --disable-sandboxing --root /tmp/apeiron-opam`, then
   `opam switch import proof/opam-switch.export --switch default --root /tmp/apeiron-opam`), the
   `nightly-2026-08-18` Rust toolchain carrying `rustc-dev` and `miri`, and binutils `strip`.
-- Canonical identity: `proof/patches/PINS` carries `*_CANON_SHA256` for Aeneas, Charon and
-  charon-driver. The OCaml standard-library directory and the Cargo/rustup source paths are embedded
-  in the binaries, so the canonical build fixes the OCaml root at `/tmp/apeiron-opam` and remaps
-  `CARGO_HOME`/`RUSTUP_HOME`. Measured: three builds (two build roots, two `HOME` values) strip to one
-  digest per binary. `bootstrap.sh --check` and `regen.sh` accept the canonical or the original set.
+- Tool identity: `proof/patches/PINS` carries three sets for Aeneas, Charon and charon-driver. The
+  OCaml standard-library directory and the Cargo/rustup source paths are embedded in the binaries, so
+  each build fixes the OCaml root at `/tmp/apeiron-opam` and remaps `CARGO_HOME`/`RUSTUP_HOME`;
+  measured: three builds (two build roots, two `HOME` values) strip to one digest per binary. The
+  canonical set is the CI runner image's output. A build on Ubuntu 24.04.4 (gcc
+  13.3.0-6ubuntu2~24.04.1, binutils 2.42, glibc 2.39-0ubuntu8.12) with the same opam closure produces
+  a different stripped digest, because the OCaml runtime and the Rust startup objects that `strip`
+  keeps differ between host images; those digests are the `*_HOST_SHA256` set. `bootstrap.sh --check`,
+  `regen.sh` and `extract.sh` accept any of the three sets.
 - CI: the `proof` job in `.github/workflows/ci.yml` runs `proof/bootstrap.sh`, `proof/regen.sh --check`
   and `cd proof/corpus && lake exe cache get && lake build` on a clean runner. Its steps, run
   verbatim in a fresh clone under a clean `HOME`, exit 0; editing `proof/ApeironWord.lean` makes

@@ -22,16 +22,20 @@ cd proof && lake build TokenKn TokenKnRefine
 cd proof/corpus && lake build AxiomAudit
 ```
 
-`extract.sh` refuses unless `target/aeneas/{aeneas,charon,charon-driver}` hash to
-`AENEAS_TRANSLATOR_SHA256`, `CHARON_SHA256` and `CHARON_DRIVER_SHA256` in `proof/patches/PINS`.
-It overwrites `proof/TokenKn.lean`; the freshness check is
+`extract.sh` refuses unless `target/aeneas/{aeneas,charon,charon-driver}` hash to a `PINS` set: the
+original installation (`*_SHA256`), the CI runner image's canonical build (`*_CANON_SHA256`), or the
+recorded host build (`*_HOST_SHA256`). It overwrites `proof/TokenKn.lean`; the freshness check is
 `git diff --exit-code proof/TokenKn.lean`. `proof/regen.sh --check` covers `ApeironWord.lean` only.
-The committed `proof/TokenKn.lean` was generated with the Aeneas release build of commit
-`505b6ca` (`nightly-2026.09.09`) and Charon `0.1.254` (commit `b104e24`), from a checkout that
-contains only this extraction root. That release binary is not the stripped `bootstrap.sh` product
-whose digest is pinned; `extract.sh` therefore cannot vouch for that run. Re-running it under the
-bootstrap install either reproduces the committed file byte-for-byte or replaces it, and
-`lake build` then rechecks the proof. This is the one open tool-identity item in this lane.
+
+The committed file is the host-build regeneration: Aeneas `505b6ca` and Charon `b104e24` built from
+the pinned sources with both patches, the opam closure at `/tmp/apeiron-opam`, and the
+`*_HOST_SHA256` binaries. It reproduces the earlier release-build body exactly; the only change is
+the `Source:` line spans, which follow seven lines of edits to `src/token_kn.rs` made after that
+extraction. The canonical runner digests do not reproduce on this host (Ubuntu 24.04.4, glibc
+2.39-0ubuntu8.12): the OCaml runtime and Rust startup objects that `strip` keeps differ between host
+images. The source commit, tree and patch digests are the portable identity; the host digest names
+the binary that produced the file. Regeneration is byte-identical, so the tool-identity item is
+closed.
 
 ## Result
 
