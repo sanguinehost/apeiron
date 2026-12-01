@@ -326,10 +326,22 @@ fn pooled_rows(
         while r < band.rows() {
             let o = r0 + r;
             let row = &raw[o * geom.row_bytes..(o + 1) * geom.row_bytes];
+            // SAFETY: the caller established AVX2 and the row's `geom.blocks` blocks.
             let bounds = match family {
-                // SAFETY: the caller established AVX2 and the row's `geom.blocks` blocks.
-                Family::Q4_K => unsafe { q4.as_mut().unwrap().fill(row, geom.blocks) },
-                Family::Q6_K => unsafe { q6.as_mut().unwrap().fill(row, geom.blocks) },
+                Family::Q4_K => {
+                    if let Some(qk) = q4.as_mut() {
+                        unsafe { qk.fill(row, geom.blocks) }
+                    } else {
+                        unreachable!("`q4` is `Some` for `Q4_K`")
+                    }
+                }
+                Family::Q6_K => {
+                    if let Some(qk) = q6.as_mut() {
+                        unsafe { qk.fill(row, geom.blocks) }
+                    } else {
+                        unreachable!("`q6` is `Some` for `Q6_K`")
+                    }
+                }
                 _ => unreachable!("only the lane carriers reach this branch"),
             };
             let Some((kmin, kmax)) = bounds else {

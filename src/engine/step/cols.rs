@@ -564,7 +564,10 @@ impl Engine {
         let mut out = Vec::with_capacity(xs.len());
         let mut i = 0usize;
         while i < xs.len() {
-            out.push(self.proj_q8act_at(idx, key, n_out, n_in, &xs[i], budget)?);
+            // The result binds before the push: Aeneas does not translate `?` in an argument
+            // position inside a loop.
+            let col = self.proj_q8act_at(idx, key, n_out, n_in, &xs[i], budget)?;
+            out.push(col);
             i += 1;
         }
         Ok(out)
@@ -645,9 +648,17 @@ impl Engine {
     ) -> Result<Vec<Vec<Vec<i64>>>, StepError> {
         // A packed member has no payload, so the fused group kernel does not apply; the per-part
         // loop below takes `proj_cols`' sign-rank face for it.
-        let nq = parts
-            .iter()
-            .any(|&part| self.nq_linear(super::part_key(layer, part)).is_some());
+        //
+        // The scan is a loop rather than `parts.iter().any(|..| ..)`: the closure borrows `self`
+        // and Aeneas does not translate the capture in this position.
+        let mut nq = false;
+        let mut pi = 0usize;
+        while pi < parts.len() {
+            if self.nq_linear(super::part_key(layer, parts[pi])).is_some() {
+                nq = true;
+            }
+            pi += 1;
+        }
         if xs.len() == 1 && !nq {
             if let Some(li) = li {
                 let mut got = self.group_q8act_at(
@@ -1041,14 +1052,26 @@ impl Engine {
         // The tap's gate/up buffers, `k·n_ff` column-major words each, exist only when recording:
         // the fused epilogue stores into them and the separate path's gate/up projections are
         // recorded directly. Nothing is allocated on the off path.
-        let mut gate_flat: Option<Vec<i64>> = tap.as_ref().map(|_| vec![0i64; xs.len() * n_ff]);
-        let mut up_flat: Option<Vec<i64>> = tap.as_ref().map(|_| vec![0i64; xs.len() * n_ff]);
-        let tape = match (&mut gate_flat, &mut up_flat) {
-            (Some(g), Some(u)) => Some(SwigluTape {
-                gate: g.as_mut_slice(),
-                up: u.as_mut_slice(),
-            }),
-            _ => None,
+        let tap_on = tap.is_some();
+        let mut gate_flat: Vec<i64> = if tap_on {
+            vec![0i64; xs.len() * n_ff]
+        } else {
+            Vec::new()
+        };
+        let mut up_flat: Vec<i64> = if tap_on {
+            vec![0i64; xs.len() * n_ff]
+        } else {
+            Vec::new()
+        };
+        // Two plain buffers and a shared flag, not two `Option<Vec>`: the pinned translator
+        // rejects the tuple of two `Option::as_mut` borrows that the tape needs.
+        let tape = if tap_on {
+            Some(SwigluTape {
+                gate: gate_flat.as_mut_slice(),
+                up: up_flat.as_mut_slice(),
+            })
+        } else {
+            None
         };
         // One pooled `[W_gate; W_up]` GEMM with the `SwiGLU` epilogue when both weights are `Q8_0`
         // and the fused kernel applies; `None` keeps the separate gate/up/`SwiGLU` path, which is
@@ -1061,7 +1084,7 @@ impl Engine {
         };
         let hs = match fused {
             Some(Ok(hs)) => {
-                record_flat_tap(tap, layer, &gate_flat, &up_flat, n_ff);
+                record_flat_tap(tap, layer, gate_flat.as_slice(), up_flat.as_slice(), n_ff);
                 hs
             }
             Some(Err(e)) => return Err(StepError::Ffn(e)),
@@ -1074,12 +1097,7 @@ impl Engine {
                 // outputs, so the tap takes them there.
                 record_tap(tap, layer, STAGE_GATE, &gate);
                 record_tap(tap, layer, STAGE_UP, &up);
-                let mut hs: Vec<Vec<i64>> = Vec::with_capacity(xs.len());
-                let mut c = 0usize;
-                while c < xs.len() {
-                    hs.push(vec![0i64; n_ff]);
-                    c += 1;
-                }
+                let mut hs = zero_cols(n_ff, xs.len());
                 swiglu_cols(&gate, &up, &mut hs).map_err(StepError::Ffn)?;
                 hs
             }
@@ -1258,14 +1276,19 @@ struct NormColsCtx<'a> {
 
 impl ChunkTask<Vec<i64>> for NormColsCtx<'_> {
     fn run(&self, _c: usize, start: usize, piece: &mut [Vec<i64>]) {
-        for (i, dst) in piece.iter_mut().enumerate() {
-            match rms_with_gain_slice(self.gain, &self.xs[start + i], self.eps) {
-                Ok(v) => *dst = v,
+        // Index loop and stop flag, for the reason in `AddColsCtx::run`.
+        let mut i = 0usize;
+        let mut stop = false;
+        while i < piece.len() && !stop {
+            let r = rms_with_gain_slice(self.gain, &self.xs[start + i], self.eps);
+            match r {
+                Ok(v) => piece[i] = v,
                 Err(e) => {
                     self.first.record(start + i, e);
-                    return;
+                    stop = true;
                 }
             }
+            i += 1;
         }
     }
 }
@@ -1328,21 +1351,29 @@ fn record_tap(tap: &mut Option<Tap>, layer: usize, stage: usize, rows: &[Vec<i64
     }
 }
 
+/// `k` zero columns of width `n`: the separate FFN path's `SwiGLU` output buffer, before
+/// `swiglu_cols` overwrites it.
+///
+/// # Complexity
+///
+/// `O(k·n)` words allocated and zeroed; `O(k·n)` space.
+fn zero_cols(n: usize, k: usize) -> Vec<Vec<i64>> {
+    let mut hs: Vec<Vec<i64>> = Vec::with_capacity(k);
+    let mut c = 0usize;
+    while c < k {
+        hs.push(vec![0i64; n]);
+        c += 1;
+    }
+    hs
+}
+
 /// Record the fused kernel's [`STAGE_GATE`] and [`STAGE_UP`] from its flat `width`-word buffers
 /// when the kernel ran and a tap is installed; a no-op otherwise ([`record_tap`]'s reason for
 /// being a call rather than a branch at the site). O(`tap`'s two copies) via [`Tap::record_flat`].
-fn record_flat_tap(
-    tap: &mut Option<Tap>,
-    layer: usize,
-    gate: &Option<Vec<i64>>,
-    up: &Option<Vec<i64>>,
-    width: usize,
-) {
+fn record_flat_tap(tap: &mut Option<Tap>, layer: usize, gate: &[i64], up: &[i64], width: usize) {
     if let Some(t) = tap {
-        if let (Some(g), Some(u)) = (gate.as_ref(), up.as_ref()) {
-            t.record_flat(layer, STAGE_GATE, g, width);
-            t.record_flat(layer, STAGE_UP, u, width);
-        }
+        t.record_flat(layer, STAGE_GATE, gate, width);
+        t.record_flat(layer, STAGE_UP, up, width);
     }
 }
 
@@ -1428,7 +1459,8 @@ fn add_cols(hidden: &mut [Vec<i64>], delta: &[Vec<i64>]) -> Result<(), StepError
 fn add_cols_serial(hidden: &mut [Vec<i64>], delta: &[Vec<i64>]) -> Result<(), StepError> {
     let mut err: Option<StepError> = None;
     let mut i = 0usize;
-    while i < hidden.len() && err.is_none() {
+    // The `delta` guard keeps the body total for unequal slices; `add_cols` passes equal ones.
+    while i < hidden.len() && i < delta.len() && err.is_none() {
         if let Err(e) = add_assign_fixed(&mut hidden[i], &delta[i]) {
             err = Some(e);
         }
@@ -1449,11 +1481,20 @@ struct AddColsCtx<'a> {
 
 impl ChunkTask<Vec<i64>> for AddColsCtx<'_> {
     fn run(&self, _c: usize, start: usize, piece: &mut [Vec<i64>]) {
-        for (i, dst) in piece.iter_mut().enumerate() {
-            if let Err(e) = add_assign_fixed(dst, &self.delta[start + i]) {
-                self.first.record(start + i, e);
-                return;
+        // An index loop with a stop flag: Aeneas rejects a `return` inside a loop and the
+        // `iter_mut().enumerate()` adapter in a task body.
+        let mut i = 0usize;
+        let mut stop = false;
+        while i < piece.len() && !stop {
+            let r = add_assign_fixed(&mut piece[i], &self.delta[start + i]);
+            match r {
+                Ok(()) => {}
+                Err(e) => {
+                    self.first.record(start + i, e);
+                    stop = true;
+                }
             }
+            i += 1;
         }
     }
 }
