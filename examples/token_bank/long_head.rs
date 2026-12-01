@@ -69,9 +69,14 @@ fn long_hash(key: &[u32]) -> u64 {
 /// first; `total` is the sum of the counts; `agreement` is the largest count over `total`.
 #[derive(Clone, Debug)]
 pub(crate) struct LongRead {
+    #[allow(
+        dead_code,
+        reason = "the read's unit tests check the matched key length"
+    )]
     pub key_len: usize,
     pub candidates: Vec<(u32, u32)>,
     pub total: u32,
+    #[allow(dead_code, reason = "the read's unit tests check the agreement")]
     pub agreement: f64,
 }
 
@@ -130,7 +135,7 @@ impl LongHead {
             "long head positions must be pushed in order"
         );
         assert!(
-            pos <= u32::MAX as usize,
+            u32::try_from(pos).is_ok(),
             "a long head document position must fit u32"
         );
         let token = u64::from(doc[pos]) + 1;
@@ -192,12 +197,11 @@ impl LongHead {
                     continue;
                 }
                 let next = doc[end + 1];
-                match counts.get_mut(&next) {
-                    Some(count) => *count += 1,
-                    None => {
-                        counts.insert(next, 1);
-                        order.push(next);
-                    }
+                if let Some(count) = counts.get_mut(&next) {
+                    *count += 1;
+                } else {
+                    counts.insert(next, 1);
+                    order.push(next);
                 }
                 taken += 1;
                 if taken >= self.max_candidates {

@@ -102,6 +102,11 @@ impl KnResidual {
     /// `threads` workers partition the successors; each scans every cell, keeps only the cells
     /// whose successor falls in its range and solves that successor's `d × d` block. The work is
     /// one pass, so the budget is a guard on a pathological input, not a convergence cut.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the fit's geometry: the cells, the order, three model references, the shrinkage \
+                  and ridge constants and the worker count"
+    )]
     pub(crate) fn fit(
         &mut self,
         cells: &[CountCell],
@@ -190,6 +195,10 @@ impl KnResidual {
 
     /// One pass over held-out positions: the KN bits, then the corrected bits at each shrinkage
     /// `γ`, where `p ∝ p_KN exp(γ s)`. The KN row is read once per position and reused.
+    #[allow(
+        clippy::float_cmp,
+        reason = "1.0 is the CLI's exact default; the branch records the full-correction normaliser"
+    )]
     pub(crate) fn sweep(
         &self,
         docs: &[&[u32]],
@@ -397,7 +406,7 @@ fn solve_spd(a: &mut [f64], b: &[f64], d: usize, work: &mut [f64], out: &mut [f6
         for k in 0..j {
             pivot -= a[j * d + k] * a[j * d + k];
         }
-        if !(pivot > 1e-12) {
+        if pivot.is_nan() || pivot <= 1e-12 {
             return false;
         }
         let diag = pivot.sqrt();

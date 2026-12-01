@@ -12,6 +12,11 @@ use super::{CountCell, CountSoftmax, KnContext, KnResidual, LowRank, TokenKn, AL
 
 /// Every knob the factorized fits read. Grouped so the call site names each one and the fit
 /// function destructures the same names the block used before the split.
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a distinct command-line flag; the struct is the parsed probe set"
+)]
 pub(crate) struct FactorArgs<'a> {
     pub(crate) kn: &'a TokenKn,
     pub(crate) kn_order: usize,
@@ -48,17 +53,18 @@ pub(crate) struct FactorArgs<'a> {
     pub(crate) res_gammas: &'a [f32],
 }
 
-/// The fitted experts and the cell snapshot they read.
+/// The fitted experts the mixture pass reads.
 pub(crate) struct Factors {
-    pub(crate) cells: Vec<CountCell>,
     pub(crate) low_rank: Option<LowRank>,
-    pub(crate) count_softmax: Option<CountSoftmax>,
-    pub(crate) residual: Option<KnResidual>,
 }
 
 /// Run every requested factorized fit and its probe. Returns `None` when a probe fired and the
 /// caller should stop before the mixture pass.
-pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, String> {
+#[allow(
+    clippy::large_types_passed_by_value,
+    reason = "the knob block is 264 bytes of references and scalars, copied once by the destructuring"
+)]
+pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, String> {
     let FactorArgs {
         kn,
         kn_order,
@@ -253,10 +259,7 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
                     report.seconds,
                 );
                 let loss = report.losses.last().copied().unwrap_or(f64::INFINITY);
-                if best
-                    .as_ref()
-                    .map_or(true, |(_, best_loss)| loss < *best_loss)
-                {
+                if best.as_ref().is_none_or(|(_, best_loss)| loss < *best_loss) {
                     best = Some((model, loss));
                 }
             }
@@ -266,7 +269,7 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
                     println!(
                         "soft probe d={}: train {:.4}, val {:.4} bits/token, norms {:?}",
                         model.d,
-                        model.bits(&fit_docs, 10_000).unwrap_or(f64::NAN),
+                        model.bits(fit_docs, 10_000).unwrap_or(f64::NAN),
                         model.bits(&val_docs, 10_000).unwrap_or(f64::NAN),
                         model.probe_norms()
                     );
@@ -292,7 +295,7 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
                 &cells,
                 kn.symbol_bits(),
                 softmax,
-                &kn,
+                kn,
                 kn_order,
                 &unigram,
                 res_alpha,
@@ -321,11 +324,11 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
             let val_docs: Vec<&[u32]> = val_ranges.iter().map(|&(a, b)| &val[a..b]).collect();
             if let Some(probe) = model.sweep(
                 &val_docs,
-                &kn,
+                kn,
                 kn_order,
                 count_softmax.as_ref().ok_or("--res-probe needs --soft")?,
                 res_n,
-                &res_gammas,
+                res_gammas,
             ) {
                 println!(
                     "res probe: kn {:.4} bits/token over {} positions, max|V| {:.3}, mean s \
@@ -347,7 +350,7 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
             let val_docs: Vec<&[u32]> = val_ranges.iter().map(|&(a, b)| &val[a..b]).collect();
             println!(
                 "low probe: train {:.4}, val {:.4} bits/token",
-                model.bits(&fit_docs, 10_000).unwrap_or(f64::NAN),
+                model.bits(fit_docs, 10_000).unwrap_or(f64::NAN),
                 model.bits(&val_docs, 10_000).unwrap_or(f64::NAN)
             );
             println!("low probe norms (E, V, b) = {:?}", model.probe_norms());
@@ -363,10 +366,5 @@ pub(crate) fn fit_factors<'a>(args: FactorArgs<'a>) -> Result<Option<Factors>, S
         return Ok(None);
     }
 
-    Ok(Some(Factors {
-        cells,
-        low_rank,
-        count_softmax,
-        residual,
-    }))
+    Ok(Some(Factors { low_rank }))
 }

@@ -58,10 +58,6 @@ impl TokenGate {
         }
     }
 
-    pub(crate) fn experts(&self) -> usize {
-        self.experts
-    }
-
     pub(crate) fn params(&self) -> usize {
         self.theta.len()
     }
@@ -178,7 +174,7 @@ pub(crate) fn gate_features(
         f[16] = rho as f32 / ATTN_RHO as f32;
         f[21] = if agreement >= 0.5 { 1.0 } else { 0.0 };
     }
-    f[17] = if previous != u32::MAX { 1.0 } else { 0.0 };
+    f[17] = if previous == u32::MAX { 0.0 } else { 1.0 };
     let elapsed = (position + 1) as f64;
     f[18] = (doc_total as f64 / elapsed).min(1.0) as f32;
     let mass: f64 = decay_mass.iter().sum();
@@ -189,6 +185,10 @@ pub(crate) fn gate_features(
 
 /// Fit the gate on the tune rows. `workers` splits the gradient accumulation; the rows are
 /// independent, so the sum is deterministic for a fixed split.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "the tuner's symbols: n rows, m/v Adam moments, w/z mixture weights, g gradient"
+)]
 #[allow(
     clippy::too_many_arguments,
     reason = "the tuner's geometry: the rows, the seed weights, the optimiser's three constants and \
@@ -238,6 +238,7 @@ pub(crate) fn fit_token_gate(
     let eps = 1e-8;
     let workers = workers.max(1).min(rows.len());
     for step in 1..=iters {
+        let step = i32::try_from(step).expect("a fit step fits i32");
         let chunk = rows.len().div_ceil(workers);
         let parts: Vec<Vec<f64>> = std::thread::scope(|scope| {
             let handles: Vec<_> = rows
@@ -316,8 +317,8 @@ pub(crate) fn fit_token_gate(
             grad[index] = grad[index] * scale + penalty;
             m[index] = beta1 * m[index] + (1.0 - beta1) * grad[index];
             v[index] = beta2 * v[index] + (1.0 - beta2) * grad[index] * grad[index];
-            let m_hat = m[index] / (1.0 - beta1.powi(step as i32));
-            let v_hat = v[index] / (1.0 - beta2.powi(step as i32));
+            let m_hat = m[index] / (1.0 - beta1.powi(step));
+            let v_hat = v[index] / (1.0 - beta2.powi(step));
             gate.theta[index] -= lr * m_hat / (v_hat.sqrt() + eps);
         }
     }
