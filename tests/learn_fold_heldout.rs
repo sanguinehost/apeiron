@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! Board: (student path override).
 //! Board: .
 //! The held-out evaluator and the `--kl-divergence-base` port: identical models give zero KL and TV,

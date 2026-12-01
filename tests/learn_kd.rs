@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! The KD step of `NanoQuant`'s global scale fit on the device, against the reference's own step 0
 //! (`SamsungLabs/NanoQuant` @ `a9e0a43`, `src/nanoquant/core/compress_model.py:125-286`; the trace
 //! is `~/nq-ref/kd/trace/`).

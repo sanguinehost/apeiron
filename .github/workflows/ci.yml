@@ -102,6 +102,14 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --all-features --locked
 
+      - name: Minimal feature builds
+        run: |
+          cargo check --lib --no-default-features --locked
+          cargo check --lib --no-default-features --features hashtrinity --locked
+          cargo check --lib --no-default-features --features table --locked
+          cargo check --lib --no-default-features --features hash --locked
+          cargo check --lib --no-default-features --features engine --locked
+
   structure:
     name: Tree structure (the tree note.toml)
     runs-on: ubuntu-latest

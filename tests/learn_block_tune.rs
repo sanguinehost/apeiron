@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! `NanoQuant`'s sequential block loop on the device: `compress_block_recon`
 //! (`SamsungLabs/NanoQuant` @ `a9e0a43`, `src/nanoquant/core/compress_model.py:19-120`) over a
 //! block's seven linears in the reference's order `q, v, o, k, gate, up, down`

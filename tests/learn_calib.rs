@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! `tests/learn_calib.rs` — the calibration Grams `NanoQuant` fits against (`tests/learn_nanoquant.rs`
 //! reads them as `{cache}/g{l}.{tag}.{gate_up,down,o}.i64`).
 //!

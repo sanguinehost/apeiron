@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! The wait histogram is cleared by `trace::reset`, not only by its internal helper.
 //!
 //! The unit tests cover the bucket and class helpers; this test is an integration target so the

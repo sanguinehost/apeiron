@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! Board . `apeiron::learn::nanoquant`: the `NanoQuant` ADMM factor
 //! (`SamsungLabs/NanoQuant` @ `a9e0a43`, `core/admm_nq.py`).
 //!

@@ -1,3 +1,4 @@
+#![cfg(feature = "count")]
 //! The count stream's public contract: the exact fold, the interpolated read, its normalization,
 //! the derived discount and the vocabulary refusal.
 //!

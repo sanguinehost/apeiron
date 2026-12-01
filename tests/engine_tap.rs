@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! The opt-in engine tap: the per-layer stage rows the activation-Gram capture reads.
 //!
 //! The fixture is one dense `qwen2` layer with the head, so `prefill_tap_cols` composes every
