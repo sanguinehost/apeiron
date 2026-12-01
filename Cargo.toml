@@ -201,7 +201,7 @@ required-features = ["hashtrinity"]
 # library consumer's dependency tree.
 blake3 = "=1.8.7"
 libc = "0.2"
-sha2 = "=0.10.9"
+sha2 = "=0.11.1"
 
 [workspace]
 members = ["derive", "fold-abi", "wasm"]
