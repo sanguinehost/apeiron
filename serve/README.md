@@ -7,7 +7,7 @@ socket (`../SECURITY.md`, "No network listener").
 ## Goal
 
 This server is the serving path for the goal in [`../GOAL.md`](../GOAL.md): a 7B-class model on the
-6.6 GiB laptop at about 30 tok/s CPU decode with a 200,000-token context, leaving at least 2 GiB for
+6.6 GiB laptop at about 20 tok/s CPU decode with a 200,000-token context, leaving at least 2 GiB for
 four or five coding-agent sessions, driven by `../intent`. The relevant acceptance criteria are M1
 (memory), T1 and T2 (decode and turn latency), C1 and C2 (context state and quality), and I1 and I2
 (Intent integration and the DeepSeek replacement share).

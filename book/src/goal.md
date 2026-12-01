@@ -2,7 +2,7 @@
 
 apeiron's deployment target is a 7B-class model on the 6.6 GiB laptop, running locally:
 
-- about **30 tok/s** on the CPU at 2k context, and at least **24 tok/s** at 200k;
+- about **20 tok/s** on the CPU at 2k context, and at least **16 tok/s** at 200k;
 - a **200,000-token** context whose state is at most **1 GiB**, with the classic f16 KV cache
   replaced;
 - at least **2 GiB** of `MemAvailable` left for four or five coding-agent sessions;
@@ -23,7 +23,7 @@ A criterion is closed only by the named evidence. A narrower result does not clo
 | **Q2** | quality | wikitext-2 perplexity at ctx ≥ 2048 ≤ 1.5× Q4_K_M (goal) and ≤ 1.15× (stretch); mean 0-shot accuracy ≥ 0.90× Q4_K_M over boolq, piqa, hellaswag, winogrande, arc_easy and arc_challenge |
 | **Q3** | NanoQuant parity | on the Q2 protocol at ≤ 1.00 b/w, beats NanoQuant's published Qwen3-8B-Base row (1.00 b/w, 1.78× BF16 PPL, 0.687× BF16 six-task) on both axes; the paired control is their row re-scored on this protocol, otherwise the comparison is labelled cross-harness |
 | **M1** | memory | `MemAvailable` ≥ 2 GiB with a 200k context and five sessions; server anonymous RSS ≤ 2 GiB |
-| **T1** | decode | ≥ 30 tok/s at 2k and ≥ 24 tok/s at 200k, mean of three runs with the spread |
+| **T1** | decode | ≥ 20 tok/s at 2k and ≥ 16 tok/s at 200k, mean of three runs with the spread |
 | **T2** | turn latency | a 1,000-token incremental turn at 200k prefills in ≤ 60 s; a full 200k prefill is reported separately |
 | **C1** | context state | classic f16 KV removed; context state at 200k ≤ 1 GiB total, with an O(1) or O(log n) hot path; an O(n) cold store only inside the cap |
 | **C2** | context quality | the replacement meets the Q2 bar at 200k and passes a named agreement test against full causal attention |

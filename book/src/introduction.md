@@ -21,7 +21,7 @@ overflow refusal route, and verification boundary under one set of gates.
 
 ## Goal and evidence
 
-The deployment target is a 7B-class model on a 6.6 GiB laptop at about 30 tok/s CPU decode with a
+The deployment target is a 7B-class model on a 6.6 GiB laptop at about 20 tok/s CPU decode with a
 200,000-token context and at least 2 GiB free memory for coding-agent sessions, served through
 `serve/` into `../intent`, with the quantiser, context method, and Vulkan/SPIR-V kernels shipped
 under Apache-2.0 and verified through Aeneas and Lean. **That goal is open.** [The goal](goal.md)

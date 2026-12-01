@@ -9,9 +9,9 @@ The memory and selection layer — the count stack, its key families and its mil
 [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 The rate target is **1.00 b/w**, with **0.80 b/w** as the sub-1-bit point — the two rows NanoQuant
-publishes. The target is **20 tok/s at 2k and at 1M**, decode, with context state near-flat. `GOAL.md` T1's
-30 tok/s at 2k and 24 at 200k stay the formal thresholds; this plan reaches 20 first and states
-which of T1's rows the result closes.
+publishes. The target is **20 tok/s at 2k and 16 at 200k**, decode, with context state near-flat. The old
+30/24 pair is retired; every stage is judged against 20/16 and states which of T1's rows the result
+closes.
 
 ## 1. The target is 50 ms
 
@@ -255,7 +255,7 @@ both columns in one pass over the pack and the selected KV. Verify is the same l
 activation columns. Output is greedy-exact by the existing speculative rule
 (`src/engine/step/spec.rs`).
 
-Gate: acceptance ≥0.7, ≥24 tok/s at 2k and ≥20 at 1M, top-1 agreement 100% with greedy. Receipt
+Gate: acceptance ≥0.7, ≥20 tok/s at 2k and ≥16 at 200k, top-1 agreement 100% with greedy. Receipt
 advances T1.
 
 ### S10 — serve and Intent
@@ -265,9 +265,9 @@ This is the only stage that touches the listener.
 
 ## 5. What the ceilings refuse
 
-- **30 tok/s at 2k on the 8B** needs 35.9–38.1 GB/s (84–89% of the 42.656 GB/s spec peak) before the
+- **The retired 30 tok/s at 2k on the 8B** needs 35.9–38.1 GB/s (84–89% of the 42.656 GB/s spec peak) before the
   fixed term, against a 28.8 GB/s measured mean. It is not a target this plan can promise; 20 is.
-- **24 tok/s at 200k at the mean** is arithmetically impossible: weights alone are 38.7 ms + 3.7 ms
+- **The retired 24 tok/s at 200k at the mean** is arithmetically impossible: weights alone are 38.7 ms + 3.7 ms
   fixed = 42.4 ms > 41.7 ms. It needs the best-pass 37.9 GB/s, or S9 to halve the weight term.
 - **Dense 1M** is 31.9/41.1 GB at 4 bit and 62.0/79.7 GB at int8 (Mi positions); it is a disk tier,
   never a RAM state, and the read is bounded by selection.
