@@ -26,9 +26,6 @@ The file is an `anchor` until `proof/regen.sh` and `lake build` run on a bootstr
 written before the Rust on purpose: the Rust implements this read, not the other way round.
 -/
 
-set_option linter.apeiron.notation false
-set_option linter.apeiron.citation false
-
 namespace Nous.Model
 
 section CommRingSetting
@@ -74,7 +71,7 @@ theorem gramScan_acc (l : List (R × R)) (g : Gram R) :
        g.skv + (l.map (fun p => p.1 * p.2)).sum,
        g.svv + (l.map (fun p => p.2 * p.2)).sum⟩ := by
   induction l generalizing g with
-  | nil => ext <;> simp [gramStep]
+  | nil => ext <;> simp
   | cons p ps ih =>
     rw [List.foldl_cons, ih]
     simp only [gramStep, List.map_cons, List.sum_cons, List.length_cons]
@@ -121,15 +118,19 @@ def solveB (g : Gram R) : R := normalB g / normalDet g
 /-- The solved slope satisfies the first normal equation `Σk²·a + Σk·b = Σkv`. -/
 theorem solveA_normal {g : Gram R} (h : GramSolvable g) :
     g.skk * solveA g + g.sk * solveB g = g.skv := by
-  unfold GramSolvable normalDet normalA normalB solveA solveB at *
-  field_simp [h]
+  simp only [GramSolvable, normalDet, normalA, normalB, solveA, solveB] at *
+  have h' : g.skk * g.n - g.sk ^ 2 ≠ 0 := by rw [mul_comm g.skk g.n, sq]; exact h
+  have h'' : g.n * g.skk - g.sk ^ 2 ≠ 0 := by rw [sq]; exact h
+  field_simp [h, h', h'']
   ring
 
 /-- The solved intercept satisfies the second normal equation `Σk·a + n·b = Σv`. -/
 theorem solveB_normal {g : Gram R} (h : GramSolvable g) :
     g.sk * solveA g + g.n * solveB g = g.sv := by
-  unfold GramSolvable normalDet normalA normalB solveA solveB at *
-  field_simp [h]
+  simp only [GramSolvable, normalDet, normalA, normalB, solveA, solveB] at *
+  have h' : g.skk * g.n - g.sk ^ 2 ≠ 0 := by rw [mul_comm g.skk g.n, sq]; exact h
+  have h'' : g.n * g.skk - g.sk ^ 2 ≠ 0 := by rw [sq]; exact h
+  field_simp [h, h', h'']
   ring
 
 /-- A solvable accumulator exists: two distinct keys make the normal determinant nonzero. -/

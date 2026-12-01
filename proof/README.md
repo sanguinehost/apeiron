@@ -511,6 +511,17 @@ debug instance and the word and table theorems depend only on the standard axiom
 branch is a generated `if` on the generated componentwise equality, and the result correspondence
 is the existing `word_elastic_exchange_denote`.
 
+Six headlines stated over `attn.KvState` or `attn.kvplane.KvPlane` are audited with
+`#audit_kvstate` rather than `#audit`: `word_attn_head_ok_domain_witness`, `attn2_loop0_body_step`,
+`attn2_loop0_spec`, `attn3_loop2_spec`, `attn_domain_v2_witness` and `attnRef_lipschitz`. Their
+statements name four constants by type — `alloc.sync.Arc` (the record's `map : Option (Arc KvMap)`
+field), the `Arc` model's `core.sync.atomic.Atomic` and `core.sync.atomic.private.Align8`, and
+`attn.kvplane.KvPlane.Insts.CoreOpsDerefDerefSlice.deref` (the plane read the pinned translator
+rejects on the mapped arm). All four are rows of `proof/boundary-axioms.txt`; none is a proof term,
+and no rewrite can remove a constant a type mentions. The command admits exactly those four, so a
+`sorryAx` or any fifth axiom still fails the build. `deref_mut`, the append path's boundary, is not
+in the set because no audited headline reaches it.
+
 ### Mutation control
 
 For the table contract, a same-filesystem throwaway proof copy changes the generated fresh-write

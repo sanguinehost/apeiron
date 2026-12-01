@@ -199,6 +199,36 @@ elab "#audit " id:ident : command => do
       throwError m!"'{c}' depends on axioms outside the closed cone " ++
         m!"(propext, Classical.choice, Quot.sound): {bad.toList}"
 
+open Lean Elab Command in
+/-- The boundaries an attention statement names in its own type: the `attn.KvState` record's
+    `map : Option (Arc KvMap)` field carries `alloc.sync.Arc`, and the `Arc` model names
+    `core.sync.atomic.Atomic` and its `Align8`; a statement about the loop bodies also names the
+    plane read `KvPlane::deref`, which the pinned translator rejects on the mapped arm. All four are
+    rows of `proof/boundary-axioms.txt`; they are type-level names, never proof terms. The append
+    path's `deref_mut` is a fifth row of that file and is deliberately not in the set: no audited
+    headline reaches it, and a statement that does must say so by adding it here. -/
+def auditKvStateAxioms : Lean.NameSet :=
+  auditClosedAxioms |>.insert `apeiron_word.alloc.sync.Arc
+    |>.insert `apeiron_word.core.sync.atomic.Atomic
+    |>.insert `apeiron_word.core.sync.atomic.private.Align8
+    |>.insert `apeiron_word.attn.kvplane.KvPlane.Insts.CoreOpsDerefDerefSlice.deref
+
+open Lean Elab Command in
+/-- `#audit_kvstate foo`: as `#audit`, but the cone may also contain the four state/plane
+    boundaries that every statement over `attn.KvState` / `attn.KvPlane` names through its type. No
+    proof rewrite can remove a type's constants; `sorryAx` and every axiom outside these four still
+    fail the build. -/
+elab "#audit_kvstate " id:ident : command => do
+  let cs ← liftCoreM <| realizeGlobalConstWithInfos id
+  for c in cs do
+    let axioms ← liftTermElabM <| Lean.collectAxioms c
+    let bad := axioms.filter (fun a => !auditKvStateAxioms.contains a)
+    if bad.isEmpty then
+      logInfo m!"'{c}' depends on axioms (KvState type boundaries included): {axioms.toList}"
+    else
+      throwError m!"'{c}' depends on axioms outside the closed cone plus the KvState boundaries: " ++
+        m!"{bad.toList}"
+
 -- The extracted word kernels refine the canonical algebra
 #audit sigma_value_eq
 #audit denote_from_i64
