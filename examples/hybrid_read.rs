@@ -20,7 +20,15 @@
 //!
 //! Grade: `measured` when a run prints a b/B.
 
-#![allow(clippy::needless_range_loop)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
+    clippy::needless_range_loop,
+    clippy::too_many_lines,
+    reason = "measurement harness: the tensor notation is single-letter, and the bit and token counters are far below 2^53"
+)]
 
 use std::error::Error;
 use std::time::Instant;
@@ -70,8 +78,8 @@ struct Dump {
 }
 
 fn read_dump(path: &str) -> R<Dump> {
-    let bytes = std::fs::read(path)?;
     const STRIDE: usize = 4 + 2 + 8 + 8;
+    let bytes = std::fs::read(path)?;
     if !bytes.len().is_multiple_of(STRIDE) {
         return Err(format!("{path}: {} bytes is not a dump", bytes.len()).into());
     }
@@ -252,7 +260,7 @@ fn fit_head(
                     let mut r = vec![0.0f32; dim];
                     for &(a, b) in slot {
                         let doc = &fit[a..b];
-                        m.iter_mut().for_each(|v| *v = 0.0);
+                        m.fill(0.0);
                         for t in 0..doc.len().saturating_sub(1) {
                             let x = doc[t] as usize;
                             let y = doc[t + 1] as usize;
@@ -479,14 +487,14 @@ fn main() -> R<()> {
     let mut rb = vec![0.0f32; o.dim];
     let mut s_prev = f32::NAN;
     let mut cell_prev = 0usize;
-    let mut have = false;
+    let mut have;
     let mut cursor = 0usize;
     let mut gated_bits = 0.0f64;
 
     for &(a, b) in &score_ranges {
         let doc = &val[a..b];
-        m_a.iter_mut().for_each(|v| *v = 0.0);
-        m_b.iter_mut().for_each(|v| *v = 0.0);
+        m_a.fill(0.0);
+        m_b.fill(0.0);
         have = false;
         for t in 0..doc.len() {
             let id = doc[t] as usize;

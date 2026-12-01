@@ -3145,6 +3145,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "the exact row returns 0.0 as an exact sentinel, not an approximate mass"
+    )]
     fn the_exact_read_is_the_deepest_context_row() {
         // Context 0,1 was followed by 2 twice and 3 once, so the exact trigram row is 2/3 and
         // 1/3. The shorter context 1 was followed by 2 twice and 3 twice, so it is 1/2. The
@@ -3174,6 +3178,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "the exact row returns 1.0 and 0.0 as exact sentinels, not approximate masses"
+    )]
     fn the_exact_read_backs_off_an_unseen_context_and_reads_the_unigram() {
         let model = fold(3, &[0, 1, 2, 0, 1, 2, 0, 1, 3, 4, 1, 3]);
         // The trigram 2,4 is unseen, but the bigram 4 was followed by 1 once: the hard backoff
