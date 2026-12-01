@@ -44,7 +44,7 @@ pub mod numeric {
 /// `src/engine/num/dequant.rs` and `src/engine/ops/matvec.rs` import `crate::format::quant`, so these
 /// aliases name the crate-root modules declared below.
 pub mod format {
-    pub use super::{gguf, packing, quant};
+    pub use super::{gguf, nq, packing, quant};
 
     /// The real `src/format/bpe.rs`, declared in `format_port.rs`; this alias names it at its
     /// `crate::format::bpe` path so a mirrored reader resolves there.
@@ -126,8 +126,10 @@ pub mod engine {
         pub use crate::{ffn, fused, hadamard, lm_head, matvec, moe, norm, par, rope, sampler};
     }
 
-    /// The engine refusal type at its real `crate::engine::EngineError` path.
-    pub use super::error::EngineError;
+    /// The engine refusal types at their real `crate::engine::{EngineError, TensorKey}` paths.
+    pub use super::error::{EngineError, TensorKey};
+    /// The `NanoQuant` projection refusal at its real `crate::engine::NqError` path.
+    pub use super::kern::nq::NqError;
     /// The attention refusal and cache at their real `crate::engine` paths.
     pub use super::attn::{AttnError, KvState};
     /// The LM-head refusal at its real `crate::engine::LmHeadError` path.
@@ -169,6 +171,8 @@ pub use matvec::MatvecError;
 
 #[path = "../../src/format/packing.rs"]
 pub mod packing;
+#[path = "../../src/format/nq.rs"]
+pub mod nq;
 #[path = "../../src/format/quant.rs"]
 pub mod quant;
 #[path = "../../src/scalar.rs"]
