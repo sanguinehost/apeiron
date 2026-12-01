@@ -55,7 +55,7 @@ impl Ledger {
 
 /// Sentence-initial words that are prompt instructions or function words, never the entity.
 ///
-/// This is genre vocabulary, not a content lexicon: a WritingPrompts prompt opens with `Write`,
+/// This is genre vocabulary, not a content lexicon: a `WritingPrompts` prompt opens with `Write`,
 /// `Describe`, `Tell`, `Make`, `Based`, `Rumor`, `Every`, `After`, `By`, and a capitalized common
 /// word after a `[WP]` tag is usually that instruction, not a name. A content-noun stop list
 /// would be a different object and is not used; the fitted content mask does that work.
@@ -109,11 +109,8 @@ pub(crate) fn surfaces(text: &str) -> Vec<String> {
             .copied();
         // A tag closes with `]`, but `[WP] America ...` still names America; a bracket is not a
         // sentence boundary. Quotes are, because dialogue commonly opens with a name.
-        let sentence_start = before.is_none()
-            || matches!(
-                before,
-                Some('.') | Some('!') | Some('?') | Some('\n') | Some('"') | Some('“') | Some('”')
-            );
+        let sentence_start =
+            before.is_none() || matches!(before, Some('.' | '!' | '?' | '\n' | '"' | '“' | '”'));
         if word.chars().next().is_some_and(char::is_uppercase)
             && !all_caps_short
             && !matches!(lower.as_str(), "the" | "a" | "an")

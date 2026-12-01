@@ -2,7 +2,7 @@
 //!
 //! This is a measurement harness, not a model path. It introduces 100 facts once, reads them in
 //! the same session and after a serialized restart, reads 100 negatives, and times a 100,000-cell
-//! load. The three-turn correction is the M3 behaviour test: state Postgres, correct to SQLite,
+//! load. The three-turn correction is the M3 behaviour test: state Postgres, correct to `SQLite`,
 //! roll back, read Postgres again.
 //!
 //! ```sh
@@ -14,6 +14,11 @@ use std::error::Error;
 use std::fs;
 use std::time::Instant;
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "the probe is one linear M2/M3 sequence: declare, read, restart, negatives, the \
+              big load and the correction rollback"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!("apeiron-session-m2-{}.bin", std::process::id()));
     let big_path =
@@ -98,7 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         loaded_big = SessionStore::load(&big_path)?;
         samples_ms.push(started.elapsed().as_secs_f64() * 1e3);
     }
-    let mean_ms = samples_ms.iter().sum::<f64>() / samples_ms.len() as f64;
+    let mean_ms = samples_ms.iter().sum::<f64>() / 3.0;
     let min_ms = samples_ms.iter().copied().fold(f64::INFINITY, f64::min);
     let max_ms = samples_ms.iter().copied().fold(f64::NEG_INFINITY, f64::max);
 

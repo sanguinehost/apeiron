@@ -317,7 +317,7 @@ impl CountAttn {
             total += 1;
         }
         // Descending count; the sort is stable, so ties keep the most recent continuation first.
-        candidates.sort_by(|a, b| b.1.cmp(&a.1));
+        candidates.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
         let best_count = candidates.first()?.1;
         Some(AttnRead {
             candidates,
