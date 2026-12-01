@@ -289,15 +289,15 @@ pub(crate) fn matmat_q8act(
 /// band, or `Err` when a row hits a non-finite scale or an output leaves `i64`.
 ///
 /// # Complexity
-///
 /// `O(rows·n_in·k)` multiply-adds; `k` `i128` words of scratch per task, one `k`-word row for the
 /// `Q4_K` lane, and the packed row decoder's `O(n_in)` words per task.
 #[cfg(target_arch = "x86_64")]
 #[allow(
     clippy::many_single_char_names,
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "k columns, r rows, o and c indices are the kernel's standard symbols; the context, \
-              packed panel, limit and band are the task's disjoint inputs"
+              packed panel, limit and band are the task's disjoint inputs; the band loop is one body"
 )]
 fn pooled_rows(
     family: Family,
