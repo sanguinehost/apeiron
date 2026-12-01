@@ -196,6 +196,13 @@ The selector `code_select_avx2` and its scalar twin `code_select_twin` compute t
 test `the_code_source_equals_the_scalar_source` asserts equality over the boundary lengths. The
 blocked selector `code_select_block_avx2` runs the same arithmetic block for block over `R` rows,
 and `the_blocked_code_source_equals_the_per_row_source` asserts it equal to `code_select_rows_twin`.
+When the activation's block scales are aligned runs of one power of two, the shape
+`quant_act_grouped` emits at `NQ_ACT_GROUP`, the body folds a run's pair sums in `i16` and pays one
+`vpmaddwd`/`vpsllvd`/`vpaddd` per row per run instead of per block — the nesting
+`code_select_row_c_avx2` already uses — and `the_grouped_block_source_equals_the_per_row_source`
+asserts the run path, a shorter final run and the per-block remainder equal to the same twin. A
+length shorter than the activation is served by the per-row source, which stops at `len`;
+`a_short_length_falls_back_to_the_per_row_source` asserts that fallback stays bit-equal.
 The `Q8Act` dispatch falls back to `project` when the stage bound refuses, so no activation can
 overflow a code path that the exact reader would accept.
 
@@ -217,6 +224,7 @@ route mix-up would leave it. On the production shapes the measured deviation is 
 | the staged product equals the sequential product | tested | `cargo test --lib --locked nq::tests` |
 | the pooled entries equal the per-column entries at `k = 1..256` | tested | `cargo test --lib --locked nq::tests` |
 | the blocked selector equals the per-row source at every block `0, 1…8, 13` | tested | `cargo test --lib --locked nq::tests` |
+| the equal-scale run fold equals the same per-row source at 32-block runs, a 19-block final run, a one-block remainder and a shorter length | tested | `cargo test --lib --locked nq::tests` |
 | a packed prefill equals the per-column prefill, logits word for word | tested | `cargo test --lib --locked step::prefill_tests` |
 | the pack's stored bits equal the section payload | tested | `cargo test --lib --locked format::nq` |
 | a version-4 member binds to its layer's `q` and the shared block is stored once | tested | `cargo test --lib --locked format::nq` |
