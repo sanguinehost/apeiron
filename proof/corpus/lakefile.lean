@@ -115,6 +115,9 @@ lean_lib ApeironWordBridge where
     `Learn.Grad.HeadLoop,
     -- W1b backward-pass refinements (`src/learn/grad/dense.rs`): the extracted `learn_port.dense`
     -- `RMSNorm`/`SwiGLU` forward and backward maps against the `ℤ` specification.
+    -- `IndexLemmas` holds the two slice/vec `getD` lemmas DenseNorm uses; it was imported but
+    -- on no build path (`roots` carries no `.submodules` glob), so its olean was never built.
+    `Learn.Grad.IndexLemmas,
     `Learn.Grad.DenseNormSpec, `Learn.Grad.DenseNorm, `Learn.Grad.DenseNormBwd,
     -- The remaining extracted `_loop` bodies of `learn_port.head` (`Learn/Grad/HeadRows.lean`):
     -- the `W_head` backward, the TV gradient and the row/logits/softmax loops.
