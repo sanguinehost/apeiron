@@ -150,6 +150,7 @@ $REPO_DIR/src/numeric/fixed_trig.rs
 $REPO_DIR/src/format/gguf.rs
 $REPO_DIR/src/format/quant.rs
 $REPO_DIR/src/format/packing.rs
+$REPO_DIR/src/format/nq.rs
 $REPO_DIR/src/engine/mod.rs
 $REPO_DIR/src/engine/num/value.rs
 $REPO_DIR/src/engine/ops/silu.rs
@@ -268,6 +269,9 @@ SERVING_OPAQUE=(
     --opaque 'crate::attn::f32_core::gemm_tile' # simd-twin: the tile bodies' 6x2 GEMM, accumulation order = attn_core_tile_scalar
     --opaque 'crate::attn::f32_core::gemm_ukernel' # simd-twin: const-generic microkernel called only by gemm_tile
     --opaque 'crate::attn::i8::attn_core_i8_group_avx2_inner' # simd-twin: twin = attn_core_i8_group_scalar
+    --opaque 'crate::kern::nq' # unsupported: function-item FnOnce/FnMut signatures carry higher-ranked lifetime constraints
+    --include 'crate::kern::nq::NqError' # the refusal enum: loader/nq constructs its variants, so its fields stay transparent
+    --include 'crate::kern::nq::NqLinear' # the packed linear: loader/nq constructs it, so its fields stay transparent
     --opaque 'crate::kern::nq::code_select_block_avx2' # simd-twin: twin = code_select_rows_twin
     --opaque 'crate::kern::nq::code_select_rows_avx2' # simd-twin: twin = code_select_rows_twin
     --opaque 'crate::kern::nq::code_select_block2_avx2' # simd-twin: twin = code_select_rows_twin, per column
@@ -307,6 +311,46 @@ SERVING_OPAQUE=(
     --opaque 'crate::gguf::host_read_at' # host-io: ranged file read
     --opaque 'crate::gguf::host_read_all' # host-io: whole-file read
     --opaque 'crate::par::online_threads' # host-config: online CPU count
+    # Bodies the pinned translator rejects. Each entry is either new code outside the corpus's
+    # named theorem set or a host/SIMD twin with a scalar source; the functions whose *cone* the
+    # corpus proves (`ffn_cols_tap`, the two column tasks, `argmax`) are fixed in `src/` instead.
+    --opaque 'crate::attn::_::attn_head_certified' # unsupported: returns inside nested loops
+    --opaque 'crate::attn::_::attn_head_group' # unsupported: early returns inside loops
+    --opaque 'crate::attn::cert::summarise' # unsupported: continue to outer loops
+    --opaque 'crate::attn::f32_core::_::check' # unsupported: unreachable arm in TileRows::check
+    --opaque 'crate::attn::f32_core::attn_core_tile_scalar' # unsupported: breaks to outer loops; twin of the opaque AVX2 tile
+    --opaque 'crate::attn::f32_core::f16_to_f32' # unsupported: invalid binop in the half decode
+    --opaque 'crate::attn::kvplane::_::deref' # unsupported: raw pointer cast in the mapped-plane deref
+    --opaque 'crate::attn::kvplane::_::deref_mut' # unsupported: raw pointer cast in the mapped-plane deref
+    --opaque 'crate::attn::i8::attn_core_i8_group_scalar' # unsupported: breaks to outer loops; scalar twin of the opaque AVX2 group
+    --opaque 'crate::chart::_::new' # unsupported: ShiftPlan::new continues to outer loops
+    --opaque 'crate::kern::bitplane::_::argmax' # unsupported: the stage-1 slot merge's contexts
+    --opaque 'crate::chart::kcols::pack_cols' # unsupported: continue to outer loops
+    --opaque 'crate::chart::kcols::_::fill' # unsupported: unimplemented binary operation in the Q4_K/Q6_K row fill
+    --opaque 'crate::chart::kcols::dpbusd_acc' # simd: inline asm vpdpbusd
+    --opaque 'crate::chart::kcols::dpbusd_zero' # simd: inline asm vpdpbusd
+    --opaque 'crate::chart::kcols::q4_k_row_kcols_avx2' # simd-twin: AVX2 row kernel
+    --opaque 'crate::chart::kcols::q6_k_row_kcols_avx2' # simd-twin: AVX2 row kernel
+    --opaque 'crate::chart::kcols::q4_k_row_lanes_avx2' # simd-twin: AVX2 lane fold
+    --opaque 'crate::chart::kcols::q6_k_row_lanes_avx2' # simd-twin: AVX2 lane fold
+    --opaque 'crate::chart::q5_0_row_kcols_avx2' # simd-twin: AVX2 row kernel
+    --opaque 'crate::loader::nq::_::nq_ffn_swiglu_pooled' # unsupported: early returns inside loops
+    --opaque 'crate::loader::nq::_::nq_proj_pooled' # unsupported: Vec::as_slice function item
+    --opaque 'crate::mixer::range_q32' # unsupported: could not match the contexts
+    --opaque 'crate::step::_::step_qkv_sched' # unsupported: could not match the contexts
+    --opaque 'crate::step::cols::_::proj_cols' # unsupported: loop fixed-point context mismatch
+    --opaque 'crate::step::cols::_::ffn_cols_tap' # unsupported: the tap tape's two mutable buffers
+    --opaque 'crate::step::cols::_::run' # unsupported: the pool task bodies' match contexts
+    --opaque 'crate::step::cols::lowest_key' # unsupported: could not match the contexts
+    --opaque 'crate::step::rms_root' # unsupported: early returns inside loops
+    --opaque 'crate::step::softmax::_::softmax_core_block' # unsupported: thread-local scratch argument
+    # `src/engine/step/softmax.rs` keeps its stage-1 slot and tile readout in `thread_local!`
+    # statics. Aeneas has no model for a thread-local initialiser, so the statics are boundaries;
+    # the blocks that read them are extracted against these four names.
+    --opaque 'crate::step::softmax::PREP_SCRATCH' # host: thread-local RefCell buffer
+    --opaque 'crate::step::softmax::TILE_SCRATCH' # host: thread-local RefCell buffer
+    --opaque 'crate::step::softmax::take_scratch' # host: thread-local RefCell buffer
+    --opaque 'crate::step::softmax::put_scratch' # host: thread-local RefCell buffer
 )
 
 run_extract() {
@@ -323,6 +367,13 @@ run_extract() {
         --opaque 'crate::crypto::shake256' \
         "${SERVING_OPAQUE[@]}" \
         --dest-file "$llbc" \
+        --start-from crate::step::cols::zero_cols \
+        --start-from crate::kern::bitplane::high_dot \
+        --start-from crate::kern::bitplane::low_dot \
+        --start-from crate::chart::ffn::swiglu_one \
+        --start-from crate::chart::ffn::swiglu_cols_carrier \
+        --start-from crate::kern::bitplane::decode_f16 \
+        --start-from crate::kern::bitplane::block \
         --start-from crate::word_mul \
         --start-from crate::word_norm \
         --start-from crate::word_point_density \
