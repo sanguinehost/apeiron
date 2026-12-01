@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! `tests/learn_fold_eigh.rs` — the Q32.32 symmetric eigendecomposition and the exact
 //! rank-`rank` corrector in the `Hl` metric (the `round_f16=False` path of `lowrank_corrector`).
 //!

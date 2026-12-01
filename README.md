@@ -3,8 +3,9 @@
 `apeiron` is a Rust library for the algebra `R[x]/(x² − σ)` (`Cell<R>` and its norm form
 `a² − σb²`), a deterministic flat/spill hash table (`freq::Table`, `CoordMap`, `FreqMap`), and a
 CPU/GPU inference engine for GGUF models. `Cell<i64>` word arithmetic is extracted to Lean 4 and
-checked against canonical ring definitions in `proof/`. Default builds have zero crate dependencies
-(`libc` on Linux for thread affinity). Rust 1.89 or later. Apache-2.0.
+checked against canonical ring definitions in `proof/`. A `hashtrinity`-only build has zero crate
+dependencies; the default `full` build adds `libc` on Linux for the engine. Rust 1.89 or later.
+Apache-2.0.
 
 ```rust
 use apeiron::{Cell, Sigma};
@@ -63,6 +64,27 @@ git clone https://github.com/sanguinehost/apeiron
 cd apeiron
 cargo build --lib
 ```
+
+The default `full` feature is every module. A consumer that needs one component turns the default
+off and names it, so a hashing-only build fetches no crates at all:
+
+```toml
+[dependencies]
+apeiron = { path = "../apeiron", default-features = false, features = ["hashtrinity"] }
+```
+
+| feature | modules | dependencies |
+|---|---|---|
+| `algebra` | `scalar`, `cell` | none |
+| `hashtrinity` | `algebra` plus the hashtrinity `freq` face (`Table`, `CoordMap`, `FreqMap`) | none |
+| `table` | `algebra` plus the flat/spill `table`, `coord`, `fold`, `keystore`, `merge`, `pepper`, `map::count` | none |
+| `hash` | `hashtrinity` and `table` | none |
+| `count` | `hashtrinity` plus the count folds, streams, token bank, caches and session | none |
+| `crypto` | `crypto` | none |
+| `experiments` | `algebra` plus `attn_cut`, `carrier`, `exchange`, `kepler`, `policy` | none |
+| `engine` | `hash` plus `format`, `engine`, `learn`, `numeric`, the SPIR-V builders | `libc` on Linux |
+| `gpu` | `engine` plus the Vulkan runtime | none |
+| `derive` | the `Coord`/`Packed` derives | `syn`, `quote`, `proc-macro2` (build) |
 
 Multiply cells on a chosen face, or aggregate keys in the deterministic flat/spill table:
 

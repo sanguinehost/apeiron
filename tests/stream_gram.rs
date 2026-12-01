@@ -1,3 +1,4 @@
+#![cfg(feature = "count")]
 //! The Gram stream's public contract: the exact normal-equation read, its failure arms, and the
 //! i64/i128 push twins.
 //!

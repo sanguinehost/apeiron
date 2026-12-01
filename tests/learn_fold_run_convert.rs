@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! Gate for `apeiron::learn::fold::run::convert`: the binary16/binary32 payload edges, the engine
 //! round trip through the student image, the recorded word digests, and the typed refusals.
 //!

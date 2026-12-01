@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! End-to-end checks of the packed `NanoQuant` linears through the engine.
 //!
 //! The unit tests in `src/engine/kern/nq.rs` own the kernel algebra: the fused product against a

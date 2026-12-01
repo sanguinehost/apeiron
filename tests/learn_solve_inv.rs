@@ -1,3 +1,4 @@
+#![cfg(feature = "engine")]
 //! `tests/learn_solve_inv.rs` — the Q32.32 upper-triangular inverse factor `U` (`UᵀU = H⁻¹`):
 //! agreement with a test-local `f64` upper-`Cholesky`/back-substitution reference and the
 //! `UᵀU·H = I` residual on SPD matrices of a `1e6` diagonal range, exact upper-triangularity and
