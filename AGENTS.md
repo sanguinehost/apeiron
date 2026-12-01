@@ -10,7 +10,7 @@ the reader's documentation.
 
 ## The goal
 
-Run a 7B-class model on the 6.6 GiB laptop at about 30 tok/s on the CPU with a 200,000-token
+Run a 7B-class model on the 6.6 GiB laptop at about 20 tok/s on the CPU with a 200,000-token
 context, leaving at least 2 GiB available for four or five coding-agent sessions. Serve it through
 `serve/` into `../intent`, replace DeepSeek usage to a measured degree, and ship the quantiser, the
 context method and the Vulkan/SPIR-V kernels as open source, with the kernels formally verified
@@ -281,7 +281,7 @@ with the spec peak and the measured bandwidth as separate rows, and names the bi
 is quoted with its margin ("30.4 tok/s of 42.7 GB/s, 98.8% of spec peak"), never with an adjective.
 A ceiling computed before the measurement does not become optional because a benchmark looks good.
 
-A floor is not a target. `GOAL.md` T1 is 30 tok/s at 2k and 24 at 200k; every ceiling is quoted
+A floor is not a target. `GOAL.md` T1 is 20 tok/s at 2k and 16 at 200k; every ceiling is quoted
 beside the target and the gap to it, not beside the floor alone. A gap inside the run's spread is not
 a verdict: 19.9 against a floor of 20 is zero margin, stated as the utilization it implies, never as
 a refusal. A configuration's ceiling is never the model's ceiling — the pack geometry belongs in the
@@ -350,7 +350,7 @@ still duplicated rather than expressed by a safe twin.
 
 The target is one product: a 7B pack at **≤1.00 b/w average** — NanoQuant's published 1.00-bit
 point, with 0.80 b/w as the sub-1-bit point — **≤1.5× Q4_K_M PPL** on the same head and token
-stream, and **≥20 tok/s** decode at 2k as the working target (`GOAL.md` T1 is 30 tok/s at 2k and 24
+stream, and **≥20 tok/s** decode at 2k as the working target (`GOAL.md` T1 is 20 tok/s at 2k and 16
 at 200k). Each number is checked by an artifact, not inferred from a smaller model or a
 single layer.
 

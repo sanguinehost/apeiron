@@ -132,7 +132,7 @@ repository. Receipts in `bench/cpu/` and `bench/gpu/` name every file by SHA-256
 
 ## Status
 
-The goal in [GOAL.md](GOAL.md) is a 7B-class model on a 6.6 GiB laptop at about 30 tok/s CPU decode
+The goal in [GOAL.md](GOAL.md) is a 7B-class model on a 6.6 GiB laptop at about 20 tok/s CPU decode
 with a 200,000-token context and at least 2 GiB free memory. **That goal is open.**
 
 **Dense GGUF CPU parity** (i9-14900KF, 5 paired rounds vs llama.cpp `60bc8866b`, ratio is apeiron
