@@ -191,8 +191,8 @@ impl RollingSketch {
 
     fn cell_of_acc(&self) -> u64 {
         let mut cell = 0u64;
-        for bit in 0..self.bits as usize {
-            if self.acc[bit] > 0 {
+        for (bit, &acc) in self.acc.iter().take(self.bits as usize).enumerate() {
+            if acc > 0 {
                 cell |= 1 << bit;
             }
         }
