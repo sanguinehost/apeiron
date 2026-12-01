@@ -386,13 +386,13 @@ def token_kn.shard_of
   ok (i2 &&& mask)
 
 /-- [apeiron_token::token_kn::table_get]:
-    Source: '../../src/token_kn.rs', lines 2387:0-2389:1 -/
+    Source: '../../src/token_kn.rs', lines 2394:0-2396:1 -/
 def token_kn.table_get
   (map : token_kn.PairTable) (key : Std.U64) : Result Std.U32 := do
   token_kn.PairTable.get map key
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]: loop body 0:
-    Source: '../../src/token_kn.rs', lines 1970:8-1998:5
+    Source: '../../src/token_kn.rs', lines 1970:8-2005:5
     Visibility: public -/
 @[rust_loop_body]
 def token_kn.TokenKn.read_exact_count_at_loop.body
@@ -450,7 +450,7 @@ def token_kn.TokenKn.read_exact_count_at_loop.body
       ok (ControlFlow.done (count, total1))
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]: loop 0:
-    Source: '../../src/token_kn.rs', lines 1970:8-1998:5
+    Source: '../../src/token_kn.rs', lines 1970:8-2005:5
     Visibility: public -/
 @[rust_loop]
 def token_kn.TokenKn.read_exact_count_at_loop
@@ -467,7 +467,7 @@ def token_kn.TokenKn.read_exact_count_at_loop
     depth
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]:
-    Source: '../../src/token_kn.rs', lines 1960:4-1998:5
+    Source: '../../src/token_kn.rs', lines 1960:4-2005:5
     Visibility: public -/
 def token_kn.TokenKn.read_exact_count_at
   (self : token_kn.TokenKn) (view : token_kn.KnView) (token : Std.U32)

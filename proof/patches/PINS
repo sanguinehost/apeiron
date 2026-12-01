@@ -61,3 +61,15 @@ CHARON_DRIVER_SHA256=3e1ae2c1e444c2f3d0a80bfb312cc650d5993198d5e9ea174f7f8677b1c
 AENEAS_TRANSLATOR_CANON_SHA256=93c997dd4fec76bd1c26dbc10acd7796582d681ead5467c2db2124df621530ce
 CHARON_CANON_SHA256=fe5a5a2caa3a20ee70c9d322752d983b823cf8688e0943a87770100a9a1b3809
 CHARON_DRIVER_CANON_SHA256=0aff2588f4978b0e77e8e2fe94295ba76219a5e04575dc0a02f91b27904c3689
+
+# Host identities: the same pinned sources and opam closure built on Ubuntu 24.04.4 (gcc
+# 13.3.0-6ubuntu2~24.04.1, binutils 2.42, glibc 2.39-0ubuntu8.12) with OCaml 5.2.1 vanilla at
+# /tmp/apeiron-opam and CARGO_HOME/RUSTUP_HOME remapped. The canonical set is the CI runner image's
+# output; the OCaml runtime and the Rust startup objects `strip` keeps differ between host images, so
+# the canonical digests do not reproduce on this one. This set is host-bound and not portable: it
+# names the binaries that produced the committed `proof/TokenKn.lean`, while the source commits,
+# trees and patch digests above remain the portable identity. `bootstrap.sh --check`, `regen.sh` and
+# `extract.sh` accept any of the three sets.
+AENEAS_TRANSLATOR_HOST_SHA256=b882c2f3a11f21ca337257453a287ce487c04e37a9111438590c63e2d423f635
+CHARON_HOST_SHA256=7175631addbbf48f759c7de45998e589b6bc58d182b228516cfddd1a4dd1218e
+CHARON_DRIVER_HOST_SHA256=a18e39f6960b1886670db6563521109a003755a50d04304af1f0de396fe2d95c
