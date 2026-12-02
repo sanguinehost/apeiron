@@ -1329,43 +1329,43 @@ def alloc.vec.Vec.Insts.CoreDefaultDefault (T : Type) : core.default.Default
   default := alloc.vec.Vec.Insts.CoreDefaultDefault.default T
 }
 
-/-- [libc#1::unix::linux_like::PROT_READ]
+/-- [libc::unix::linux_like::PROT_READ]
     Source: '/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.189/src/unix/linux_like/mod.rs', lines 489:0-489:26
-    Name pattern: [libc#1::unix::linux_like::PROT_READ]
+    Name pattern: [libc::unix::linux_like::PROT_READ]
     Visibility: public -/
-@[rust_const "libc#1::unix::linux_like::PROT_READ"]
-axiom libc_1.unix.linux_like.PROT_READ : Result Std.I32
+@[rust_const "libc::unix::linux_like::PROT_READ"]
+axiom libc.unix.linux_like.PROT_READ : Result Std.I32
 
-/-- [libc#1::unix::linux_like::MAP_PRIVATE]
+/-- [libc::unix::linux_like::MAP_PRIVATE]
     Source: '/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.189/src/unix/linux_like/mod.rs', lines 542:0-542:28
-    Name pattern: [libc#1::unix::linux_like::MAP_PRIVATE]
+    Name pattern: [libc::unix::linux_like::MAP_PRIVATE]
     Visibility: public -/
-@[rust_const "libc#1::unix::linux_like::MAP_PRIVATE"]
-axiom libc_1.unix.linux_like.MAP_PRIVATE : Result Std.I32
+@[rust_const "libc::unix::linux_like::MAP_PRIVATE"]
+axiom libc.unix.linux_like.MAP_PRIVATE : Result Std.I32
 
-/-- [libc#1::unix::linux_like::MAP_FAILED]
+/-- [libc::unix::linux_like::MAP_FAILED]
     Source: '/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.189/src/unix/linux_like/mod.rs', lines 545:0-545:33
-    Name pattern: [libc#1::unix::linux_like::MAP_FAILED]
+    Name pattern: [libc::unix::linux_like::MAP_FAILED]
     Visibility: public -/
-@[rust_const "libc#1::unix::linux_like::MAP_FAILED"]
-axiom libc_1.unix.linux_like.MAP_FAILED : Result (MutRawPtr core.ffi.c_void)
+@[rust_const "libc::unix::linux_like::MAP_FAILED"]
+axiom libc.unix.linux_like.MAP_FAILED : Result (MutRawPtr core.ffi.c_void)
 
-/-- [libc#1::unix::mmap]:
+/-- [libc::unix::mmap]:
     Source: '/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.189/src/unix/mod.rs', lines 1228:4-1235:21
-    Name pattern: [libc#1::unix::mmap]
+    Name pattern: [libc::unix::mmap]
     Visibility: public -/
-@[rust_fun "libc#1::unix::mmap"]
-axiom libc_1.unix.mmap
+@[rust_fun "libc::unix::mmap"]
+axiom libc.unix.mmap
   :
   MutRawPtr core.ffi.c_void → Std.Usize → Std.I32 → Std.I32 → Std.I32
     → Std.I64 → Result (MutRawPtr core.ffi.c_void)
 
-/-- [libc#1::unix::munmap]:
+/-- [libc::unix::munmap]:
     Source: '/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/libc-0.2.189/src/unix/mod.rs', lines 1240:4-1240:59
-    Name pattern: [libc#1::unix::munmap]
+    Name pattern: [libc::unix::munmap]
     Visibility: public -/
-@[rust_fun "libc#1::unix::munmap"]
-axiom libc_1.unix.munmap
+@[rust_fun "libc::unix::munmap"]
+axiom libc.unix.munmap
   : MutRawPtr core.ffi.c_void → Std.Usize → Result Std.I32
 
 
@@ -34590,7 +34590,7 @@ def loader.DecodeVectors.apply_qk_norms
     Visibility: public -/
 def nq.MappedFile.Insts.CoreOpsDropDrop.drop
   (self : nq.MappedFile) : Result nq.MappedFile := do
-  let _ ← libc_1.unix.munmap self.ptr self.len
+  let _ ← libc.unix.munmap self.ptr self.len
   ok self
 
 /-- [apeiron_word::nq::{apeiron_word::nq::MappedFile}::bytes]:
@@ -36708,10 +36708,10 @@ def nq.MappedFile.open
         else
           let p ← core.ptr.null_mut core.ffi.c_void
           let i1 ← std.fs.File.Insts.StdOsFdRawAsRawFd.as_raw_fd val
-          let i2 ← libc_1.unix.linux_like.PROT_READ
-          let i3 ← libc_1.unix.linux_like.MAP_PRIVATE
-          let ptr ← libc_1.unix.mmap p val2 i2 i3 i1 0#i64
-          let p1 ← libc_1.unix.linux_like.MAP_FAILED
+          let i2 ← libc.unix.linux_like.PROT_READ
+          let i3 ← libc.unix.linux_like.MAP_PRIVATE
+          let ptr ← libc.unix.mmap p val2 i2 i3 i1 0#i64
+          let p1 ← libc.unix.linux_like.MAP_FAILED
           if ptr = p1
           then
             let e ← std.io.error.Error.last_os_error
