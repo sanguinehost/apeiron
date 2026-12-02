@@ -6887,7 +6887,7 @@ axiom attn.i8.attn_core_i8_group_scalar
     → Result ((core.result.Result Unit attn.AttnError) × (Slice fp.F32))
 
 /-- [apeiron_word::attn::i8::attn_core_i8_group_avx2_inner]:
-    Source: '../../src/engine/attn/i8.rs', lines 324:0-557:1 -/
+    Source: '../../src/engine/attn/i8.rs', lines 324:0-858:1 -/
 axiom attn.i8.attn_core_i8_group_avx2_inner
   :
   Slice fp.F32 → Std.Usize → Slice Std.I8 → Slice Std.I8 → Slice fp.F32
@@ -6895,7 +6895,7 @@ axiom attn.i8.attn_core_i8_group_avx2_inner
     → Result ((core.result.Result Unit attn.AttnError) × (Slice fp.F32))
 
 /-- [apeiron_word::attn::i8::attn_core_i8_group]:
-    Source: '../../src/engine/attn/i8.rs', lines 614:0-635:1 -/
+    Source: '../../src/engine/attn/i8.rs', lines 915:0-936:1 -/
 def attn.i8.attn_core_i8_group
   (q : Slice fp.F32) (group : Std.Usize) (kc : Slice Std.I8)
   (vc : Slice Std.I8) (ks : Slice fp.F32) (vs : Slice fp.F32)
@@ -10846,7 +10846,7 @@ def chart.ffn.QuantColsCtx.Insts.Apeiron_wordChartTaskTask1QuantActTuple :
 }
 
 /-- [apeiron_word::step::any_vec_len_ne]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 808:4-815:1 -/
+    Source: '../../src/engine/step.rs', lines 812:4-819:1 -/
 @[rust_loop_body]
 def step.any_vec_len_ne_loop.body
   {T : Type} (xs : Slice (alloc.vec.Vec T)) (n : Std.Usize) (i : Std.Usize) :
@@ -10864,7 +10864,7 @@ def step.any_vec_len_ne_loop.body
   else ok (done false)
 
 /-- [apeiron_word::step::any_vec_len_ne]: loop 0:
-    Source: '../../src/engine/step.rs', lines 808:4-815:1 -/
+    Source: '../../src/engine/step.rs', lines 812:4-819:1 -/
 @[rust_loop]
 def step.any_vec_len_ne_loop
   {T : Type} (xs : Slice (alloc.vec.Vec T)) (n : Std.Usize) (i : Std.Usize) :
@@ -10875,7 +10875,7 @@ def step.any_vec_len_ne_loop
     i
 
 /-- [apeiron_word::step::any_vec_len_ne]:
-    Source: '../../src/engine/step.rs', lines 806:0-815:1 -/
+    Source: '../../src/engine/step.rs', lines 810:0-819:1 -/
 @[reducible]
 def step.any_vec_len_ne
   {T : Type} (xs : Slice (alloc.vec.Vec T)) (n : Std.Usize) : Result Bool := do
@@ -16414,7 +16414,7 @@ inductive chart.Tiled2 where
 | NonFinite : chart.Tiled2
 
 /-- [apeiron_word::chart::x86::tiled2]:
-    Source: '../../src/engine/chart/x86.rs', lines 911:0-981:1 -/
+    Source: '../../src/engine/chart/x86.rs', lines 984:0-1065:1 -/
 axiom chart.x86.tiled2
   :
   Std.U32 → Slice Std.U8 → Std.Usize → Std.Usize → Slice Std.I8 →
@@ -16597,7 +16597,7 @@ def fused.abs_i128 (v : Std.I64) : Result Std.I128 := do
   else ok w
 
 /-- [apeiron_word::chart::x86::dot16_i8]:
-    Source: '../../src/engine/chart/x86.rs', lines 303:0-314:1 -/
+    Source: '../../src/engine/chart/x86.rs', lines 348:0-359:1 -/
 axiom chart.x86.dot16_i8 : Slice Std.I8 → Slice Std.I8 → Result Std.I32
 
 /-- [apeiron_word::chart::portable::portable_i8_dot]: loop body 0:
@@ -16642,7 +16642,7 @@ def chart.portable.portable_i8_dot
   chart.portable.portable_i8_dot_loop codes xq 0#i32 0#usize
 
 /-- [apeiron_word::chart::x86::avx2]:
-    Source: '../../src/engine/chart/x86.rs', lines 42:0-44:1 -/
+    Source: '../../src/engine/chart/x86.rs', lines 44:0-46:1 -/
 axiom chart.x86.avx2 : Result Bool
 
 /-- [apeiron_word::chart::avx2]:
@@ -16660,7 +16660,7 @@ def chart.portable.dot16_signed
   else chart.portable.portable_i8_dot codes xq
 
 /-- [apeiron_word::chart::x86::dot32_i8]:
-    Source: '../../src/engine/chart/x86.rs', lines 288:0-299:1 -/
+    Source: '../../src/engine/chart/x86.rs', lines 333:0-344:1 -/
 axiom chart.x86.dot32_i8 : Slice Std.I8 → Slice Std.I8 → Result Std.I32
 
 /-- [apeiron_word::chart::portable::dot32_signed]:
@@ -17041,7 +17041,7 @@ def fused.q4_k_fields
       256#usize)) residual
 
 /-- [apeiron_word::chart::x86::q4_k_window_dot]:
-    Source: '../../src/engine/chart/x86.rs', lines 322:0-325:1 -/
+    Source: '../../src/engine/chart/x86.rs', lines 367:0-370:1 -/
 axiom chart.x86.q4_k_window_dot
   :
   Slice Std.U8 → Slice Std.I8 → Slice Std.I8 → Result (Std.I32 ×
@@ -30862,8 +30862,15 @@ def kern.lut.Pq2Lut.from_pq2_0
     let i1 ← n_in - i
     ok (core.result.Result.Err (matvec.MatvecError.RowLength 0#usize i1 n_in))
 
+/-- [apeiron_word::kern::nq::lut::RepackedPlane]
+    Source: '../../src/engine/kern/nq/lut.rs', lines 63:0-70:1 -/
+structure kern.nq.lut.RepackedPlane where
+  panels : Std.Usize
+  blocks : Std.Usize
+  bytes : Slice Std.U8
+
 /-- [apeiron_word::kern::nq::NqError]
-    Source: '../../src/engine/kern/nq.rs', lines 62:0-93:1
+    Source: '../../src/engine/kern/nq.rs', lines 58:0-89:1
     Visibility: public -/
 @[discriminant isize]
 inductive kern.nq.NqError where
@@ -30894,7 +30901,7 @@ inductive nq.Plane (T : Type) where
   nq.Plane T
 
 /-- [apeiron_word::kern::nq::NqLinear]
-    Source: '../../src/engine/kern/nq.rs', lines 2228:0-2249:1
+    Source: '../../src/engine/kern/nq.rs', lines 501:0-526:1
     Visibility: public -/
 structure kern.nq.NqLinear where
   out : Std.Usize
@@ -30905,6 +30912,8 @@ structure kern.nq.NqLinear where
   k : Std.Usize
   u : nq.Plane Std.U32
   v : nq.Plane Std.U32
+  u_repacked : kern.nq.lut.RepackedPlane
+  v_repacked : kern.nq.lut.RepackedPlane
   s_pre : Slice Std.I64
   s_mid : Slice Std.I64
   s_post : Slice Std.I64
@@ -33944,6 +33953,118 @@ def loader.nq.Engine.nq_linear
       core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
         kern.nq.NqLinear residual
 
+/-- [apeiron_word::step::KernelMode]
+    Source: '../../src/engine/step.rs', lines 224:0-233:1
+    Visibility: public -/
+@[discriminant isize]
+inductive step.KernelMode where
+| Exact : step.KernelMode
+| Q8Act : step.KernelMode
+| Ternary : step.KernelMode
+
+/-- [apeiron_word::sampler::SamplerError]
+    Source: '../../src/engine/ops/sampler.rs', lines 9:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sampler.SamplerError where
+| EmptyLogits : sampler.SamplerError
+| LogitsTooLong : sampler.SamplerError
+| BadThreshold : Std.I64 → sampler.SamplerError
+| ExpOutOfRange : sampler.SamplerError
+| ZeroSum : sampler.SamplerError
+| Overflow : sampler.SamplerError
+
+/-- [apeiron_word::rope::RopeError]
+    Source: '../../src/engine/ops/rope.rs', lines 15:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive rope.RopeError where
+| BadHeadDim : rope.RopeError
+| TableLength : rope.RopeError
+| VectorLength : rope.RopeError
+| BadTheta : rope.RopeError
+| OutOfRange : rope.RopeError
+
+/-- [apeiron_word::norm::NormError]
+    Source: '../../src/engine/ops/norm.rs', lines 9:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive norm.NormError where
+| EmptyRow : norm.NormError
+| OutOfRange : norm.NormError
+
+/-- [apeiron_word::lm_head::LmHeadError]
+    Source: '../../src/engine/ops/lm_head.rs', lines 16:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive lm_head.LmHeadError where
+| ShapeMismatch : Std.Usize → Std.Usize → lm_head.LmHeadError
+| BadHeadShape :
+  alloc.vec.Vec Std.U64 →
+  Std.Usize →
+  Std.Usize →
+  lm_head.LmHeadError
+| UnsupportedQuant : Std.U32 → lm_head.LmHeadError
+| ShortPayload : Std.U64 → Std.U64 → lm_head.LmHeadError
+| LengthOverflow : lm_head.LmHeadError
+| Read : error.EngineError → lm_head.LmHeadError
+| Matvec : matvec.MatvecError → lm_head.LmHeadError
+
+/-- [apeiron_word::hadamard::HadamardError]
+    Source: '../../src/engine/ops/hadamard.rs', lines 47:0-57:1
+    Visibility: public -/
+@[discriminant isize]
+inductive hadamard.HadamardError where
+| NotPowerOfTwo : hadamard.HadamardError
+| LengthMismatch : hadamard.HadamardError
+| BadSign : hadamard.HadamardError
+| Overflow : hadamard.HadamardError
+
+/-- [apeiron_word::step::StepError]
+    Source: '../../src/engine/step.rs', lines 51:0-121:1
+    Visibility: public -/
+@[discriminant isize]
+inductive step.StepError where
+| Embedding : error.EngineError → step.StepError
+| Read : error.EngineError → step.StepError
+| Rope : rope.RopeError → step.StepError
+| Norm : norm.NormError → step.StepError
+| Kv : attn.AttnError → step.StepError
+| Matvec : matvec.MatvecError → step.StepError
+| Nq : kern.nq.NqError → step.StepError
+| Ffn : ffn.FfnError → step.StepError
+| LmHead : lm_head.LmHeadError → step.StepError
+| Sampler : sampler.SamplerError → step.StepError
+| Hadamard : hadamard.HadamardError → step.StepError
+| MissingHadamardSigns : error.TensorKey → Std.Usize → step.StepError
+| TiedOutputUnsupported : step.StepError
+| Gain : f32_convert.F32Error → step.StepError
+| MissingTensor : error.TensorKey → step.StepError
+| UnsupportedQuant : Std.U32 → step.StepError
+| BadShape :
+  String →
+  alloc.vec.Vec Std.U64 →
+  alloc.vec.Vec Std.U64 →
+  step.StepError
+| KvGeometry :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  step.StepError
+| KvFile : String → step.StepError
+| BadConfig : String → step.StepError
+| LengthOverflow : step.StepError
+| Overflow : step.StepError
+
+/-- [apeiron_word::loader::nq::{apeiron_word::loader::Engine}::nq_qkv_shared]:
+    Source: '../../src/engine/loader/nq.rs', lines 321:4-369:5 -/
+axiom loader.nq.Engine.nq_qkv_shared
+  :
+  loader.Engine → Std.Usize → Array Std.Usize 3#usize → Std.Usize →
+    Slice Std.I64 → step.KernelMode → Result (core.result.Result (Option
+    (Array (alloc.vec.Vec Std.I64) 3#usize)) step.StepError)
+
 /-- [apeiron_word::loader::DEFAULT_ROPE_THETA_BITS]
     Source: '../../src/engine/loader.rs', lines 44:0-44:63
     Visibility: public -/
@@ -34107,101 +34228,6 @@ def loader.DecodeVectors.qk_norms_of
   let s := alloc.vec.Vec.deref self.qk_norms
   core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Array (Option
     (alloc.vec.Vec Std.I64)) 2#usize)) s layer
-
-/-- [apeiron_word::sampler::SamplerError]
-    Source: '../../src/engine/ops/sampler.rs', lines 9:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive sampler.SamplerError where
-| EmptyLogits : sampler.SamplerError
-| LogitsTooLong : sampler.SamplerError
-| BadThreshold : Std.I64 → sampler.SamplerError
-| ExpOutOfRange : sampler.SamplerError
-| ZeroSum : sampler.SamplerError
-| Overflow : sampler.SamplerError
-
-/-- [apeiron_word::rope::RopeError]
-    Source: '../../src/engine/ops/rope.rs', lines 15:0-28:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rope.RopeError where
-| BadHeadDim : rope.RopeError
-| TableLength : rope.RopeError
-| VectorLength : rope.RopeError
-| BadTheta : rope.RopeError
-| OutOfRange : rope.RopeError
-
-/-- [apeiron_word::norm::NormError]
-    Source: '../../src/engine/ops/norm.rs', lines 9:0-15:1
-    Visibility: public -/
-@[discriminant isize]
-inductive norm.NormError where
-| EmptyRow : norm.NormError
-| OutOfRange : norm.NormError
-
-/-- [apeiron_word::lm_head::LmHeadError]
-    Source: '../../src/engine/ops/lm_head.rs', lines 16:0-51:1
-    Visibility: public -/
-@[discriminant isize]
-inductive lm_head.LmHeadError where
-| ShapeMismatch : Std.Usize → Std.Usize → lm_head.LmHeadError
-| BadHeadShape :
-  alloc.vec.Vec Std.U64 →
-  Std.Usize →
-  Std.Usize →
-  lm_head.LmHeadError
-| UnsupportedQuant : Std.U32 → lm_head.LmHeadError
-| ShortPayload : Std.U64 → Std.U64 → lm_head.LmHeadError
-| LengthOverflow : lm_head.LmHeadError
-| Read : error.EngineError → lm_head.LmHeadError
-| Matvec : matvec.MatvecError → lm_head.LmHeadError
-
-/-- [apeiron_word::hadamard::HadamardError]
-    Source: '../../src/engine/ops/hadamard.rs', lines 47:0-57:1
-    Visibility: public -/
-@[discriminant isize]
-inductive hadamard.HadamardError where
-| NotPowerOfTwo : hadamard.HadamardError
-| LengthMismatch : hadamard.HadamardError
-| BadSign : hadamard.HadamardError
-| Overflow : hadamard.HadamardError
-
-/-- [apeiron_word::step::StepError]
-    Source: '../../src/engine/step.rs', lines 51:0-121:1
-    Visibility: public -/
-@[discriminant isize]
-inductive step.StepError where
-| Embedding : error.EngineError → step.StepError
-| Read : error.EngineError → step.StepError
-| Rope : rope.RopeError → step.StepError
-| Norm : norm.NormError → step.StepError
-| Kv : attn.AttnError → step.StepError
-| Matvec : matvec.MatvecError → step.StepError
-| Nq : kern.nq.NqError → step.StepError
-| Ffn : ffn.FfnError → step.StepError
-| LmHead : lm_head.LmHeadError → step.StepError
-| Sampler : sampler.SamplerError → step.StepError
-| Hadamard : hadamard.HadamardError → step.StepError
-| MissingHadamardSigns : error.TensorKey → Std.Usize → step.StepError
-| TiedOutputUnsupported : step.StepError
-| Gain : f32_convert.F32Error → step.StepError
-| MissingTensor : error.TensorKey → step.StepError
-| UnsupportedQuant : Std.U32 → step.StepError
-| BadShape :
-  String →
-  alloc.vec.Vec Std.U64 →
-  alloc.vec.Vec Std.U64 →
-  step.StepError
-| KvGeometry :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  step.StepError
-| KvFile : String → step.StepError
-| BadConfig : String → step.StepError
-| LengthOverflow : step.StepError
-| Overflow : step.StepError
 
 /-- [apeiron_word::step::{impl core::convert::From<apeiron_word::norm::NormError> for apeiron_word::step::StepError}::from]:
     Source: '../../src/engine/step.rs', lines 179:4-181:5
@@ -34614,17 +34640,17 @@ def loader.require_i64
   core.option.Option.ok_or o (error.EngineError.MissingMetadata key)
 
 /-- [apeiron_word::loader::optional_f64]:
-    Source: '../../src/engine/loader.rs', lines 482:0-498:1 -/
+    Source: '../../src/engine/loader.rs', lines 482:0-494:1 -/
 axiom loader.optional_f64
   : gguf.GgufHeader → Str → Str → Std.U64 → Result fp.F64
 
 /-- [apeiron_word::loader::positive_usize::{closure}]
-    Source: '../../src/engine/loader.rs', lines 505:31-505:76 -/
+    Source: '../../src/engine/loader.rs', lines 501:31-501:76 -/
 @[reducible]
 def loader.positive_usize.closure := Str
 
 /-- [apeiron_word::loader::positive_usize::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::positive_usize::{closure}<'_0>}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 505:31-505:76 -/
+    Source: '../../src/engine/loader.rs', lines 501:31-501:76 -/
 def
   loader.positive_usize.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.positive_usize.closure)
@@ -34635,7 +34661,7 @@ def
   ok (error.EngineError.BadMetadata s)
 
 /-- Trait implementation: [apeiron_word::loader::positive_usize::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::positive_usize::{closure}<'_0>}]
-    Source: '../../src/engine/loader.rs', lines 505:31-505:76 -/
+    Source: '../../src/engine/loader.rs', lines 501:31-501:76 -/
 @[reducible]
 def
   loader.positive_usize.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -34646,7 +34672,7 @@ def
 }
 
 /-- [apeiron_word::loader::positive_usize]:
-    Source: '../../src/engine/loader.rs', lines 501:0-506:1 -/
+    Source: '../../src/engine/loader.rs', lines 497:0-502:1 -/
 def loader.positive_usize
   (v : Std.I64) (key : Str) :
   Result (core.result.Result Std.Usize error.EngineError)
@@ -34698,7 +34724,7 @@ def gguf.GgufHeader.arch (self : gguf.GgufHeader) : Result String := do
     alloc.borrow.Cow.into_owned Str.Insts.AllocBorrowToOwnedString c
 
 /-- [apeiron_word::loader::AttentionMeta]
-    Source: '../../src/engine/loader.rs', lines 659:0-665:1 -/
+    Source: '../../src/engine/loader.rs', lines 655:0-661:1 -/
 structure loader.AttentionMeta where
   head_dim : Std.Usize
   rot_dims : Std.Usize
@@ -34761,12 +34787,12 @@ def gguf.GgufHeader.tensor
   gguf.GgufHeader.tensor_loop self «name» none 0#usize
 
 /-- [apeiron_word::loader::resolve_vocab::{closure#1}]
-    Source: '../../src/engine/loader.rs', lines 646:56-646:87 -/
+    Source: '../../src/engine/loader.rs', lines 642:56-642:87 -/
 @[reducible]
 def loader.resolve_vocab.closure_1 := Unit
 
 /-- [apeiron_word::loader::resolve_vocab::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_vocab::{closure#1}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 646:56-646:87 -/
+    Source: '../../src/engine/loader.rs', lines 642:56-642:87 -/
 def
   loader.resolve_vocab.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.resolve_vocab.closure_1)
@@ -34776,7 +34802,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::resolve_vocab::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_vocab::{closure#1}}]
-    Source: '../../src/engine/loader.rs', lines 646:56-646:87 -/
+    Source: '../../src/engine/loader.rs', lines 642:56-642:87 -/
 @[reducible]
 def
   loader.resolve_vocab.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -34787,12 +34813,12 @@ def
 }
 
 /-- [apeiron_word::loader::resolve_vocab::{closure}]
-    Source: '../../src/engine/loader.rs', lines 633:20-633:82 -/
+    Source: '../../src/engine/loader.rs', lines 629:20-629:82 -/
 @[reducible]
 def loader.resolve_vocab.closure := Unit
 
 /-- [apeiron_word::loader::resolve_vocab::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_vocab::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 633:20-633:82 -/
+    Source: '../../src/engine/loader.rs', lines 629:20-629:82 -/
 def
   loader.resolve_vocab.closure.Insts.CoreOpsFunctionFnOnceTupleEngineError.call_once
   (c : loader.resolve_vocab.closure) (_ : Unit) :
@@ -34802,7 +34828,7 @@ def
   ok (error.EngineError.MissingTensor tk)
 
 /-- Trait implementation: [apeiron_word::loader::resolve_vocab::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_vocab::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 633:20-633:82 -/
+    Source: '../../src/engine/loader.rs', lines 629:20-629:82 -/
 @[reducible]
 def loader.resolve_vocab.closure.Insts.CoreOpsFunctionFnOnceTupleEngineError :
   core.ops.function.FnOnce loader.resolve_vocab.closure Unit error.EngineError
@@ -34812,7 +34838,7 @@ def loader.resolve_vocab.closure.Insts.CoreOpsFunctionFnOnceTupleEngineError :
 }
 
 /-- [apeiron_word::loader::resolve_vocab]:
-    Source: '../../src/engine/loader.rs', lines 630:0-656:1 -/
+    Source: '../../src/engine/loader.rs', lines 626:0-652:1 -/
 def loader.resolve_vocab
   (h : gguf.GgufHeader) (n_embd : Std.Usize) :
   Result (core.result.Result Std.Usize error.EngineError)
@@ -34924,12 +34950,12 @@ def loader.resolve_vocab
       Std.Usize (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::resolve_numeric_meta::{closure}]
-    Source: '../../src/engine/loader.rs', lines 616:55-616:86 -/
+    Source: '../../src/engine/loader.rs', lines 612:55-612:86 -/
 @[reducible]
 def loader.resolve_numeric_meta.closure := Unit
 
 /-- [apeiron_word::loader::resolve_numeric_meta::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_numeric_meta::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 616:55-616:86 -/
+    Source: '../../src/engine/loader.rs', lines 612:55-612:86 -/
 def
   loader.resolve_numeric_meta.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.resolve_numeric_meta.closure)
@@ -34939,7 +34965,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::resolve_numeric_meta::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_numeric_meta::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 616:55-616:86 -/
+    Source: '../../src/engine/loader.rs', lines 612:55-612:86 -/
 @[reducible]
 def
   loader.resolve_numeric_meta.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -34950,7 +34976,7 @@ def
 }
 
 /-- [apeiron_word::loader::resolve_numeric_meta]:
-    Source: '../../src/engine/loader.rs', lines 614:0-627:1 -/
+    Source: '../../src/engine/loader.rs', lines 610:0-623:1 -/
 def loader.resolve_numeric_meta
   (h : gguf.GgufHeader) (arch : Str) :
   Result (core.result.Result (Std.Usize × fp.F64 × fp.F64) error.EngineError)
@@ -35009,7 +35035,7 @@ def loader.resolve_numeric_meta
       ok (core.result.Result.Ok (0#usize, rope_theta, rms_eps))
 
 /-- [apeiron_word::loader::resolve_attn_gate]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 770:4-772:5 -/
+    Source: '../../src/engine/loader.rs', lines 766:4-768:5 -/
 @[rust_loop_body]
 def loader.resolve_attn_gate_loop.body
   (mixers : Slice loader.MixerKind) (first : Std.Usize) :
@@ -35030,7 +35056,7 @@ def loader.resolve_attn_gate_loop.body
   else ok (done first)
 
 /-- [apeiron_word::loader::resolve_attn_gate]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 770:4-772:5 -/
+    Source: '../../src/engine/loader.rs', lines 766:4-768:5 -/
 @[rust_loop]
 def loader.resolve_attn_gate_loop
   (mixers : Slice loader.MixerKind) (first : Std.Usize) :
@@ -35041,7 +35067,7 @@ def loader.resolve_attn_gate_loop
     first
 
 /-- [apeiron_word::loader::resolve_attn_gate]:
-    Source: '../../src/engine/loader.rs', lines 763:0-793:1 -/
+    Source: '../../src/engine/loader.rs', lines 759:0-789:1 -/
 def loader.resolve_attn_gate
   (h : gguf.GgufHeader) (mixers : Slice loader.MixerKind) (n_head : Std.Usize)
   (head_dim : Std.Usize) :
@@ -35105,11 +35131,11 @@ def loader.resolve_attn_gate
           ok (core.result.Result.Err (error.EngineError.ConfigMismatch s4))
 
 /-- [apeiron_word::loader::resolve_affine::{closure}]
-    Source: '../../src/engine/loader.rs', lines 741:8-741:95 -/
+    Source: '../../src/engine/loader.rs', lines 737:8-737:95 -/
 def loader.resolve_affine.closure := gguf.GgufHeader × Str
 
 /-- [apeiron_word::loader::resolve_affine::{impl core::ops::function::Fn<(&'_ str,), core::result::Result<usize, apeiron_word::error::EngineError>> for apeiron_word::loader::resolve_affine::{closure}<'_0, '_1>}::call]:
-    Source: '../../src/engine/loader.rs', lines 741:8-741:95 -/
+    Source: '../../src/engine/loader.rs', lines 737:8-737:95 -/
 def
   loader.resolve_affine.closure.Insts.CoreOpsFunctionFnTupleSharedStrResultUsizeEngineError.call
   (c : loader.resolve_affine.closure) (tupled_args : Str) :
@@ -35126,7 +35152,7 @@ def
       Std.Usize (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::resolve_affine]:
-    Source: '../../src/engine/loader.rs', lines 739:0-759:1 -/
+    Source: '../../src/engine/loader.rs', lines 735:0-755:1 -/
 def loader.resolve_affine
   (h : gguf.GgufHeader) (arch : Str) :
   Result (core.result.Result loader.AffineGeom error.EngineError)
@@ -35246,7 +35272,7 @@ def loader.resolve_affine
       loader.AffineGeom (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::resolve_mixers]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 727:4-733:5 -/
+    Source: '../../src/engine/loader.rs', lines 723:4-729:5 -/
 @[rust_loop_body]
 def loader.resolve_mixers_loop0.body
   (n_layer : Std.Usize) (out : alloc.vec.Vec loader.MixerKind) (l : Std.Usize)
@@ -35262,7 +35288,7 @@ def loader.resolve_mixers_loop0.body
   else ok (done out)
 
 /-- [apeiron_word::loader::resolve_mixers]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 727:4-733:5 -/
+    Source: '../../src/engine/loader.rs', lines 723:4-729:5 -/
 @[rust_loop]
 def loader.resolve_mixers_loop0
   (n_layer : Std.Usize) (out : alloc.vec.Vec loader.MixerKind) (l : Std.Usize)
@@ -35274,7 +35300,7 @@ def loader.resolve_mixers_loop0
     (out, l)
 
 /-- [apeiron_word::loader::resolve_mixers]: loop body 1:
-    Source: '../../src/engine/loader.rs', lines 727:4-733:5 -/
+    Source: '../../src/engine/loader.rs', lines 723:4-729:5 -/
 @[rust_loop_body]
 def loader.resolve_mixers_loop1.body
   (n_layer : Std.Usize) (val : Std.Usize)
@@ -35296,7 +35322,7 @@ def loader.resolve_mixers_loop1.body
   else ok (done out)
 
 /-- [apeiron_word::loader::resolve_mixers]: loop 1:
-    Source: '../../src/engine/loader.rs', lines 727:4-733:5 -/
+    Source: '../../src/engine/loader.rs', lines 723:4-729:5 -/
 @[rust_loop]
 def loader.resolve_mixers_loop1
   (n_layer : Std.Usize) (val : Std.Usize)
@@ -35308,7 +35334,7 @@ def loader.resolve_mixers_loop1
     (out, l)
 
 /-- [apeiron_word::loader::resolve_mixers]:
-    Source: '../../src/engine/loader.rs', lines 716:0-735:1 -/
+    Source: '../../src/engine/loader.rs', lines 712:0-731:1 -/
 def loader.resolve_mixers
   (h : gguf.GgufHeader) (arch : Str) (n_layer : Std.Usize) :
   Result (core.result.Result (alloc.vec.Vec loader.MixerKind)
@@ -35347,7 +35373,7 @@ def loader.resolve_mixers
         error.EngineError) residual
 
 /-- [apeiron_word::loader::resolve_head_geometry]:
-    Source: '../../src/engine/loader.rs', lines 669:0-708:1 -/
+    Source: '../../src/engine/loader.rs', lines 665:0-704:1 -/
 def loader.resolve_head_geometry
   (h : gguf.GgufHeader) (arch : Str) (n_embd : Std.Usize) (n_head : Std.Usize)
   :
@@ -35660,7 +35686,7 @@ def loader.resolve_head_geometry
         residual
 
 /-- [apeiron_word::loader::resolve_attention_meta]:
-    Source: '../../src/engine/loader.rs', lines 589:0-611:1 -/
+    Source: '../../src/engine/loader.rs', lines 585:0-607:1 -/
 def loader.resolve_attention_meta
   (h : gguf.GgufHeader) (arch : Str) (dims : Array Std.Usize 2#usize)
   (n_layer : Std.Usize) :
@@ -35735,7 +35761,7 @@ def loader.resolve_attention_meta
       loader.AttentionMeta (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::resolve_core_dims]:
-    Source: '../../src/engine/loader.rs', lines 567:0-585:1 -/
+    Source: '../../src/engine/loader.rs', lines 563:0-581:1 -/
 def loader.resolve_core_dims
   (h : gguf.GgufHeader) (arch : Str) :
   Result (core.result.Result (Array Std.Usize 4#usize) error.EngineError)
@@ -35810,12 +35836,12 @@ def loader.resolve_core_dims
       residual
 
 /-- [apeiron_word::loader::resolve_layer_count::{closure#2}]
-    Source: '../../src/engine/loader.rs', lines 556:20-556:74 -/
+    Source: '../../src/engine/loader.rs', lines 552:20-552:74 -/
 @[reducible]
 def loader.resolve_layer_count.closure_2 := Unit
 
 /-- [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_layer_count::{closure#2}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 556:20-556:74 -/
+    Source: '../../src/engine/loader.rs', lines 552:20-552:74 -/
 def
   loader.resolve_layer_count.closure_2.Insts.CoreOpsFunctionFnOnceTupleEngineError.call_once
   (c : loader.resolve_layer_count.closure_2) (_ : Unit) :
@@ -35827,7 +35853,7 @@ def
   ok (error.EngineError.BadMetadata s)
 
 /-- Trait implementation: [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_layer_count::{closure#2}}]
-    Source: '../../src/engine/loader.rs', lines 556:20-556:74 -/
+    Source: '../../src/engine/loader.rs', lines 552:20-552:74 -/
 @[reducible]
 def
   loader.resolve_layer_count.closure_2.Insts.CoreOpsFunctionFnOnceTupleEngineError
@@ -35838,12 +35864,12 @@ def
 }
 
 /-- [apeiron_word::loader::resolve_layer_count::{closure#1}]
-    Source: '../../src/engine/loader.rs', lines 555:16-555:26 -/
+    Source: '../../src/engine/loader.rs', lines 551:16-551:26 -/
 @[reducible]
 def loader.resolve_layer_count.closure_1 := Unit
 
 /-- [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(&'_ usize,), bool> for apeiron_word::loader::resolve_layer_count::{closure#1}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 555:16-555:26 -/
+    Source: '../../src/engine/loader.rs', lines 551:16-551:26 -/
 def
   loader.resolve_layer_count.closure_1.Insts.CoreOpsFunctionFnOnceTupleSharedUsizeBool.call_once
   (c : loader.resolve_layer_count.closure_1) (tupled_args : Std.Usize) :
@@ -35852,7 +35878,7 @@ def
   ok (tupled_args > 0#usize)
 
 /-- Trait implementation: [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(&'_ usize,), bool> for apeiron_word::loader::resolve_layer_count::{closure#1}}]
-    Source: '../../src/engine/loader.rs', lines 555:16-555:26 -/
+    Source: '../../src/engine/loader.rs', lines 551:16-551:26 -/
 @[reducible]
 def
   loader.resolve_layer_count.closure_1.Insts.CoreOpsFunctionFnOnceTupleSharedUsizeBool
@@ -35863,12 +35889,12 @@ def
 }
 
 /-- [apeiron_word::loader::resolve_layer_count::{closure}]
-    Source: '../../src/engine/loader.rs', lines 549:56-549:87 -/
+    Source: '../../src/engine/loader.rs', lines 545:56-545:87 -/
 @[reducible]
 def loader.resolve_layer_count.closure := Unit
 
 /-- [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_layer_count::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 549:56-549:87 -/
+    Source: '../../src/engine/loader.rs', lines 545:56-545:87 -/
 def
   loader.resolve_layer_count.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.resolve_layer_count.closure)
@@ -35878,7 +35904,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::resolve_layer_count::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::resolve_layer_count::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 549:56-549:87 -/
+    Source: '../../src/engine/loader.rs', lines 545:56-545:87 -/
 @[reducible]
 def
   loader.resolve_layer_count.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -35889,7 +35915,7 @@ def
 }
 
 /-- [apeiron_word::loader::resolve_layer_count]:
-    Source: '../../src/engine/loader.rs', lines 545:0-564:1 -/
+    Source: '../../src/engine/loader.rs', lines 541:0-560:1 -/
 def loader.resolve_layer_count
   (h : gguf.GgufHeader) (arch : Str) :
   Result (core.result.Result (Std.Usize × Std.Usize) error.EngineError)
@@ -36026,7 +36052,7 @@ def loader.resolve_layer_count
       residual
 
 /-- [apeiron_word::loader::resolve_config]:
-    Source: '../../src/engine/loader.rs', lines 512:0-538:1 -/
+    Source: '../../src/engine/loader.rs', lines 508:0-534:1 -/
 def loader.resolve_config
   (h : gguf.GgufHeader) :
   Result (core.result.Result loader.EngineConfig error.EngineError)
@@ -36242,7 +36268,7 @@ def gguf.TensorDesc.n_bytes
         (Option Std.U64) (core.convert.FromSame gguf.GgufError) residual
 
 /-- [apeiron_word::loader::tensor_entry]:
-    Source: '../../src/engine/loader.rs', lines 803:0-844:1 -/
+    Source: '../../src/engine/loader.rs', lines 799:0-840:1 -/
 def loader.tensor_entry
   (desc : gguf.TensorDesc) (start : Std.U64) («end» : Std.U64)
   (file_len : Std.U64) :
@@ -36356,12 +36382,12 @@ def loader.tensor_entry
       residual
 
 /-- [apeiron_word::loader::build_table::{closure}]
-    Source: '../../src/engine/loader.rs', lines 885:22-885:40 -/
+    Source: '../../src/engine/loader.rs', lines 881:22-881:40 -/
 @[reducible]
 def loader.build_table.closure := alloc.vec.Vec Std.U64
 
 /-- [apeiron_word::loader::build_table::{impl core::ops::function::FnMut<(&'_ usize,), u64> for apeiron_word::loader::build_table::{closure}<'_0>}::call_mut]:
-    Source: '../../src/engine/loader.rs', lines 885:22-885:40 -/
+    Source: '../../src/engine/loader.rs', lines 881:22-881:40 -/
 def
   loader.build_table.closure.Insts.CoreOpsFunctionFnMutTupleSharedUsizeU64.call_mut
   (c : loader.build_table.closure) (tupled_args : Std.Usize) :
@@ -36373,7 +36399,7 @@ def
   ok (i, c)
 
 /-- [apeiron_word::loader::build_table::{impl core::ops::function::FnOnce<(&'_ usize,), u64> for apeiron_word::loader::build_table::{closure}<'_0>}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 885:22-885:40 -/
+    Source: '../../src/engine/loader.rs', lines 881:22-881:40 -/
 def
   loader.build_table.closure.Insts.CoreOpsFunctionFnOnceTupleSharedUsizeU64.call_once
   (c : loader.build_table.closure) (i : Std.Usize) : Result Std.U64 := do
@@ -36383,7 +36409,7 @@ def
   ok i1
 
 /-- Trait implementation: [apeiron_word::loader::build_table::{impl core::ops::function::FnOnce<(&'_ usize,), u64> for apeiron_word::loader::build_table::{closure}<'_0>}]
-    Source: '../../src/engine/loader.rs', lines 885:22-885:40 -/
+    Source: '../../src/engine/loader.rs', lines 881:22-881:40 -/
 @[reducible]
 def loader.build_table.closure.Insts.CoreOpsFunctionFnOnceTupleSharedUsizeU64 :
   core.ops.function.FnOnce loader.build_table.closure Std.Usize Std.U64 := {
@@ -36392,7 +36418,7 @@ def loader.build_table.closure.Insts.CoreOpsFunctionFnOnceTupleSharedUsizeU64 :
 }
 
 /-- Trait implementation: [apeiron_word::loader::build_table::{impl core::ops::function::FnMut<(&'_ usize,), u64> for apeiron_word::loader::build_table::{closure}<'_0>}]
-    Source: '../../src/engine/loader.rs', lines 885:22-885:40 -/
+    Source: '../../src/engine/loader.rs', lines 881:22-881:40 -/
 @[reducible]
 def loader.build_table.closure.Insts.CoreOpsFunctionFnMutTupleSharedUsizeU64 :
   core.ops.function.FnMut loader.build_table.closure Std.Usize Std.U64 := {
@@ -36403,7 +36429,7 @@ def loader.build_table.closure.Insts.CoreOpsFunctionFnMutTupleSharedUsizeU64 :
 }
 
 /-- [apeiron_word::loader::build_table]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 857:4-875:5 -/
+    Source: '../../src/engine/loader.rs', lines 853:4-871:5 -/
 @[rust_loop_body]
 def loader.build_table_loop0.body
   (v : alloc.vec.Vec gguf.TensorDesc) (i : Std.U64) (file_len : Std.U64)
@@ -36445,7 +36471,7 @@ def loader.build_table_loop0.body
   else ok (done (starts, err))
 
 /-- [apeiron_word::loader::build_table]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 857:4-875:5 -/
+    Source: '../../src/engine/loader.rs', lines 853:4-871:5 -/
 @[rust_loop]
 def loader.build_table_loop0
   (v : alloc.vec.Vec gguf.TensorDesc) (i : Std.U64) (file_len : Std.U64)
@@ -36459,7 +36485,7 @@ def loader.build_table_loop0
     (starts, idx, err)
 
 /-- [apeiron_word::loader::build_table]: loop body 1:
-    Source: '../../src/engine/loader.rs', lines 881:4-884:5 -/
+    Source: '../../src/engine/loader.rs', lines 877:4-880:5 -/
 @[rust_loop_body]
 def loader.build_table_loop1.body
   (count : Std.Usize) (order : alloc.vec.Vec Std.Usize) (ord_fill : Std.Usize)
@@ -36475,7 +36501,7 @@ def loader.build_table_loop1.body
   else ok (done order)
 
 /-- [apeiron_word::loader::build_table]: loop 1:
-    Source: '../../src/engine/loader.rs', lines 881:4-884:5 -/
+    Source: '../../src/engine/loader.rs', lines 877:4-880:5 -/
 @[rust_loop]
 def loader.build_table_loop1
   (count : Std.Usize) (order : alloc.vec.Vec Std.Usize) (ord_fill : Std.Usize)
@@ -36488,7 +36514,7 @@ def loader.build_table_loop1
     (order, ord_fill)
 
 /-- [apeiron_word::loader::build_table]: loop body 2:
-    Source: '../../src/engine/loader.rs', lines 888:4-891:5 -/
+    Source: '../../src/engine/loader.rs', lines 884:4-887:5 -/
 @[rust_loop_body]
 def loader.build_table_loop2.body
   (count : Std.Usize) (starts : alloc.vec.Vec Std.U64)
@@ -36517,7 +36543,7 @@ def loader.build_table_loop2.body
   else ok (done ends)
 
 /-- [apeiron_word::loader::build_table]: loop 2:
-    Source: '../../src/engine/loader.rs', lines 888:4-891:5 -/
+    Source: '../../src/engine/loader.rs', lines 884:4-887:5 -/
 @[rust_loop]
 def loader.build_table_loop2
   (count : Std.Usize) (starts : alloc.vec.Vec Std.U64)
@@ -36531,7 +36557,7 @@ def loader.build_table_loop2
     (ends, rank)
 
 /-- [apeiron_word::loader::build_table]: loop body 3:
-    Source: '../../src/engine/loader.rs', lines 895:4-903:5 -/
+    Source: '../../src/engine/loader.rs', lines 891:4-899:5 -/
 @[rust_loop_body]
 def loader.build_table_loop3.body
   (v : alloc.vec.Vec gguf.TensorDesc) (file_len : Std.U64) (count : Std.Usize)
@@ -36570,7 +36596,7 @@ def loader.build_table_loop3.body
   else ok (done (err, entries))
 
 /-- [apeiron_word::loader::build_table]: loop 3:
-    Source: '../../src/engine/loader.rs', lines 895:4-903:5 -/
+    Source: '../../src/engine/loader.rs', lines 891:4-899:5 -/
 @[rust_loop]
 def loader.build_table_loop3
   (v : alloc.vec.Vec gguf.TensorDesc) (file_len : Std.U64) (count : Std.Usize)
@@ -36585,7 +36611,7 @@ def loader.build_table_loop3
     (err, entries, entry_idx)
 
 /-- [apeiron_word::loader::build_table]:
-    Source: '../../src/engine/loader.rs', lines 852:0-908:1 -/
+    Source: '../../src/engine/loader.rs', lines 848:0-904:1 -/
 def loader.build_table
   (header : gguf.GgufHeader) (file_len : Std.U64) :
   Result (core.result.Result loader.TensorTable error.EngineError)
@@ -36617,7 +36643,7 @@ def loader.build_table
   | some e => ok (core.result.Result.Err e)
 
 /-- [apeiron_word::loader::hold_heap]:
-    Source: '../../src/engine/loader.rs', lines 920:0-933:1 -/
+    Source: '../../src/engine/loader.rs', lines 916:0-929:1 -/
 def loader.hold_heap : Result Unit := do
   ok ()
 
@@ -38101,7 +38127,7 @@ def gguf.parse_header
       gguf.GgufHeader (core.convert.FromSame gguf.GgufError) residual
 
 /-- [apeiron_word::step::bytes_at]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 792:4-797:5 -/
+    Source: '../../src/engine/step.rs', lines 796:4-801:5 -/
 @[rust_loop_body]
 def step.bytes_at_loop.body
   (hay : Slice Std.U8) («at» : Std.Usize) (needle : Slice Std.U8)
@@ -38122,7 +38148,7 @@ def step.bytes_at_loop.body
   else ok (done same)
 
 /-- [apeiron_word::step::bytes_at]: loop 0:
-    Source: '../../src/engine/step.rs', lines 792:4-797:5 -/
+    Source: '../../src/engine/step.rs', lines 796:4-801:5 -/
 @[rust_loop]
 def step.bytes_at_loop
   (hay : Slice Std.U8) («at» : Std.Usize) (needle : Slice Std.U8)
@@ -38134,7 +38160,7 @@ def step.bytes_at_loop
     (k, same)
 
 /-- [apeiron_word::step::bytes_at]:
-    Source: '../../src/engine/step.rs', lines 786:0-799:1 -/
+    Source: '../../src/engine/step.rs', lines 790:0-803:1 -/
 def step.bytes_at
   (hay : Slice Std.U8) («at» : Std.Usize) (needle : Slice Std.U8) :
   Result Bool
@@ -38151,7 +38177,7 @@ def step.bytes_at
     else step.bytes_at_loop hay «at» needle 0#usize true
 
 /-- [apeiron_word::step::bytes_eq]:
-    Source: '../../src/engine/step.rs', lines 822:0-824:1 -/
+    Source: '../../src/engine/step.rs', lines 826:0-828:1 -/
 def step.bytes_eq (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
   let i := Slice.len a
   let i1 := Slice.len b
@@ -38160,12 +38186,12 @@ def step.bytes_eq (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
   else ok false
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure#1}]
-    Source: '../../src/engine/loader.rs', lines 1479:48-1479:79 -/
+    Source: '../../src/engine/loader.rs', lines 1475:48-1475:79 -/
 @[reducible]
 def loader.Engine.payload.closure_1 := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure#1}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1479:48-1479:79 -/
+    Source: '../../src/engine/loader.rs', lines 1475:48-1475:79 -/
 def
   loader.Engine.payload.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.payload.closure_1)
@@ -38175,7 +38201,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure#1}}]
-    Source: '../../src/engine/loader.rs', lines 1479:48-1479:79 -/
+    Source: '../../src/engine/loader.rs', lines 1475:48-1475:79 -/
 @[reducible]
 def
   loader.Engine.payload.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -38186,12 +38212,12 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1478:48-1478:79 -/
+    Source: '../../src/engine/loader.rs', lines 1474:48-1474:79 -/
 @[reducible]
 def loader.Engine.payload.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1478:48-1478:79 -/
+    Source: '../../src/engine/loader.rs', lines 1474:48-1474:79 -/
 def
   loader.Engine.payload.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.payload.closure)
@@ -38201,7 +38227,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 1478:48-1478:79 -/
+    Source: '../../src/engine/loader.rs', lines 1474:48-1474:79 -/
 @[reducible]
 def
   loader.Engine.payload.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -38212,7 +38238,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload]:
-    Source: '../../src/engine/loader.rs', lines 1469:4-1484:5
+    Source: '../../src/engine/loader.rs', lines 1465:4-1480:5
     Visibility: public -/
 def loader.Engine.payload
   (self : loader.Engine) («at» : Std.U64) (n : Std.U64) :
@@ -38262,7 +38288,7 @@ def loader.Engine.payload
       (Slice Std.U8) (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::build_pq2_luts]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 1397:8-1411:9 -/
+    Source: '../../src/engine/loader.rs', lines 1393:8-1407:9 -/
 @[rust_loop_body]
 def loader.Engine.build_pq2_luts_loop.body
   (s : String) (i : Std.U64) (ec : loader.EngineConfig)
@@ -38342,7 +38368,7 @@ def loader.Engine.build_pq2_luts_loop.body
     ok (cont (iter2, out1))
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::build_pq2_luts]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 1397:8-1411:9 -/
+    Source: '../../src/engine/loader.rs', lines 1393:8-1407:9 -/
 @[rust_loop]
 def loader.Engine.build_pq2_luts_loop
   (iter : core.slice.iter.Iter loader.TensorEntry) (s : String) (i : Std.U64)
@@ -38367,7 +38393,7 @@ def loader.Engine.build_pq2_luts_loop
     (iter, out)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::build_pq2_luts]:
-    Source: '../../src/engine/loader.rs', lines 1394:4-1413:5 -/
+    Source: '../../src/engine/loader.rs', lines 1390:4-1409:5 -/
 def loader.Engine.build_pq2_luts
   (self : loader.Engine) :
   Result (alloc.vec.Vec (Option (core.result.Result kern.lut.Pq2Lut
@@ -38512,12 +38538,12 @@ def f32_convert.dequant_f32_row
   f32_convert.dequant_f32_row_loop raw n_elems out 0#usize
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1136:50-1136:81 -/
+    Source: '../../src/engine/loader.rs', lines 1132:50-1132:81 -/
 @[reducible]
 def loader.Engine.read_f32_vector.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1136:50-1136:81 -/
+    Source: '../../src/engine/loader.rs', lines 1132:50-1132:81 -/
 def
   loader.Engine.read_f32_vector.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.read_f32_vector.closure)
@@ -38527,7 +38553,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 1136:50-1136:81 -/
+    Source: '../../src/engine/loader.rs', lines 1132:50-1132:81 -/
 @[reducible]
 def
   loader.Engine.read_f32_vector.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -38538,7 +38564,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_vector]:
-    Source: '../../src/engine/loader.rs', lines 1132:4-1160:5 -/
+    Source: '../../src/engine/loader.rs', lines 1128:4-1156:5 -/
 def loader.Engine.read_f32_vector
   (self : loader.Engine) («name» : Str) (len : Std.Usize) :
   Result (core.result.Result (Option (alloc.vec.Vec Std.I64))
@@ -38630,7 +38656,7 @@ def loader.Engine.read_f32_vector
         error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::layer_decode_vectors]:
-    Source: '../../src/engine/loader.rs', lines 1263:4-1292:5 -/
+    Source: '../../src/engine/loader.rs', lines 1259:4-1288:5 -/
 def loader.Engine.layer_decode_vectors
   (self : loader.Engine) (layer : Std.Usize) (q_out : Std.Usize)
   (kv_out : Std.Usize) :
@@ -38926,7 +38952,7 @@ def loader.Engine.layer_decode_vectors
       Std.I64)) 2#usize)) (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::read_f32_matrix]:
-    Source: '../../src/engine/loader.rs', lines 1227:4-1260:5 -/
+    Source: '../../src/engine/loader.rs', lines 1223:4-1256:5 -/
 def loader.Engine.read_f32_matrix
   (self : loader.Engine) («name» : Str) (d0 : Std.Usize) (d1 : Std.Usize) :
   Result (core.result.Result (Option (alloc.vec.Vec Std.I64))
@@ -39030,12 +39056,12 @@ def loader.Engine.read_f32_matrix
                 error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{closure#1}]
-    Source: '../../src/engine/loader.rs', lines 1202:23-1204:13 -/
+    Source: '../../src/engine/loader.rs', lines 1198:23-1200:13 -/
 @[reducible]
 def loader.Engine.load_affine_vectors.closure_1 := Std.Usize
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{impl core::ops::function::Fn<(u8, core::option::Option<alloc::vec::Vec<i64>>), core::result::Result<alloc::vec::Vec<i64>, apeiron_word::error::EngineError>> for apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{closure#1}<'_0>}::call]:
-    Source: '../../src/engine/loader.rs', lines 1202:23-1204:13 -/
+    Source: '../../src/engine/loader.rs', lines 1198:23-1200:13 -/
 def
   loader.Engine.load_affine_vectors.closure_1.Insts.CoreOpsFunctionFnPairU8OptionVecI64ResultVecI64EngineError.call
   (c : loader.Engine.load_affine_vectors.closure_1)
@@ -39047,12 +39073,12 @@ def
   core.option.Option.ok_or v (error.EngineError.MissingTensor tk)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1200:28-1200:89 -/
+    Source: '../../src/engine/loader.rs', lines 1196:28-1196:89 -/
 @[reducible]
 def loader.Engine.load_affine_vectors.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1200:28-1200:89 -/
+    Source: '../../src/engine/loader.rs', lines 1196:28-1196:89 -/
 def
   loader.Engine.load_affine_vectors.closure.Insts.CoreOpsFunctionFnOnceTupleEngineError.call_once
   (c : loader.Engine.load_affine_vectors.closure) (_ : Unit) :
@@ -39064,7 +39090,7 @@ def
   ok (error.EngineError.ConfigMismatch s)
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{impl core::ops::function::FnOnce<(), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 1200:28-1200:89 -/
+    Source: '../../src/engine/loader.rs', lines 1196:28-1196:89 -/
 @[reducible]
 def
   loader.Engine.load_affine_vectors.closure.Insts.CoreOpsFunctionFnOnceTupleEngineError
@@ -39075,7 +39101,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 1192:8-1222:5 -/
+    Source: '../../src/engine/loader.rs', lines 1188:8-1218:5 -/
 @[rust_loop_body]
 def loader.Engine.load_affine_vectors_loop.body
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39409,7 +39435,7 @@ def loader.Engine.load_affine_vectors_loop.body
   else ok (done (core.result.Result.Ok out))
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 1192:8-1222:5 -/
+    Source: '../../src/engine/loader.rs', lines 1188:8-1218:5 -/
 @[rust_loop]
 def loader.Engine.load_affine_vectors_loop
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39438,7 +39464,7 @@ def loader.Engine.load_affine_vectors_loop
     (out, l)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_affine_vectors]:
-    Source: '../../src/engine/loader.rs', lines 1188:4-1222:5 -/
+    Source: '../../src/engine/loader.rs', lines 1184:4-1218:5 -/
 def loader.Engine.load_affine_vectors
   (self : loader.Engine) :
   Result (core.result.Result (alloc.vec.Vec (Option loader.AffineVectors))
@@ -39458,7 +39484,7 @@ def loader.Engine.load_affine_vectors
     self.config.n_layer self.config.mixers self.config.affine out 0#usize
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_nextn_vectors]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 1167:8-1180:5 -/
+    Source: '../../src/engine/loader.rs', lines 1163:8-1176:5 -/
 @[rust_loop_body]
 def loader.Engine.load_nextn_vectors_loop.body
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39657,7 +39683,7 @@ def loader.Engine.load_nextn_vectors_loop.body
   else ok (done (core.result.Result.Ok out))
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_nextn_vectors]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 1167:8-1180:5 -/
+    Source: '../../src/engine/loader.rs', lines 1163:8-1176:5 -/
 @[rust_loop]
 def loader.Engine.load_nextn_vectors_loop
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39687,7 +39713,7 @@ def loader.Engine.load_nextn_vectors_loop
     (out, i16)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_nextn_vectors]:
-    Source: '../../src/engine/loader.rs', lines 1163:4-1180:5 -/
+    Source: '../../src/engine/loader.rs', lines 1159:4-1176:5 -/
 def loader.Engine.load_nextn_vectors
   (self : loader.Engine) :
   Result (core.result.Result (alloc.vec.Vec (Array (Option (alloc.vec.Vec
@@ -39707,7 +39733,7 @@ def loader.Engine.load_nextn_vectors
     self.config.n_layer self.config.n_embd self.config.n_nextn out 0#usize
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_decode_vectors]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 1314:8-1324:9 -/
+    Source: '../../src/engine/loader.rs', lines 1310:8-1320:9 -/
 @[rust_loop_body]
 def loader.Engine.load_decode_vectors_loop.body
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39793,7 +39819,7 @@ def loader.Engine.load_decode_vectors_loop.body
   else ok (done (norms, biases, qk_norms, err))
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_decode_vectors]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 1314:8-1324:9 -/
+    Source: '../../src/engine/loader.rs', lines 1310:8-1320:9 -/
 @[rust_loop]
 def loader.Engine.load_decode_vectors_loop
   (s : String) (i : Std.U64) (s1 : String) (i1 : Std.Usize) (i2 : Std.Usize)
@@ -39828,7 +39854,7 @@ def loader.Engine.load_decode_vectors_loop
     (norms, biases, qk_norms, layer, err)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::load_decode_vectors]:
-    Source: '../../src/engine/loader.rs', lines 1299:4-1339:5 -/
+    Source: '../../src/engine/loader.rs', lines 1295:4-1335:5 -/
 def loader.Engine.load_decode_vectors
   (self : loader.Engine) :
   Result (core.result.Result loader.DecodeVectors error.EngineError)
@@ -39910,12 +39936,12 @@ def loader.Engine.load_decode_vectors
       loader.DecodeVectors (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1012:58-1012:89 -/
+    Source: '../../src/engine/loader.rs', lines 1008:58-1008:89 -/
 @[reducible]
 def loader.Engine.from_image.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::from_image::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1012:58-1012:89 -/
+    Source: '../../src/engine/loader.rs', lines 1008:58-1008:89 -/
 def
   loader.Engine.from_image.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.from_image.closure)
@@ -39925,7 +39951,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::from_image::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 1012:58-1012:89 -/
+    Source: '../../src/engine/loader.rs', lines 1008:58-1008:89 -/
 @[reducible]
 def
   loader.Engine.from_image.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -39936,7 +39962,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image]: loop body 0:
-    Source: '../../src/engine/loader.rs', lines 1019:8-1023:9 -/
+    Source: '../../src/engine/loader.rs', lines 1015:8-1019:9 -/
 @[rust_loop_body]
 def loader.Engine.from_image_loop.body
   (entries : Slice loader.TensorEntry) (token_embd : Std.Usize) :
@@ -39961,7 +39987,7 @@ def loader.Engine.from_image_loop.body
   else ok (done token_embd)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image]: loop 0:
-    Source: '../../src/engine/loader.rs', lines 1019:8-1023:9 -/
+    Source: '../../src/engine/loader.rs', lines 1015:8-1019:9 -/
 @[rust_loop]
 def loader.Engine.from_image_loop
   (entries : Slice loader.TensorEntry) (token_embd : Std.Usize) :
@@ -39972,7 +39998,7 @@ def loader.Engine.from_image_loop
     token_embd
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::from_image]:
-    Source: '../../src/engine/loader.rs', lines 1009:4-1045:5 -/
+    Source: '../../src/engine/loader.rs', lines 1005:4-1041:5 -/
 def loader.Engine.from_image
   (label : Str) (data : loader.Image) :
   Result (core.result.Result loader.Engine error.EngineError)
@@ -40105,12 +40131,12 @@ def loader.Engine.from_image
       loader.Engine (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::open::{closure}]
-    Source: '../../src/engine/loader.rs', lines 970:25-970:59 -/
+    Source: '../../src/engine/loader.rs', lines 966:25-966:59 -/
 @[reducible]
 def loader.Engine.open.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::open::{impl core::ops::function::FnOnce<(core::io::error::Error,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::open::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 970:25-970:59 -/
+    Source: '../../src/engine/loader.rs', lines 966:25-966:59 -/
 def
   loader.Engine.open.closure.Insts.CoreOpsFunctionFnOnceTupleErrorEngineError.call_once
   (c : loader.Engine.open.closure) (tupled_args : core.io.error.Error) :
@@ -40122,7 +40148,7 @@ def
   ok (error.EngineError.Io s)
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::open::{impl core::ops::function::FnOnce<(core::io::error::Error,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::open::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 970:25-970:59 -/
+    Source: '../../src/engine/loader.rs', lines 966:25-966:59 -/
 @[reducible]
 def loader.Engine.open.closure.Insts.CoreOpsFunctionFnOnceTupleErrorEngineError
   : core.ops.function.FnOnce loader.Engine.open.closure core.io.error.Error
@@ -40132,7 +40158,7 @@ def loader.Engine.open.closure.Insts.CoreOpsFunctionFnOnceTupleErrorEngineError
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::open]:
-    Source: '../../src/engine/loader.rs', lines 966:4-978:5
+    Source: '../../src/engine/loader.rs', lines 962:4-974:5
     Visibility: public -/
 def loader.Engine.open
   (path : Str) :
@@ -40152,26 +40178,26 @@ def loader.Engine.open
       loader.Engine (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::decode_vectors]:
-    Source: '../../src/engine/loader.rs', lines 1117:4-1119:5
+    Source: '../../src/engine/loader.rs', lines 1113:4-1115:5
     Visibility: public -/
 def loader.Engine.decode_vectors
   (self : loader.Engine) : Result loader.DecodeVectors := do
   ok self.vectors
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::hadamard]:
-    Source: '../../src/engine/loader.rs', lines 1123:4-1125:5
+    Source: '../../src/engine/loader.rs', lines 1119:4-1121:5
     Visibility: public -/
 def loader.Engine.impl.hadamard
   (self : loader.Engine) : Result (Option loader.hadamard.HadamardMeta) := do
   core.option.Option.as_ref self.hadamard
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head::{closure}]
-    Source: '../../src/engine/step.rs', lines 1312:28-1312:48 -/
+    Source: '../../src/engine/step.rs', lines 1316:28-1316:48 -/
 @[reducible]
 def step.Engine.lm_head.closure := loader.Engine
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::token_embd]:
-    Source: '../../src/engine/loader.rs', lines 1423:4-1425:5
+    Source: '../../src/engine/loader.rs', lines 1419:4-1421:5
     Visibility: public -/
 def loader.Engine.impl.token_embd
   (self : loader.Engine) : Result loader.TensorEntry := do
@@ -40179,7 +40205,7 @@ def loader.Engine.impl.token_embd
   Slice.index_usize s self.token_embd
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head::{impl core::ops::function::FnOnce<(), &'_ apeiron_word::loader::TensorEntry> for apeiron_word::step::{apeiron_word::loader::Engine}::lm_head::{closure}<'_0>}::call_once]:
-    Source: '../../src/engine/step.rs', lines 1312:28-1312:48 -/
+    Source: '../../src/engine/step.rs', lines 1316:28-1316:48 -/
 def
   step.Engine.lm_head.closure.Insts.CoreOpsFunctionFnOnceTupleSharedTensorEntry.call_once
   (c : step.Engine.lm_head.closure) (_ : Unit) :
@@ -40188,7 +40214,7 @@ def
   loader.Engine.impl.token_embd c
 
 /-- Trait implementation: [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head::{impl core::ops::function::FnOnce<(), &'_ apeiron_word::loader::TensorEntry> for apeiron_word::step::{apeiron_word::loader::Engine}::lm_head::{closure}<'_0>}]
-    Source: '../../src/engine/step.rs', lines 1312:28-1312:48 -/
+    Source: '../../src/engine/step.rs', lines 1316:28-1316:48 -/
 @[reducible]
 def
   step.Engine.lm_head.closure.Insts.CoreOpsFunctionFnOnceTupleSharedTensorEntry
@@ -40199,14 +40225,14 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::table]:
-    Source: '../../src/engine/loader.rs', lines 1417:4-1419:5
+    Source: '../../src/engine/loader.rs', lines 1413:4-1415:5
     Visibility: public -/
 def loader.Engine.impl.table
   (self : loader.Engine) : Result loader.TensorTable := do
   ok self.table
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head]:
-    Source: '../../src/engine/step.rs', lines 1309:4-1313:5
+    Source: '../../src/engine/step.rs', lines 1313:4-1317:5
     Visibility: public -/
 def step.Engine.lm_head
   (self : loader.Engine) : Result loader.TensorEntry := do
@@ -40217,12 +40243,12 @@ def step.Engine.lm_head
     o self
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1345:25-1357:13 -/
+    Source: '../../src/engine/loader.rs', lines 1341:25-1353:13 -/
 @[reducible]
 def loader.Engine.bitplane_head.closure := loader.Engine
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head::{impl core::ops::function::FnOnce<(), core::option::Option<alloc::sync::Arc<apeiron_word::kern::bitplane::BitplaneHead>>> for apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head::{closure}<'_0>}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1345:25-1357:13 -/
+    Source: '../../src/engine/loader.rs', lines 1341:25-1353:13 -/
 def
   loader.Engine.bitplane_head.closure.Insts.CoreOpsFunctionFnOnceTupleOptionArcBitplaneHead.call_once
   (c : loader.Engine.bitplane_head.closure) (_ : Unit) :
@@ -40251,7 +40277,7 @@ def
         (alloc.sync.Arc kern.bitplane.BitplaneHead) residual
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head::{impl core::ops::function::FnOnce<(), core::option::Option<alloc::sync::Arc<apeiron_word::kern::bitplane::BitplaneHead>>> for apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head::{closure}<'_0>}]
-    Source: '../../src/engine/loader.rs', lines 1345:25-1357:13 -/
+    Source: '../../src/engine/loader.rs', lines 1341:25-1353:13 -/
 @[reducible]
 def
   loader.Engine.bitplane_head.closure.Insts.CoreOpsFunctionFnOnceTupleOptionArcBitplaneHead
@@ -40262,7 +40288,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::bitplane_head]:
-    Source: '../../src/engine/loader.rs', lines 1343:4-1359:5 -/
+    Source: '../../src/engine/loader.rs', lines 1339:4-1355:5 -/
 def loader.Engine.bitplane_head
   (self : loader.Engine) :
   Result (Option (alloc.sync.Arc kern.bitplane.BitplaneHead))
@@ -40276,7 +40302,7 @@ def loader.Engine.bitplane_head
     alloc.alloc.Global.Insts.CoreAllocAllocatorClone) o
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::pq2_lut]:
-    Source: '../../src/engine/loader.rs', lines 1372:4-1380:5 -/
+    Source: '../../src/engine/loader.rs', lines 1368:4-1376:5 -/
 def loader.Engine.pq2_lut
   (self : loader.Engine) (idx : Std.Usize) :
   Result (core.result.Result kern.lut.Pq2Lut matvec.MatvecError)
@@ -40302,7 +40328,7 @@ def loader.Engine.pq2_lut
         ok (core.result.Result.Err me)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::pq2_luts]:
-    Source: '../../src/engine/loader.rs', lines 1383:4-1385:5 -/
+    Source: '../../src/engine/loader.rs', lines 1379:4-1381:5 -/
 def loader.Engine.impl.pq2_luts
   (self : loader.Engine) :
   Result (Slice (Option (core.result.Result kern.lut.Pq2Lut
@@ -40311,18 +40337,18 @@ def loader.Engine.impl.pq2_luts
   ok (alloc.vec.Vec.deref self.pq2_luts)
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::token_embd_index]:
-    Source: '../../src/engine/loader.rs', lines 1428:4-1430:5 -/
+    Source: '../../src/engine/loader.rs', lines 1424:4-1426:5 -/
 def loader.Engine.token_embd_index
   (self : loader.Engine) : Result Std.Usize := do
   ok self.token_embd
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure#1}]
-    Source: '../../src/engine/loader.rs', lines 1502:48-1502:79 -/
+    Source: '../../src/engine/loader.rs', lines 1498:48-1498:79 -/
 @[reducible]
 def loader.Engine.payload_ref.closure_1 := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure#1}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1502:48-1502:79 -/
+    Source: '../../src/engine/loader.rs', lines 1498:48-1498:79 -/
 def
   loader.Engine.payload_ref.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.payload_ref.closure_1)
@@ -40332,7 +40358,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure#1}}]
-    Source: '../../src/engine/loader.rs', lines 1502:48-1502:79 -/
+    Source: '../../src/engine/loader.rs', lines 1498:48-1498:79 -/
 @[reducible]
 def
   loader.Engine.payload_ref.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -40343,12 +40369,12 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure}]
-    Source: '../../src/engine/loader.rs', lines 1501:48-1501:79 -/
+    Source: '../../src/engine/loader.rs', lines 1497:48-1497:79 -/
 @[reducible]
 def loader.Engine.payload_ref.closure := Unit
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure}}::call_once]:
-    Source: '../../src/engine/loader.rs', lines 1501:48-1501:79 -/
+    Source: '../../src/engine/loader.rs', lines 1497:48-1497:79 -/
 def
   loader.Engine.payload_ref.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : loader.Engine.payload_ref.closure)
@@ -40358,7 +40384,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref::{closure}}]
-    Source: '../../src/engine/loader.rs', lines 1501:48-1501:79 -/
+    Source: '../../src/engine/loader.rs', lines 1497:48-1497:79 -/
 @[reducible]
 def
   loader.Engine.payload_ref.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -40369,7 +40395,7 @@ def
 }
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::payload_ref]:
-    Source: '../../src/engine/loader.rs', lines 1492:4-1510:5
+    Source: '../../src/engine/loader.rs', lines 1488:4-1506:5
     Visibility: public -/
 def loader.Engine.payload_ref
   (self : loader.Engine) («at» : Std.U64) (n : Std.U64) :
@@ -40425,7 +40451,7 @@ def loader.Engine.payload_ref
       loader.PayloadRef (core.convert.FromSame error.EngineError) residual
 
 /-- [apeiron_word::loader::{apeiron_word::loader::Engine}::resident]:
-    Source: '../../src/engine/loader.rs', lines 1514:4-1516:5
+    Source: '../../src/engine/loader.rs', lines 1510:4-1512:5
     Visibility: public -/
 def loader.Engine.resident (self : loader.Engine) : Result (Slice Std.U8) := do
   loader.Image.bytes self.data
@@ -54153,7 +54179,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleRopeErrorStepError :
 }
 
 /-- [apeiron_word::step::rotate_head_prefixes]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 574:4-581:1 -/
+    Source: '../../src/engine/step.rs', lines 578:4-585:1 -/
 @[rust_loop_body]
 def step.rotate_head_prefixes_loop.body
   (table : rope.RopeTable) (hd : Std.Usize) (pos : Std.U32) (rot : Std.Usize)
@@ -54189,7 +54215,7 @@ def step.rotate_head_prefixes_loop.body
   else ok (done (core.result.Result.Ok (), x))
 
 /-- [apeiron_word::step::rotate_head_prefixes]: loop 0:
-    Source: '../../src/engine/step.rs', lines 574:4-581:1 -/
+    Source: '../../src/engine/step.rs', lines 578:4-585:1 -/
 @[rust_loop]
 def step.rotate_head_prefixes_loop
   (table : rope.RopeTable) (x : Slice Std.I64) (hd : Std.Usize) (pos : Std.U32)
@@ -54202,7 +54228,7 @@ def step.rotate_head_prefixes_loop
     (x, base)
 
 /-- [apeiron_word::step::rotate_head_prefixes]:
-    Source: '../../src/engine/step.rs', lines 563:0-581:1 -/
+    Source: '../../src/engine/step.rs', lines 567:0-585:1 -/
 def step.rotate_head_prefixes
   (table : rope.RopeTable) (x : Slice Std.I64) (hd : Std.Usize) (pos : Std.U32)
   :
@@ -54610,15 +54636,6 @@ def step.attn_block.rotate_pair_prefixes
 inductive step.Sched where
 | Resident : step.Sched
 
-/-- [apeiron_word::step::KernelMode]
-    Source: '../../src/engine/step.rs', lines 224:0-233:1
-    Visibility: public -/
-@[discriminant isize]
-inductive step.KernelMode where
-| Exact : step.KernelMode
-| Q8Act : step.KernelMode
-| Ternary : step.KernelMode
-
 /-- [apeiron_word::step::cols::tap::Tap]
     Source: '../../src/engine/step/tap.rs', lines 65:0-68:1 -/
 structure step.cols.tap.Tap where
@@ -54638,7 +54655,7 @@ axiom trace.span
     trace.Span)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::eps_fixed]:
-    Source: '../../src/engine/step.rs', lines 1512:4-1517:5 -/
+    Source: '../../src/engine/step.rs', lines 1516:4-1521:5 -/
 def step.Engine.eps_fixed
   (self : loader.Engine) :
   Result (core.result.Result Std.I64 step.StepError)
@@ -54653,7 +54670,7 @@ def step.Engine.eps_fixed
   | some q => ok (core.result.Result.Ok q)
 
 /-- [apeiron_word::step::part_at]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 838:4-843:5 -/
+    Source: '../../src/engine/step.rs', lines 842:4-847:5 -/
 @[rust_loop_body]
 def step.part_at_loop.body
   (nm : Slice Std.U8) («at» : Std.Usize) (part : Std.Usize) (len : Std.Usize)
@@ -54674,7 +54691,7 @@ def step.part_at_loop.body
   else ok (done same)
 
 /-- [apeiron_word::step::part_at]: loop 0:
-    Source: '../../src/engine/step.rs', lines 838:4-843:5 -/
+    Source: '../../src/engine/step.rs', lines 842:4-847:5 -/
 @[rust_loop]
 def step.part_at_loop
   (nm : Slice Std.U8) («at» : Std.Usize) (part : Std.Usize) (len : Std.Usize)
@@ -54686,7 +54703,7 @@ def step.part_at_loop
     (k, same)
 
 /-- [apeiron_word::step::part_at]:
-    Source: '../../src/engine/step.rs', lines 831:0-845:1 -/
+    Source: '../../src/engine/step.rs', lines 835:0-849:1 -/
 def step.part_at
   (nm : Slice Std.U8) («at» : Std.Usize) (part : Std.Usize) :
   Result Bool
@@ -54703,24 +54720,24 @@ def step.part_at
     else step.part_at_loop nm «at» part len 0#usize true
 
 /-- [apeiron_word::step::N_PARTS]
-    Source: '../../src/engine/step.rs', lines 763:0-763:37 -/
+    Source: '../../src/engine/step.rs', lines 767:0-767:37 -/
 @[global_simps, irreducible]
 def step.N_PARTS : Std.Usize := error.N_LAYER_PARTS
 
 /-- [apeiron_word::step::LayerIndex]
-    Source: '../../src/engine/step.rs', lines 755:0-757:1 -/
+    Source: '../../src/engine/step.rs', lines 759:0-761:1 -/
 structure step.LayerIndex where
   idx : Array (Option Std.Usize) 13#usize
 
 /-- [apeiron_word::step::{impl core::clone::Clone for apeiron_word::step::LayerIndex}::clone]:
-    Source: '../../src/engine/step.rs', lines 754:9-754:14
+    Source: '../../src/engine/step.rs', lines 758:9-758:14
     Visibility: public -/
 def step.LayerIndex.Insts.CoreCloneClone.clone
   (self : step.LayerIndex) : Result step.LayerIndex := do
   ok self
 
 /-- Trait implementation: [apeiron_word::step::{impl core::clone::Clone for apeiron_word::step::LayerIndex}]
-    Source: '../../src/engine/step.rs', lines 754:9-754:14 -/
+    Source: '../../src/engine/step.rs', lines 758:9-758:14 -/
 @[reducible]
 impl_def step.LayerIndex.Insts.CoreCloneClone : core.clone.Clone
   step.LayerIndex := {
@@ -54730,7 +54747,7 @@ impl_def step.LayerIndex.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop body 1:
-    Source: '../../src/engine/step.rs', lines 903:16-908:17 -/
+    Source: '../../src/engine/step.rs', lines 907:16-912:17 -/
 @[rust_loop_body]
 def step.Engine.resolve_layers_loop0_loop0.body
   (nm : Slice Std.U8) (pos : Std.Usize) (layer_no : Std.Usize) :
@@ -54755,7 +54772,7 @@ def step.Engine.resolve_layers_loop0_loop0.body
   else ok (done (pos, layer_no))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop 1:
-    Source: '../../src/engine/step.rs', lines 903:16-908:17 -/
+    Source: '../../src/engine/step.rs', lines 907:16-912:17 -/
 @[rust_loop]
 def step.Engine.resolve_layers_loop0_loop0
   (nm : Slice Std.U8) (pos : Std.Usize) (layer_no : Std.Usize) :
@@ -54767,7 +54784,7 @@ def step.Engine.resolve_layers_loop0_loop0
     (pos, layer_no)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop body 2:
-    Source: '../../src/engine/step.rs', lines 912:20-917:21 -/
+    Source: '../../src/engine/step.rs', lines 916:20-921:21 -/
 @[rust_loop_body]
 def step.Engine.resolve_layers_loop0_loop1.body
   (ei : Std.Usize) (nm : Slice Std.U8) (pos : Std.Usize) (layer_no : Std.Usize)
@@ -54799,7 +54816,7 @@ def step.Engine.resolve_layers_loop0_loop1.body
   else ok (done out)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop 2:
-    Source: '../../src/engine/step.rs', lines 912:20-917:21 -/
+    Source: '../../src/engine/step.rs', lines 916:20-921:21 -/
 @[rust_loop]
 def step.Engine.resolve_layers_loop0_loop1
   (out : alloc.vec.Vec step.LayerIndex) (ei : Std.Usize) (nm : Slice Std.U8)
@@ -54812,7 +54829,7 @@ def step.Engine.resolve_layers_loop0_loop1
     (out, pi)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 898:8-921:9 -/
+    Source: '../../src/engine/step.rs', lines 902:8-925:9 -/
 @[rust_loop_body]
 def step.Engine.resolve_layers_loop0.body
   (entries : Slice loader.TensorEntry) (n_layers : Std.Usize)
@@ -54862,7 +54879,7 @@ def step.Engine.resolve_layers_loop0.body
   else ok (done out)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]: loop 0:
-    Source: '../../src/engine/step.rs', lines 898:8-921:9 -/
+    Source: '../../src/engine/step.rs', lines 902:8-925:9 -/
 @[rust_loop]
 def step.Engine.resolve_layers_loop0
   (entries : Slice loader.TensorEntry) (n_layers : Std.Usize)
@@ -54875,7 +54892,7 @@ def step.Engine.resolve_layers_loop0
     (out, ei)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::resolve_layers]:
-    Source: '../../src/engine/step.rs', lines 888:4-923:5 -/
+    Source: '../../src/engine/step.rs', lines 892:4-927:5 -/
 def step.Engine.resolve_layers
   (self : loader.Engine) : Result (alloc.vec.Vec step.LayerIndex) := do
   let tt ← loader.Engine.impl.table self
@@ -54888,7 +54905,7 @@ def step.Engine.resolve_layers
   step.Engine.resolve_layers_loop0 entries n_layers out 0#usize
 
 /-- [apeiron_word::step::affine_slots]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 545:13-545:19 -/
+    Source: '../../src/engine/step.rs', lines 549:13-549:19 -/
 @[rust_loop_body]
 def step.affine_slots_loop.body
   (iter : core.slice.iter.Iter loader.MixerKind)
@@ -54913,7 +54930,7 @@ def step.affine_slots_loop.body
          ok (cont (iter1, out1, next))
 
 /-- [apeiron_word::step::affine_slots]: loop 0:
-    Source: '../../src/engine/step.rs', lines 545:13-545:19 -/
+    Source: '../../src/engine/step.rs', lines 549:13-549:19 -/
 @[rust_loop]
 def step.affine_slots_loop
   (iter : core.slice.iter.Iter loader.MixerKind)
@@ -54925,7 +54942,7 @@ def step.affine_slots_loop
     (iter, out, next)
 
 /-- [apeiron_word::step::affine_slots]:
-    Source: '../../src/engine/step.rs', lines 542:0-554:1 -/
+    Source: '../../src/engine/step.rs', lines 546:0-558:1 -/
 def step.affine_slots
   (mixers : Slice loader.MixerKind) :
   Result (alloc.vec.Vec (Option Std.Usize))
@@ -54938,7 +54955,7 @@ def step.affine_slots
   step.affine_slots_loop iter out 0#usize
 
 /-- [apeiron_word::step::softmax_slots]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 526:13-526:19 -/
+    Source: '../../src/engine/step.rs', lines 530:13-530:19 -/
 @[rust_loop_body]
 def step.softmax_slots_loop.body
   (iter : core.slice.iter.Iter loader.MixerKind)
@@ -54963,7 +54980,7 @@ def step.softmax_slots_loop.body
          ok (cont (iter1, out1, next))
 
 /-- [apeiron_word::step::softmax_slots]: loop 0:
-    Source: '../../src/engine/step.rs', lines 526:13-526:19 -/
+    Source: '../../src/engine/step.rs', lines 530:13-530:19 -/
 @[rust_loop]
 def step.softmax_slots_loop
   (iter : core.slice.iter.Iter loader.MixerKind)
@@ -54975,7 +54992,7 @@ def step.softmax_slots_loop
     (iter, out, next)
 
 /-- [apeiron_word::step::softmax_slots]:
-    Source: '../../src/engine/step.rs', lines 523:0-535:1 -/
+    Source: '../../src/engine/step.rs', lines 527:0-539:1 -/
 def step.softmax_slots
   (mixers : Slice loader.MixerKind) :
   Result (alloc.vec.Vec (Option Std.Usize))
@@ -54988,7 +55005,7 @@ def step.softmax_slots
   step.softmax_slots_loop iter out 0#usize
 
 /-- [apeiron_word::step::count_mixers]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 509:4-514:5 -/
+    Source: '../../src/engine/step.rs', lines 513:4-518:5 -/
 @[rust_loop_body]
 def step.count_mixers_loop.body
   (mixers : Slice loader.MixerKind) (kind : loader.MixerKind) (n : Std.Usize)
@@ -55008,7 +55025,7 @@ def step.count_mixers_loop.body
   else ok (done n)
 
 /-- [apeiron_word::step::count_mixers]: loop 0:
-    Source: '../../src/engine/step.rs', lines 509:4-514:5 -/
+    Source: '../../src/engine/step.rs', lines 513:4-518:5 -/
 @[rust_loop]
 def step.count_mixers_loop
   (mixers : Slice loader.MixerKind) (kind : loader.MixerKind) (n : Std.Usize)
@@ -55020,7 +55037,7 @@ def step.count_mixers_loop
     (n, i)
 
 /-- [apeiron_word::step::count_mixers]:
-    Source: '../../src/engine/step.rs', lines 506:0-516:1 -/
+    Source: '../../src/engine/step.rs', lines 510:0-520:1 -/
 @[reducible]
 def step.count_mixers
   (mixers : Slice loader.MixerKind) (kind : loader.MixerKind) :
@@ -55109,12 +55126,12 @@ def step.cols.tap.Tap.new
   ok { rows := rows1 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#3}]
-    Source: '../../src/engine/step.rs', lines 1249:51-1249:82 -/
+    Source: '../../src/engine/step.rs', lines 1253:51-1253:82 -/
 @[reducible]
 def step.Engine.embedding_sched.closure_3 := Unit
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#3}}::call_once]:
-    Source: '../../src/engine/step.rs', lines 1249:51-1249:82 -/
+    Source: '../../src/engine/step.rs', lines 1253:51-1253:82 -/
 def
   step.Engine.embedding_sched.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : step.Engine.embedding_sched.closure_3)
@@ -55124,7 +55141,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#3}}]
-    Source: '../../src/engine/step.rs', lines 1249:51-1249:82 -/
+    Source: '../../src/engine/step.rs', lines 1253:51-1253:82 -/
 @[reducible]
 def
   step.Engine.embedding_sched.closure_3.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -55135,12 +55152,12 @@ def
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#2}]
-    Source: '../../src/engine/step.rs', lines 1246:54-1246:85 -/
+    Source: '../../src/engine/step.rs', lines 1250:54-1250:85 -/
 @[reducible]
 def step.Engine.embedding_sched.closure_2 := Unit
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#2}}::call_once]:
-    Source: '../../src/engine/step.rs', lines 1246:54-1246:85 -/
+    Source: '../../src/engine/step.rs', lines 1250:54-1250:85 -/
 def
   step.Engine.embedding_sched.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : step.Engine.embedding_sched.closure_2)
@@ -55150,7 +55167,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#2}}]
-    Source: '../../src/engine/step.rs', lines 1246:54-1246:85 -/
+    Source: '../../src/engine/step.rs', lines 1250:54-1250:85 -/
 @[reducible]
 def
   step.Engine.embedding_sched.closure_2.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -55161,12 +55178,12 @@ def
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#1}]
-    Source: '../../src/engine/step.rs', lines 1244:43-1244:74 -/
+    Source: '../../src/engine/step.rs', lines 1248:43-1248:74 -/
 @[reducible]
 def step.Engine.embedding_sched.closure_1 := Unit
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#1}}::call_once]:
-    Source: '../../src/engine/step.rs', lines 1244:43-1244:74 -/
+    Source: '../../src/engine/step.rs', lines 1248:43-1248:74 -/
 def
   step.Engine.embedding_sched.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : step.Engine.embedding_sched.closure_1)
@@ -55176,7 +55193,7 @@ def
   ok error.EngineError.LengthOverflow
 
 /-- Trait implementation: [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure#1}}]
-    Source: '../../src/engine/step.rs', lines 1244:43-1244:74 -/
+    Source: '../../src/engine/step.rs', lines 1248:43-1248:74 -/
 @[reducible]
 def
   step.Engine.embedding_sched.closure_1.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -55187,11 +55204,11 @@ def
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure}]
-    Source: '../../src/engine/step.rs', lines 1236:40-1236:86 -/
+    Source: '../../src/engine/step.rs', lines 1240:40-1240:86 -/
 def step.Engine.embedding_sched.closure := Std.U32 × Std.Usize
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure}<'_0, '_1>}::call_once]:
-    Source: '../../src/engine/step.rs', lines 1236:40-1236:86 -/
+    Source: '../../src/engine/step.rs', lines 1240:40-1240:86 -/
 def
   step.Engine.embedding_sched.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError.call_once
   (c : step.Engine.embedding_sched.closure)
@@ -55202,7 +55219,7 @@ def
   ok (error.EngineError.TokenOutOfRange i i1)
 
 /-- Trait implementation: [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), apeiron_word::error::EngineError> for apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched::{closure}<'_0, '_1>}]
-    Source: '../../src/engine/step.rs', lines 1236:40-1236:86 -/
+    Source: '../../src/engine/step.rs', lines 1240:40-1240:86 -/
 @[reducible]
 def
   step.Engine.embedding_sched.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorEngineError
@@ -55213,7 +55230,7 @@ def
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::embedding_sched]:
-    Source: '../../src/engine/step.rs', lines 1232:4-1287:5 -/
+    Source: '../../src/engine/step.rs', lines 1236:4-1291:5 -/
 def step.Engine.embedding_sched
   (self : loader.Engine) (id : Std.U32) (sched : step.Sched) :
   Result (core.result.Result (alloc.vec.Vec Std.I64) error.EngineError)
@@ -55566,7 +55583,7 @@ def step.rms_with_gain_slice
         (alloc.vec.Vec Std.I64) (core.convert.FromSame step.StepError) residual
 
 /-- [apeiron_word::step::cols::NormColsCtx]
-    Source: '../../src/engine/step/cols.rs', lines 1270:0-1275:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1293:0-1298:1 -/
 structure step.cols.NormColsCtx where
   gain : Slice Std.I64
   xs : Slice (alloc.vec.Vec Std.I64)
@@ -55574,14 +55591,14 @@ structure step.cols.NormColsCtx where
   first : chart.pool.FirstErr Std.Usize step.StepError
 
 /-- [apeiron_word::step::cols::{impl apeiron_word::chart::task::ChunkTask<alloc::vec::Vec<i64>> for apeiron_word::step::cols::NormColsCtx<'_0>}::run]:
-    Source: '../../src/engine/step/cols.rs', lines 1278:4-1293:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1301:4-1316:5 -/
 axiom step.cols.NormColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64.run
   :
   step.cols.NormColsCtx → Std.Usize → Std.Usize → Slice (alloc.vec.Vec
     Std.I64) → Result (Slice (alloc.vec.Vec Std.I64))
 
 /-- Trait implementation: [apeiron_word::step::cols::{impl apeiron_word::chart::task::ChunkTask<alloc::vec::Vec<i64>> for apeiron_word::step::cols::NormColsCtx<'_0>}]
-    Source: '../../src/engine/step/cols.rs', lines 1277:0-1294:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1300:0-1317:1 -/
 @[reducible]
 def step.cols.NormColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64 :
   chart.task.ChunkTask step.cols.NormColsCtx (alloc.vec.Vec Std.I64) := {
@@ -55589,7 +55606,7 @@ def step.cols.NormColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64 :
 }
 
 /-- [apeiron_word::step::cols::norm_cols]: loop body 0:
-    Source: '../../src/engine/step/cols.rs', lines 1516:4-1521:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1539:4-1544:5 -/
 @[rust_loop_body]
 def step.cols.norm_cols_loop0.body
   (xs : Slice (alloc.vec.Vec Std.I64)) (k : Std.Usize) (n : Std.Usize)
@@ -55608,7 +55625,7 @@ def step.cols.norm_cols_loop0.body
   else ok (done ragged)
 
 /-- [apeiron_word::step::cols::norm_cols]: loop 0:
-    Source: '../../src/engine/step/cols.rs', lines 1516:4-1521:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1539:4-1544:5 -/
 @[rust_loop]
 def step.cols.norm_cols_loop0
   (xs : Slice (alloc.vec.Vec Std.I64)) (k : Std.Usize) (n : Std.Usize)
@@ -55620,7 +55637,7 @@ def step.cols.norm_cols_loop0
     (ragged, c)
 
 /-- [apeiron_word::step::cols::norm_cols]: loop body 1:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop_body]
 def step.cols.norm_cols_loop1.body
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55651,7 +55668,7 @@ def step.cols.norm_cols_loop1.body
   else ok (done (rows, err))
 
 /-- [apeiron_word::step::cols::norm_cols]: loop 1:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop]
 def step.cols.norm_cols_loop1
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55665,7 +55682,7 @@ def step.cols.norm_cols_loop1
     (rows, err, c)
 
 /-- [apeiron_word::step::cols::norm_cols]: loop body 2:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop_body]
 def step.cols.norm_cols_loop2.body
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55696,7 +55713,7 @@ def step.cols.norm_cols_loop2.body
   else ok (done (rows, err))
 
 /-- [apeiron_word::step::cols::norm_cols]: loop 2:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop]
 def step.cols.norm_cols_loop2
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55710,7 +55727,7 @@ def step.cols.norm_cols_loop2
     (rows, err, c)
 
 /-- [apeiron_word::step::cols::norm_cols]: loop body 3:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop_body]
 def step.cols.norm_cols_loop3.body
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55741,7 +55758,7 @@ def step.cols.norm_cols_loop3.body
   else ok (done (rows, err))
 
 /-- [apeiron_word::step::cols::norm_cols]: loop 3:
-    Source: '../../src/engine/step/cols.rs', lines 1527:8-1533:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 1550:8-1556:9 -/
 @[rust_loop]
 def step.cols.norm_cols_loop3
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64)
@@ -55755,7 +55772,7 @@ def step.cols.norm_cols_loop3
     (rows, err, c)
 
 /-- [apeiron_word::step::cols::norm_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 1511:0-1554:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1534:0-1577:1 -/
 def step.cols.norm_cols
   (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec Std.I64)) (eps : Std.I64) :
   Result (core.result.Result (alloc.vec.Vec (alloc.vec.Vec Std.I64))
@@ -55862,20 +55879,20 @@ def step.cols.tap.STAGE_LN1_OUT : Std.Usize := 1#usize
 def step.cols.tap.STAGE_HIDDEN_IN : Std.Usize := 0#usize
 
 /-- [apeiron_word::step::cols::AddColsCtx]
-    Source: '../../src/engine/step/cols.rs', lines 1477:0-1480:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1500:0-1503:1 -/
 structure step.cols.AddColsCtx where
   delta : Slice (alloc.vec.Vec Std.I64)
   first : chart.pool.FirstErr Std.Usize step.StepError
 
 /-- [apeiron_word::step::cols::{impl apeiron_word::chart::task::ChunkTask<alloc::vec::Vec<i64>> for apeiron_word::step::cols::AddColsCtx<'_0>}::run]:
-    Source: '../../src/engine/step/cols.rs', lines 1483:4-1499:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1506:4-1522:5 -/
 axiom step.cols.AddColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64.run
   :
   step.cols.AddColsCtx → Std.Usize → Std.Usize → Slice (alloc.vec.Vec
     Std.I64) → Result (Slice (alloc.vec.Vec Std.I64))
 
 /-- Trait implementation: [apeiron_word::step::cols::{impl apeiron_word::chart::task::ChunkTask<alloc::vec::Vec<i64>> for apeiron_word::step::cols::AddColsCtx<'_0>}]
-    Source: '../../src/engine/step/cols.rs', lines 1482:0-1500:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1505:0-1523:1 -/
 @[reducible]
 def step.cols.AddColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64 :
   chart.task.ChunkTask step.cols.AddColsCtx (alloc.vec.Vec Std.I64) := {
@@ -55938,7 +55955,7 @@ def step.add_assign_fixed
   else step.add_assign_fixed_loop x y 0#usize
 
 /-- [apeiron_word::step::cols::add_cols_serial]: loop body 0:
-    Source: '../../src/engine/step/cols.rs', lines 1463:4-1468:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1486:4-1491:5 -/
 @[rust_loop_body]
 def step.cols.add_cols_serial_loop.body
   (delta : Slice (alloc.vec.Vec Std.I64))
@@ -55975,7 +55992,7 @@ def step.cols.add_cols_serial_loop.body
   else ok (done (hidden, err))
 
 /-- [apeiron_word::step::cols::add_cols_serial]: loop 0:
-    Source: '../../src/engine/step/cols.rs', lines 1463:4-1468:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1486:4-1491:5 -/
 @[rust_loop]
 def step.cols.add_cols_serial_loop
   (hidden : Slice (alloc.vec.Vec Std.I64))
@@ -55989,7 +56006,7 @@ def step.cols.add_cols_serial_loop
     (hidden, err, i)
 
 /-- [apeiron_word::step::cols::add_cols_serial]:
-    Source: '../../src/engine/step/cols.rs', lines 1459:0-1473:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1482:0-1496:1 -/
 def step.cols.add_cols_serial
   (hidden : Slice (alloc.vec.Vec Std.I64))
   (delta : Slice (alloc.vec.Vec Std.I64)) :
@@ -56003,7 +56020,7 @@ def step.cols.add_cols_serial
   | some e => ok (core.result.Result.Err e, hidden1)
 
 /-- [apeiron_word::step::cols::add_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 1433:0-1452:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1456:0-1475:1 -/
 def step.cols.add_cols
   (hidden : Slice (alloc.vec.Vec Std.I64))
   (delta : Slice (alloc.vec.Vec Std.I64)) :
@@ -56069,7 +56086,7 @@ def step.cols.add_cols
         ok (core.result.Result.Err e, hidden1)
 
 /-- [apeiron_word::step::cols::norm_gain]:
-    Source: '../../src/engine/step/cols.rs', lines 1402:0-1415:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1425:0-1438:1 -/
 def step.cols.norm_gain
   (vectors : loader.DecodeVectors) (layer : Std.Usize) (which : Std.Usize)
   (part : Std.U8) :
@@ -56091,7 +56108,7 @@ def step.cols.norm_gain
       ok (core.result.Result.Ok s)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::ffn_cols_tap]:
-    Source: '../../src/engine/step/cols.rs', lines 987:4-1107:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 1003:4-1130:5 -/
 axiom step.cols.Engine.ffn_cols_tap
   :
   loader.Engine → Option step.LayerIndex → Std.Usize → Slice
@@ -56116,7 +56133,7 @@ axiom trace.q8_bytes : Std.Usize → Std.Usize → Result Std.U64
 def step.cols.tap.STAGE_ATTN_OUT : Std.Usize := 2#usize
 
 /-- [apeiron_word::step::cols::conv_snapshot]:
-    Source: '../../src/engine/step/cols.rs', lines 1383:0-1398:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1406:0-1421:1 -/
 def step.cols.conv_snapshot
   (snapshot : Option mixer.AffineLayer) (k : Std.Usize)
   (st : mixer.AffineLayer) (x0 : Slice Std.I64) :
@@ -56132,7 +56149,7 @@ def step.cols.conv_snapshot
     else ok (snapshot, snapshot)
 
 /-- [apeiron_word::step::cols::record_tap]:
-    Source: '../../src/engine/step/cols.rs', lines 1348:0-1352:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1371:0-1375:1 -/
 def step.cols.record_tap
   (tap : Option step.cols.tap.Tap) (layer : Std.Usize) (stage : Std.Usize)
   (rows : Slice (alloc.vec.Vec Std.I64)) :
@@ -56145,14 +56162,14 @@ def step.cols.record_tap
     ok (some t1)
 
 /-- [apeiron_word::step::part_key]:
-    Source: '../../src/engine/step.rs', lines 1175:0-1177:1 -/
+    Source: '../../src/engine/step.rs', lines 1179:0-1181:1 -/
 def step.part_key
   (layer : Std.Usize) (part : Std.Usize) : Result error.TensorKey := do
   let i ← lift (UScalar.cast .U8 part)
   error.TensorKey.blk layer i
 
 /-- [apeiron_word::step::ffn_spec]:
-    Source: '../../src/engine/step.rs', lines 1154:0-1168:1 -/
+    Source: '../../src/engine/step.rs', lines 1158:0-1172:1 -/
 def step.ffn_spec
   (ggml_type : Std.U32) («at» : loader.PayloadRef) (idx : Std.Usize)
   (n_out : Std.Usize) :
@@ -56175,7 +56192,7 @@ def step.ffn_spec
       }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::payload_at]:
-    Source: '../../src/engine/step.rs', lines 931:4-979:5 -/
+    Source: '../../src/engine/step.rs', lines 935:4-983:5 -/
 def step.Engine.payload_at
   (self : loader.Engine) (idx : Std.Usize) (n_out : Std.Usize)
   (n_in : Std.Usize) (sched : step.Sched) :
@@ -56302,7 +56319,7 @@ def step.Engine.proj_q8act_quantified
       residual
 
 /-- [apeiron_word::step::key_matches]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 867:4-872:5 -/
+    Source: '../../src/engine/step.rs', lines 871:4-876:5 -/
 @[rust_loop_body]
 def step.key_matches_loop.body
   (nm : Slice Std.U8) (pos : Std.Usize) (layer_no : Std.Usize) :
@@ -56327,7 +56344,7 @@ def step.key_matches_loop.body
   else ok (done (pos, layer_no))
 
 /-- [apeiron_word::step::key_matches]: loop 0:
-    Source: '../../src/engine/step.rs', lines 867:4-872:5 -/
+    Source: '../../src/engine/step.rs', lines 871:4-876:5 -/
 @[rust_loop]
 def step.key_matches_loop
   (nm : Slice Std.U8) (pos : Std.Usize) (layer_no : Std.Usize) :
@@ -56338,7 +56355,7 @@ def step.key_matches_loop
     (pos, layer_no)
 
 /-- [apeiron_word::step::key_matches]:
-    Source: '../../src/engine/step.rs', lines 854:0-880:1 -/
+    Source: '../../src/engine/step.rs', lines 858:0-884:1 -/
 def step.key_matches
   (nm : Slice Std.U8) (key : error.TensorKey) : Result Bool := do
   let p ← lift (UScalar.cast .Usize key.part)
@@ -56658,7 +56675,7 @@ def P.Insts.CoreOpsFunctionFnOnceTupleMatvecErrorStepError :
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::proj_q8act_at]:
-    Source: '../../src/engine/step.rs', lines 982:4-996:5 -/
+    Source: '../../src/engine/step.rs', lines 986:4-1000:5 -/
 def step.Engine.proj_q8act_at
   (self : loader.Engine) (idx : Std.Usize) (key : error.TensorKey)
   (n_out : Std.Usize) (n_in : Std.Usize) (x : Slice Std.I64)
@@ -56691,7 +56708,7 @@ def step.Engine.proj_q8act_at
       (alloc.vec.Vec Std.I64) (core.convert.FromSame step.StepError) residual
 
 /-- [apeiron_word::step::{apeiron_word::step::LayerIndex}::at]:
-    Source: '../../src/engine/step.rs', lines 772:4-778:5 -/
+    Source: '../../src/engine/step.rs', lines 776:4-782:5 -/
 def step.LayerIndex.at
   (self : step.LayerIndex) (p : Std.Usize) (layer : Std.Usize) :
   Result (core.result.Result Std.Usize step.StepError)
@@ -56720,7 +56737,7 @@ def step.StepError.Insts.CoreConvertFromMatvecError : core.convert.From
 }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 1031:8-1037:9 -/
+    Source: '../../src/engine/step.rs', lines 1035:8-1041:9 -/
 @[rust_loop_body]
 def step.Engine.group_q8act_at_loop0.body
   (li : step.LayerIndex) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56749,7 +56766,7 @@ def step.Engine.group_q8act_at_loop0.body
   else ok (done (idxs, err))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop 0:
-    Source: '../../src/engine/step.rs', lines 1031:8-1037:9 -/
+    Source: '../../src/engine/step.rs', lines 1035:8-1041:9 -/
 @[rust_loop]
 def step.Engine.group_q8act_at_loop0
   (li : step.LayerIndex) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56763,7 +56780,7 @@ def step.Engine.group_q8act_at_loop0
     (idxs, err, i)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop body 2:
-    Source: '../../src/engine/step.rs', lines 1051:20-1064:21 -/
+    Source: '../../src/engine/step.rs', lines 1055:20-1068:21 -/
 @[rust_loop_body]
 def step.Engine.group_q8act_at_loop1_loop0.body
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56800,7 +56817,7 @@ def step.Engine.group_q8act_at_loop1_loop0.body
   else ok (done (err, out))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop 2:
-    Source: '../../src/engine/step.rs', lines 1051:20-1064:21 -/
+    Source: '../../src/engine/step.rs', lines 1055:20-1068:21 -/
 @[rust_loop]
 def step.Engine.group_q8act_at_loop1_loop0
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56816,7 +56833,7 @@ def step.Engine.group_q8act_at_loop1_loop0
     (err, out, j)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop body 1:
-    Source: '../../src/engine/step.rs', lines 1045:8-1078:9 -/
+    Source: '../../src/engine/step.rs', lines 1049:8-1082:9 -/
 @[rust_loop_body]
 def step.Engine.group_q8act_at_loop1.body
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56884,7 +56901,7 @@ def step.Engine.group_q8act_at_loop1.body
   else ok (done (err, types, ats, folded_out))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop 1:
-    Source: '../../src/engine/step.rs', lines 1045:8-1078:9 -/
+    Source: '../../src/engine/step.rs', lines 1049:8-1082:9 -/
 @[rust_loop]
 def step.Engine.group_q8act_at_loop1
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -56904,7 +56921,7 @@ def step.Engine.group_q8act_at_loop1
     (err, types, ats, folded_out, i)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop body 3:
-    Source: '../../src/engine/step.rs', lines 1086:8-1093:9 -/
+    Source: '../../src/engine/step.rs', lines 1090:8-1097:9 -/
 @[rust_loop_body]
 def step.Engine.group_q8act_at_loop2.body
   (self : loader.Engine) (n : Std.Usize) (idxs : alloc.vec.Vec Std.Usize)
@@ -56943,7 +56960,7 @@ def step.Engine.group_q8act_at_loop2.body
   else ok (done err)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop 3:
-    Source: '../../src/engine/step.rs', lines 1086:8-1093:9 -/
+    Source: '../../src/engine/step.rs', lines 1090:8-1097:9 -/
 @[rust_loop]
 def step.Engine.group_q8act_at_loop2
   (self : loader.Engine) (n : Std.Usize) (idxs : alloc.vec.Vec Std.Usize)
@@ -56957,7 +56974,7 @@ def step.Engine.group_q8act_at_loop2
     (err, i)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop body 4:
-    Source: '../../src/engine/step.rs', lines 1098:8-1100:9 -/
+    Source: '../../src/engine/step.rs', lines 1102:8-1104:9 -/
 @[rust_loop_body]
 def step.Engine.group_q8act_at_loop3.body
   (outs : Slice Std.Usize) (idxs : alloc.vec.Vec Std.Usize)
@@ -56987,7 +57004,7 @@ def step.Engine.group_q8act_at_loop3.body
     ok (cont (iter1, specs1))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]: loop 4:
-    Source: '../../src/engine/step.rs', lines 1098:8-1100:9 -/
+    Source: '../../src/engine/step.rs', lines 1102:8-1104:9 -/
 @[rust_loop]
 def step.Engine.group_q8act_at_loop3
   (iter : core.ops.range.Range Std.Usize) (outs : Slice Std.Usize)
@@ -57002,7 +57019,7 @@ def step.Engine.group_q8act_at_loop3
     (iter, specs)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::group_q8act_at]:
-    Source: '../../src/engine/step.rs', lines 1014:4-1103:5 -/
+    Source: '../../src/engine/step.rs', lines 1018:4-1107:5 -/
 def step.Engine.group_q8act_at
   (self : loader.Engine) (li : step.LayerIndex) (layer : Std.Usize)
   (parts : Slice Std.Usize) (outs : Slice Std.Usize) (n_in : Std.Usize)
@@ -57055,7 +57072,7 @@ def step.Engine.group_q8act_at
     | some e => ok (core.result.Result.Err e)
 
 /-- [apeiron_word::step::cols::quant_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 1562:0-1566:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1585:0-1589:1 -/
 def step.cols.quant_cols
   (xs : Slice (alloc.vec.Vec Std.I64)) :
   Result (core.result.Result (alloc.vec.Vec chart.QuantAct) step.StepError)
@@ -57074,7 +57091,7 @@ axiom step.cols.Engine.proj_cols
     (core.result.Result (alloc.vec.Vec (alloc.vec.Vec Std.I64)) step.StepError)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_each]: loop body 0:
-    Source: '../../src/engine/step/cols.rs', lines 759:8-765:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 775:8-781:9 -/
 @[rust_loop_body]
 def step.cols.Engine.group_each_loop.body
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
@@ -57110,7 +57127,7 @@ def step.cols.Engine.group_each_loop.body
   else ok (done (out, err))
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_each]: loop 0:
-    Source: '../../src/engine/step/cols.rs', lines 759:8-765:9 -/
+    Source: '../../src/engine/step/cols.rs', lines 775:8-781:9 -/
 @[rust_loop]
 def step.cols.Engine.group_each_loop
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
@@ -57128,7 +57145,7 @@ def step.cols.Engine.group_each_loop
     (out, err, i)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_each]:
-    Source: '../../src/engine/step/cols.rs', lines 744:4-770:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 760:4-786:5 -/
 def step.cols.Engine.group_each
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (parts : Slice Std.Usize) (outs : Slice Std.Usize) (n_in : Std.Usize)
@@ -57183,7 +57200,7 @@ def step.cols.Engine.group_cols_loop0
     (nq, pi)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 1:
-    Source: '../../src/engine/step/cols.rs', lines 701:16-711:17 -/
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
 @[rust_loop_body]
 def step.cols.Engine.group_cols_loop1.body
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -57223,7 +57240,7 @@ def step.cols.Engine.group_cols_loop1.body
   else ok (done (payloads, err))
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 1:
-    Source: '../../src/engine/step/cols.rs', lines 701:16-711:17 -/
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
 @[rust_loop]
 def step.cols.Engine.group_cols_loop1
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
@@ -57239,7 +57256,7 @@ def step.cols.Engine.group_cols_loop1
     (payloads, err, i)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 2:
-    Source: '../../src/engine/step/cols.rs', lines 717:16-725:17 -/
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
 @[rust_loop_body]
 def step.cols.Engine.group_cols_loop2.body
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
@@ -57261,7 +57278,7 @@ def step.cols.Engine.group_cols_loop2.body
   else ok (done group)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 2:
-    Source: '../../src/engine/step/cols.rs', lines 717:16-725:17 -/
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
 @[rust_loop]
 def step.cols.Engine.group_cols_loop2
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
@@ -57274,52 +57291,9 @@ def step.cols.Engine.group_cols_loop2
     (group, gi)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 3:
-    Source: '../../src/engine/step/cols.rs', lines 675:22-676:63 -/
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
 @[rust_loop_body]
 def step.cols.Engine.group_cols_loop3.body
-  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
-  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
-  :
-  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.I64)) ×
-    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) × Std.Usize)
-    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))))
-  := do
-  let i := alloc.vec.Vec.len got
-  if j < i
-  then
-    let (v, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Std.I64)) got j
-    let (v1, v2) ←
-      core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault Std.I64) v
-    let y ←
-      lift (Std.Array.to_slice (Array.make 1#usize [ v1 ] : Array
-        (alloc.vec.Vec Std.I64) 1#usize))
-    let ret := alloc.slice.Slice.into_vec y
-    let out1 ← alloc.vec.Vec.push out ret
-    let j1 ← j + 1#usize
-    let got1 := index_mut_back v2
-    ok (cont (got1, out1, j1))
-  else ok (done out)
-
-/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 3:
-    Source: '../../src/engine/step/cols.rs', lines 675:22-676:63 -/
-@[rust_loop]
-def step.cols.Engine.group_cols_loop3
-  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
-  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
-  :
-  Result (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
-  := do
-  loop
-    (fun (got1, out1, j1) => step.cols.Engine.group_cols_loop3.body got1 out1
-      j1)
-    (got, out, j)
-
-/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 4:
-    Source: '../../src/engine/step/cols.rs', lines 701:16-711:17 -/
-@[rust_loop_body]
-def step.cols.Engine.group_cols_loop4.body
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
   (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
@@ -57356,10 +57330,10 @@ def step.cols.Engine.group_cols_loop4.body
     else ok (done (payloads, err))
   else ok (done (payloads, err))
 
-/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 4:
-    Source: '../../src/engine/step/cols.rs', lines 701:16-711:17 -/
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 3:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
 @[rust_loop]
-def step.cols.Engine.group_cols_loop4
+def step.cols.Engine.group_cols_loop3
   (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
   (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
@@ -57368,14 +57342,14 @@ def step.cols.Engine.group_cols_loop4
     (Option step.StepError))
   := do
   loop
-    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop4.body self
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop3.body self
       layer parts outs n_in li payloads1 err1 i1)
     (payloads, err, i)
 
-/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 5:
-    Source: '../../src/engine/step/cols.rs', lines 717:16-725:17 -/
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 4:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
 @[rust_loop_body]
-def step.cols.Engine.group_cols_loop5.body
+def step.cols.Engine.group_cols_loop4.body
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
   (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
@@ -57394,21 +57368,1108 @@ def step.cols.Engine.group_cols_loop5.body
     ok (cont (group1, gi1))
   else ok (done group)
 
-/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 5:
-    Source: '../../src/engine/step/cols.rs', lines 717:16-725:17 -/
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 4:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
 @[rust_loop]
-def step.cols.Engine.group_cols_loop5
+def step.cols.Engine.group_cols_loop4
   (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
   (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
   Result (alloc.vec.Vec kern.gemm.GemmPart)
   := do
   loop
-    (fun (group1, gi1) => step.cols.Engine.group_cols_loop5.body payloads
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop4.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 5:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop5.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 5:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop5
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop5.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 6:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop6.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 6:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop6
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop6.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 7:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop7.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 7:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop7
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop7.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 8:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop8.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 8:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop8
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop8.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 9:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop9.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 9:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop9
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop9.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 10:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop10.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 10:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop10
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop10.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 11:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop11.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 11:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop11
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop11.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 12:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop12.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 12:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop12
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop12.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 13:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop13.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 13:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop13
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop13.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 14:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop14.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 14:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop14
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop14.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 15:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop15.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 15:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop15
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop15.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 16:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop16.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 16:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop16
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop16.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 17:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop17.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 17:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop17
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop17.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 18:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop18.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 18:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop18
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop18.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 19:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop19.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 19:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop19
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop19.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 20:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop20.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 20:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop20
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop20.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 21:
+    Source: '../../src/engine/step/cols.rs', lines 691:22-692:63 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop21.body
+  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
+  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.I64)) ×
+    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) × Std.Usize)
+    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))))
+  := do
+  let i := alloc.vec.Vec.len got
+  if j < i
+  then
+    let (v, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Std.I64)) got j
+    let (v1, v2) ←
+      core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault Std.I64) v
+    let y ←
+      lift (Std.Array.to_slice (Array.make 1#usize [ v1 ] : Array
+        (alloc.vec.Vec Std.I64) 1#usize))
+    let ret := alloc.slice.Slice.into_vec y
+    let out1 ← alloc.vec.Vec.push out ret
+    let j1 ← j + 1#usize
+    let got1 := index_mut_back v2
+    ok (cont (got1, out1, j1))
+  else ok (done out)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 21:
+    Source: '../../src/engine/step/cols.rs', lines 691:22-692:63 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop21
+  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
+  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
+  :
+  Result (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+  := do
+  loop
+    (fun (got1, out1, j1) => step.cols.Engine.group_cols_loop21.body got1 out1
+      j1)
+    (got, out, j)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 22:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop22.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 22:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop22
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop22.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 23:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop23.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 23:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop23
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop23.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 24:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop24.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 24:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop24
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop24.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 25:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop25.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 25:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop25
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop25.body payloads
+      group1 gi1)
+    (group, gi)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 26:
+    Source: '../../src/engine/step/cols.rs', lines 691:22-692:63 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop26.body
+  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
+  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.I64)) ×
+    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) × Std.Usize)
+    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))))
+  := do
+  let i := alloc.vec.Vec.len got
+  if j < i
+  then
+    let (v, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Std.I64)) got j
+    let (v1, v2) ←
+      core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault Std.I64) v
+    let y ←
+      lift (Std.Array.to_slice (Array.make 1#usize [ v1 ] : Array
+        (alloc.vec.Vec Std.I64) 1#usize))
+    let ret := alloc.slice.Slice.into_vec y
+    let out1 ← alloc.vec.Vec.push out ret
+    let j1 ← j + 1#usize
+    let got1 := index_mut_back v2
+    ok (cont (got1, out1, j1))
+  else ok (done out)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 26:
+    Source: '../../src/engine/step/cols.rs', lines 691:22-692:63 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop26
+  (got : alloc.vec.Vec (alloc.vec.Vec Std.I64))
+  (out : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64))) (j : Std.Usize)
+  :
+  Result (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+  := do
+  loop
+    (fun (got1, out1, j1) => step.cols.Engine.group_cols_loop26.body got1 out1
+      j1)
+    (got, out, j)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 27:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop27.body
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × loader.PayloadRef ×
+    Std.Usize)) × (Option step.StepError) × Std.Usize) ((alloc.vec.Vec
+    (Std.U32 × loader.PayloadRef × Std.Usize)) × (Option step.StepError)))
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let p ← Slice.index_usize parts i
+      let r ← step.LayerIndex.at li p layer
+      let (payloads1, err1) ←
+        match r with
+        | core.result.Result.Ok idx =>
+          do
+          let i2 ← Slice.index_usize outs i
+          let r1 ←
+            step.Engine.payload_at self idx i2 n_in step.Sched.Resident
+          match r1 with
+          | core.result.Result.Ok p1 =>
+            let (ggml_type, «at») := p1
+            let payloads2 ←
+              alloc.vec.Vec.push payloads (ggml_type, «at», i2)
+            ok (payloads2, err)
+          | core.result.Result.Err e => ok (payloads, some e)
+        | core.result.Result.Err e => ok (payloads, some e)
+      let i2 ← i + 1#usize
+      ok (cont (payloads1, err1, i2))
+    else ok (done (payloads, err))
+  else ok (done (payloads, err))
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 27:
+    Source: '../../src/engine/step/cols.rs', lines 717:16-727:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop27
+  (self : loader.Engine) (layer : Std.Usize) (parts : Slice Std.Usize)
+  (outs : Slice Std.Usize) (n_in : Std.Usize) (li : step.LayerIndex)
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (err : Option step.StepError) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize)) ×
+    (Option step.StepError))
+  := do
+  loop
+    (fun (payloads1, err1, i1) => step.cols.Engine.group_cols_loop27.body self
+      layer parts outs n_in li payloads1 err1 i1)
+    (payloads, err, i)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop body 28:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop_body]
+def step.cols.Engine.group_cols_loop28.body
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec kern.gemm.GemmPart) × Std.Usize)
+    (alloc.vec.Vec kern.gemm.GemmPart))
+  := do
+  let i := alloc.vec.Vec.len payloads
+  if gi < i
+  then
+    let (ggml_type, «at», n_out) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.U32 ×
+        loader.PayloadRef × Std.Usize)) payloads gi
+    let group1 ←
+      alloc.vec.Vec.push group ({ ggml_type, «at», n_out } :
+        kern.gemm.GemmPart)
+    let gi1 ← gi + 1#usize
+    ok (cont (group1, gi1))
+  else ok (done group)
+
+/-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]: loop 28:
+    Source: '../../src/engine/step/cols.rs', lines 733:16-741:17 -/
+@[rust_loop]
+def step.cols.Engine.group_cols_loop28
+  (payloads : alloc.vec.Vec (Std.U32 × loader.PayloadRef × Std.Usize))
+  (group : alloc.vec.Vec kern.gemm.GemmPart) (gi : Std.Usize) :
+  Result (alloc.vec.Vec kern.gemm.GemmPart)
+  := do
+  loop
+    (fun (group1, gi1) => step.cols.Engine.group_cols_loop28.body payloads
       group1 gi1)
     (group, gi)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::group_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 638:4-732:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 638:4-748:5 -/
 def step.cols.Engine.group_cols
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (parts : Slice Std.Usize) (outs : Slice Std.Usize) (n_in : Std.Usize)
@@ -57423,15 +58484,1044 @@ def step.cols.Engine.group_cols
   then
     if nq
     then
+      let i1 := Slice.len parts
+      if i1 = 3#usize
+      then
+        let i2 ← Slice.index_usize parts 0#usize
+        if i2 = 0#usize
+        then
+          let i3 ← Slice.index_usize parts 1#usize
+          if i3 = 1#usize
+          then
+            let i4 ← Slice.index_usize parts 2#usize
+            if i4 = 2#usize
+            then
+              let i5 ← Slice.index_usize outs 0#usize
+              let i6 ← Slice.index_usize outs 1#usize
+              let i7 ← Slice.index_usize outs 2#usize
+              let v ← Slice.index_usize xs 0#usize
+              let s := alloc.vec.Vec.deref v
+              let r ←
+                loader.nq.Engine.nq_qkv_shared self layer
+                  (Array.make 3#usize [ i5, i6, i7 ]) n_in s mode
+              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+              match cf with
+              | core.ops.control_flow.ControlFlow.Continue val =>
+                match val with
+                | none =>
+                  let i8 := Slice.len xs
+                  if i8 = 1#usize
+                  then
+                    let has_index ←
+                      match li with
+                      | none => ok false
+                      | some _ => ok true
+                    let packed ←
+                      if has_index
+                      then
+                        let i9 := Slice.len xs
+                        if i9 > 1#usize
+                        then ok (¬ true)
+                        else ok false
+                      else ok false
+                    if packed
+                    then
+                      let r1 ← step.cols.quant_cols xs
+                      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+                      match cf1 with
+                      | core.ops.control_flow.ControlFlow.Continue val1 =>
+                        let qs := alloc.vec.Vec.deref val1
+                        match li with
+                        | none =>
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                        | some li1 =>
+                          let i9 := Slice.len xs
+                          if i9 > 1#usize
+                          then
+                            let o ← loader.Engine.impl.hadamard self
+                            let b := core.option.Option.is_none o
+                            if b
+                            then
+                              let i10 := Slice.len parts
+                              let payloads :=
+                                alloc.vec.Vec.with_capacity (Std.U32 ×
+                                  loader.PayloadRef × Std.Usize) i10
+                              let (payloads1, err) ←
+                                step.cols.Engine.group_cols_loop1 self layer
+                                  parts outs n_in li1 payloads none 0#usize
+                              match err with
+                              | none =>
+                                let i11 := alloc.vec.Vec.len payloads1
+                                let group :=
+                                  alloc.vec.Vec.with_capacity
+                                    kern.gemm.GemmPart i11
+                                let group1 ←
+                                  step.cols.Engine.group_cols_loop2 payloads1
+                                    group 0#usize
+                                let s1 ← loader.Engine.resident self
+                                let s2 := alloc.vec.Vec.deref group1
+                                let o1 ←
+                                  kern.gemm.gemm_q8_0_group s1 s2 n_in qs
+                                match o1 with
+                                | none =>
+                                  step.cols.Engine.group_each self li layer
+                                    parts outs n_in xs sched mode (some qs)
+                                | some cols => ok (core.result.Result.Ok cols)
+                              | some e => ok (core.result.Result.Err e)
+                            else
+                              step.cols.Engine.group_each self li layer parts
+                                outs n_in xs sched mode (some qs)
+                          else
+                            step.cols.Engine.group_each self li layer parts
+                              outs n_in xs sched mode (some qs)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                          (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec
+                          Std.I64))) (core.convert.FromSame step.StepError)
+                          residual
+                    else
+                      match li with
+                      | none =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode none
+                      | some _ =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode none
+                  else
+                    let has_index ←
+                      match li with
+                      | none => ok false
+                      | some _ => ok true
+                    let packed ←
+                      if has_index
+                      then
+                        let i9 := Slice.len xs
+                        if i9 > 1#usize
+                        then ok (¬ true)
+                        else ok false
+                      else ok false
+                    if packed
+                    then
+                      let r1 ← step.cols.quant_cols xs
+                      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+                      match cf1 with
+                      | core.ops.control_flow.ControlFlow.Continue val1 =>
+                        let qs := alloc.vec.Vec.deref val1
+                        match li with
+                        | none =>
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                        | some li1 =>
+                          let i9 := Slice.len xs
+                          if i9 > 1#usize
+                          then
+                            let o ← loader.Engine.impl.hadamard self
+                            let b := core.option.Option.is_none o
+                            if b
+                            then
+                              let i10 := Slice.len parts
+                              let payloads :=
+                                alloc.vec.Vec.with_capacity (Std.U32 ×
+                                  loader.PayloadRef × Std.Usize) i10
+                              let (payloads1, err) ←
+                                step.cols.Engine.group_cols_loop3 self layer
+                                  parts outs n_in li1 payloads none 0#usize
+                              match err with
+                              | none =>
+                                let i11 := alloc.vec.Vec.len payloads1
+                                let group :=
+                                  alloc.vec.Vec.with_capacity
+                                    kern.gemm.GemmPart i11
+                                let group1 ←
+                                  step.cols.Engine.group_cols_loop4 payloads1
+                                    group 0#usize
+                                let s1 ← loader.Engine.resident self
+                                let s2 := alloc.vec.Vec.deref group1
+                                let o1 ←
+                                  kern.gemm.gemm_q8_0_group s1 s2 n_in qs
+                                match o1 with
+                                | none =>
+                                  step.cols.Engine.group_each self li layer
+                                    parts outs n_in xs sched mode (some qs)
+                                | some cols => ok (core.result.Result.Ok cols)
+                              | some e => ok (core.result.Result.Err e)
+                            else
+                              step.cols.Engine.group_each self li layer parts
+                                outs n_in xs sched mode (some qs)
+                          else
+                            step.cols.Engine.group_each self li layer parts
+                              outs n_in xs sched mode (some qs)
+                      | core.ops.control_flow.ControlFlow.Break residual =>
+                        core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                          (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec
+                          Std.I64))) (core.convert.FromSame step.StepError)
+                          residual
+                    else
+                      match li with
+                      | none =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode none
+                      | some _ =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode none
+                | some got =>
+                  let (v1, index_mut_back) ←
+                    Array.index_mut_usize got 0#usize
+                  let (q, v2) ←
+                    core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault
+                      Std.I64) v1
+                  let got1 := index_mut_back v2
+                  let (v3, index_mut_back1) ←
+                    Array.index_mut_usize got1 1#usize
+                  let (k, v4) ←
+                    core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault
+                      Std.I64) v3
+                  let got2 := index_mut_back1 v4
+                  let (v5, _) ← Array.index_mut_usize got2 2#usize
+                  let (v6, _) ←
+                    core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault
+                      Std.I64) v5
+                  let y ←
+                    lift (Std.Array.to_slice (Array.make 1#usize [ q ] : Array
+                      (alloc.vec.Vec Std.I64) 1#usize))
+                  let ret := alloc.slice.Slice.into_vec y
+                  let y1 ←
+                    lift (Std.Array.to_slice (Array.make 1#usize [ k ] : Array
+                      (alloc.vec.Vec Std.I64) 1#usize))
+                  let ret1 := alloc.slice.Slice.into_vec y1
+                  let y2 ←
+                    lift (Std.Array.to_slice (Array.make 1#usize [ v6 ] : Array
+                      (alloc.vec.Vec Std.I64) 1#usize))
+                  let ret2 := alloc.slice.Slice.into_vec y2
+                  let y3 ←
+                    lift (Std.Array.to_slice
+                      (Array.make 3#usize [ ret, ret1, ret2 ] : Array
+                      (alloc.vec.Vec (alloc.vec.Vec Std.I64)) 3#usize))
+                  let ret3 := alloc.slice.Slice.into_vec y3
+                  ok (core.result.Result.Ok ret3)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                  (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                  (core.convert.FromSame step.StepError) residual
+            else
+              let i5 := Slice.len xs
+              if i5 = 1#usize
+              then
+                let has_index ←
+                  match li with
+                  | none => ok false
+                  | some _ => ok true
+                let packed ←
+                  if has_index
+                  then
+                    let i6 := Slice.len xs
+                    if i6 > 1#usize
+                    then ok (¬ true)
+                    else ok false
+                  else ok false
+                if packed
+                then
+                  let r ← step.cols.quant_cols xs
+                  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                  match cf with
+                  | core.ops.control_flow.ControlFlow.Continue val =>
+                    let qs := alloc.vec.Vec.deref val
+                    match li with
+                    | none =>
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                    | some li1 =>
+                      let i6 := Slice.len xs
+                      if i6 > 1#usize
+                      then
+                        let o ← loader.Engine.impl.hadamard self
+                        let b := core.option.Option.is_none o
+                        if b
+                        then
+                          let i7 := Slice.len parts
+                          let payloads :=
+                            alloc.vec.Vec.with_capacity (Std.U32 ×
+                              loader.PayloadRef × Std.Usize) i7
+                          let (payloads1, err) ←
+                            step.cols.Engine.group_cols_loop5 self layer parts
+                              outs n_in li1 payloads none 0#usize
+                          match err with
+                          | none =>
+                            let i8 := alloc.vec.Vec.len payloads1
+                            let group :=
+                              alloc.vec.Vec.with_capacity kern.gemm.GemmPart i8
+                            let group1 ←
+                              step.cols.Engine.group_cols_loop6 payloads1 group
+                                0#usize
+                            let s ← loader.Engine.resident self
+                            let s1 := alloc.vec.Vec.deref group1
+                            let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                            match o1 with
+                            | none =>
+                              step.cols.Engine.group_each self li layer parts
+                                outs n_in xs sched mode (some qs)
+                            | some cols => ok (core.result.Result.Ok cols)
+                          | some e => ok (core.result.Result.Err e)
+                        else
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                      else
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                      (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                      (core.convert.FromSame step.StepError) residual
+                else
+                  match li with
+                  | none =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode none
+                  | some _ =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode none
+              else
+                let has_index ←
+                  match li with
+                  | none => ok false
+                  | some _ => ok true
+                let packed ←
+                  if has_index
+                  then
+                    let i6 := Slice.len xs
+                    if i6 > 1#usize
+                    then ok (¬ true)
+                    else ok false
+                  else ok false
+                if packed
+                then
+                  let r ← step.cols.quant_cols xs
+                  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                  match cf with
+                  | core.ops.control_flow.ControlFlow.Continue val =>
+                    let qs := alloc.vec.Vec.deref val
+                    match li with
+                    | none =>
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                    | some li1 =>
+                      let i6 := Slice.len xs
+                      if i6 > 1#usize
+                      then
+                        let o ← loader.Engine.impl.hadamard self
+                        let b := core.option.Option.is_none o
+                        if b
+                        then
+                          let i7 := Slice.len parts
+                          let payloads :=
+                            alloc.vec.Vec.with_capacity (Std.U32 ×
+                              loader.PayloadRef × Std.Usize) i7
+                          let (payloads1, err) ←
+                            step.cols.Engine.group_cols_loop7 self layer parts
+                              outs n_in li1 payloads none 0#usize
+                          match err with
+                          | none =>
+                            let i8 := alloc.vec.Vec.len payloads1
+                            let group :=
+                              alloc.vec.Vec.with_capacity kern.gemm.GemmPart i8
+                            let group1 ←
+                              step.cols.Engine.group_cols_loop8 payloads1 group
+                                0#usize
+                            let s ← loader.Engine.resident self
+                            let s1 := alloc.vec.Vec.deref group1
+                            let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                            match o1 with
+                            | none =>
+                              step.cols.Engine.group_each self li layer parts
+                                outs n_in xs sched mode (some qs)
+                            | some cols => ok (core.result.Result.Ok cols)
+                          | some e => ok (core.result.Result.Err e)
+                        else
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                      else
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                  | core.ops.control_flow.ControlFlow.Break residual =>
+                    core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                      (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                      (core.convert.FromSame step.StepError) residual
+                else
+                  match li with
+                  | none =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode none
+                  | some _ =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode none
+          else
+            let i4 := Slice.len xs
+            if i4 = 1#usize
+            then
+              let has_index ←
+                match li with
+                | none => ok false
+                | some _ => ok true
+              let packed ←
+                if has_index
+                then
+                  let i5 := Slice.len xs
+                  if i5 > 1#usize
+                  then ok (¬ true)
+                  else ok false
+                else ok false
+              if packed
+              then
+                let r ← step.cols.quant_cols xs
+                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                match cf with
+                | core.ops.control_flow.ControlFlow.Continue val =>
+                  let qs := alloc.vec.Vec.deref val
+                  match li with
+                  | none =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+                  | some li1 =>
+                    let i5 := Slice.len xs
+                    if i5 > 1#usize
+                    then
+                      let o ← loader.Engine.impl.hadamard self
+                      let b := core.option.Option.is_none o
+                      if b
+                      then
+                        let i6 := Slice.len parts
+                        let payloads :=
+                          alloc.vec.Vec.with_capacity (Std.U32 ×
+                            loader.PayloadRef × Std.Usize) i6
+                        let (payloads1, err) ←
+                          step.cols.Engine.group_cols_loop9 self layer parts
+                            outs n_in li1 payloads none 0#usize
+                        match err with
+                        | none =>
+                          let i7 := alloc.vec.Vec.len payloads1
+                          let group :=
+                            alloc.vec.Vec.with_capacity kern.gemm.GemmPart i7
+                          let group1 ←
+                            step.cols.Engine.group_cols_loop10 payloads1 group
+                              0#usize
+                          let s ← loader.Engine.resident self
+                          let s1 := alloc.vec.Vec.deref group1
+                          let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                          match o1 with
+                          | none =>
+                            step.cols.Engine.group_each self li layer parts
+                              outs n_in xs sched mode (some qs)
+                          | some cols => ok (core.result.Result.Ok cols)
+                        | some e => ok (core.result.Result.Err e)
+                      else
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                    else
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                    (core.convert.FromSame step.StepError) residual
+              else
+                match li with
+                | none =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode none
+                | some _ =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode none
+            else
+              let has_index ←
+                match li with
+                | none => ok false
+                | some _ => ok true
+              let packed ←
+                if has_index
+                then
+                  let i5 := Slice.len xs
+                  if i5 > 1#usize
+                  then ok (¬ true)
+                  else ok false
+                else ok false
+              if packed
+              then
+                let r ← step.cols.quant_cols xs
+                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+                match cf with
+                | core.ops.control_flow.ControlFlow.Continue val =>
+                  let qs := alloc.vec.Vec.deref val
+                  match li with
+                  | none =>
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+                  | some li1 =>
+                    let i5 := Slice.len xs
+                    if i5 > 1#usize
+                    then
+                      let o ← loader.Engine.impl.hadamard self
+                      let b := core.option.Option.is_none o
+                      if b
+                      then
+                        let i6 := Slice.len parts
+                        let payloads :=
+                          alloc.vec.Vec.with_capacity (Std.U32 ×
+                            loader.PayloadRef × Std.Usize) i6
+                        let (payloads1, err) ←
+                          step.cols.Engine.group_cols_loop11 self layer parts
+                            outs n_in li1 payloads none 0#usize
+                        match err with
+                        | none =>
+                          let i7 := alloc.vec.Vec.len payloads1
+                          let group :=
+                            alloc.vec.Vec.with_capacity kern.gemm.GemmPart i7
+                          let group1 ←
+                            step.cols.Engine.group_cols_loop12 payloads1 group
+                              0#usize
+                          let s ← loader.Engine.resident self
+                          let s1 := alloc.vec.Vec.deref group1
+                          let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                          match o1 with
+                          | none =>
+                            step.cols.Engine.group_each self li layer parts
+                              outs n_in xs sched mode (some qs)
+                          | some cols => ok (core.result.Result.Ok cols)
+                        | some e => ok (core.result.Result.Err e)
+                      else
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                    else
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                    (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                    (core.convert.FromSame step.StepError) residual
+              else
+                match li with
+                | none =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode none
+                | some _ =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode none
+        else
+          let i3 := Slice.len xs
+          if i3 = 1#usize
+          then
+            let has_index ←
+              match li with
+              | none => ok false
+              | some _ => ok true
+            let packed ←
+              if has_index
+              then
+                let i4 := Slice.len xs
+                if i4 > 1#usize
+                then ok (¬ true)
+                else ok false
+              else ok false
+            if packed
+            then
+              let r ← step.cols.quant_cols xs
+              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+              match cf with
+              | core.ops.control_flow.ControlFlow.Continue val =>
+                let qs := alloc.vec.Vec.deref val
+                match li with
+                | none =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+                | some li1 =>
+                  let i4 := Slice.len xs
+                  if i4 > 1#usize
+                  then
+                    let o ← loader.Engine.impl.hadamard self
+                    let b := core.option.Option.is_none o
+                    if b
+                    then
+                      let i5 := Slice.len parts
+                      let payloads :=
+                        alloc.vec.Vec.with_capacity (Std.U32 ×
+                          loader.PayloadRef × Std.Usize) i5
+                      let (payloads1, err) ←
+                        step.cols.Engine.group_cols_loop13 self layer parts
+                          outs n_in li1 payloads none 0#usize
+                      match err with
+                      | none =>
+                        let i6 := alloc.vec.Vec.len payloads1
+                        let group :=
+                          alloc.vec.Vec.with_capacity kern.gemm.GemmPart i6
+                        let group1 ←
+                          step.cols.Engine.group_cols_loop14 payloads1 group
+                            0#usize
+                        let s ← loader.Engine.resident self
+                        let s1 := alloc.vec.Vec.deref group1
+                        let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                        match o1 with
+                        | none =>
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                        | some cols => ok (core.result.Result.Ok cols)
+                      | some e => ok (core.result.Result.Err e)
+                    else
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                  else
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                  (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                  (core.convert.FromSame step.StepError) residual
+            else
+              match li with
+              | none =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode none
+              | some _ =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode none
+          else
+            let has_index ←
+              match li with
+              | none => ok false
+              | some _ => ok true
+            let packed ←
+              if has_index
+              then
+                let i4 := Slice.len xs
+                if i4 > 1#usize
+                then ok (¬ true)
+                else ok false
+              else ok false
+            if packed
+            then
+              let r ← step.cols.quant_cols xs
+              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+              match cf with
+              | core.ops.control_flow.ControlFlow.Continue val =>
+                let qs := alloc.vec.Vec.deref val
+                match li with
+                | none =>
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+                | some li1 =>
+                  let i4 := Slice.len xs
+                  if i4 > 1#usize
+                  then
+                    let o ← loader.Engine.impl.hadamard self
+                    let b := core.option.Option.is_none o
+                    if b
+                    then
+                      let i5 := Slice.len parts
+                      let payloads :=
+                        alloc.vec.Vec.with_capacity (Std.U32 ×
+                          loader.PayloadRef × Std.Usize) i5
+                      let (payloads1, err) ←
+                        step.cols.Engine.group_cols_loop15 self layer parts
+                          outs n_in li1 payloads none 0#usize
+                      match err with
+                      | none =>
+                        let i6 := alloc.vec.Vec.len payloads1
+                        let group :=
+                          alloc.vec.Vec.with_capacity kern.gemm.GemmPart i6
+                        let group1 ←
+                          step.cols.Engine.group_cols_loop16 payloads1 group
+                            0#usize
+                        let s ← loader.Engine.resident self
+                        let s1 := alloc.vec.Vec.deref group1
+                        let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                        match o1 with
+                        | none =>
+                          step.cols.Engine.group_each self li layer parts outs
+                            n_in xs sched mode (some qs)
+                        | some cols => ok (core.result.Result.Ok cols)
+                      | some e => ok (core.result.Result.Err e)
+                    else
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                  else
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                  (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                  (core.convert.FromSame step.StepError) residual
+            else
+              match li with
+              | none =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode none
+              | some _ =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode none
+      else
+        let i2 := Slice.len xs
+        if i2 = 1#usize
+        then
+          let has_index ←
+            match li with
+            | none => ok false
+            | some _ => ok true
+          let packed ←
+            if has_index
+            then
+              let i3 := Slice.len xs
+              if i3 > 1#usize
+              then ok (¬ true)
+              else ok false
+            else ok false
+          if packed
+          then
+            let r ← step.cols.quant_cols xs
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let qs := alloc.vec.Vec.deref val
+              match li with
+              | none =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode (some qs)
+              | some li1 =>
+                let i3 := Slice.len xs
+                if i3 > 1#usize
+                then
+                  let o ← loader.Engine.impl.hadamard self
+                  let b := core.option.Option.is_none o
+                  if b
+                  then
+                    let i4 := Slice.len parts
+                    let payloads :=
+                      alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef
+                        × Std.Usize) i4
+                    let (payloads1, err) ←
+                      step.cols.Engine.group_cols_loop17 self layer parts outs
+                        n_in li1 payloads none 0#usize
+                    match err with
+                    | none =>
+                      let i5 := alloc.vec.Vec.len payloads1
+                      let group :=
+                        alloc.vec.Vec.with_capacity kern.gemm.GemmPart i5
+                      let group1 ←
+                        step.cols.Engine.group_cols_loop18 payloads1 group
+                          0#usize
+                      let s ← loader.Engine.resident self
+                      let s1 := alloc.vec.Vec.deref group1
+                      let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                      match o1 with
+                      | none =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                      | some cols => ok (core.result.Result.Ok cols)
+                    | some e => ok (core.result.Result.Err e)
+                  else
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+                else
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                (core.convert.FromSame step.StepError) residual
+          else
+            match li with
+            | none =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode none
+            | some _ =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode none
+        else
+          let has_index ←
+            match li with
+            | none => ok false
+            | some _ => ok true
+          let packed ←
+            if has_index
+            then
+              let i3 := Slice.len xs
+              if i3 > 1#usize
+              then ok (¬ true)
+              else ok false
+            else ok false
+          if packed
+          then
+            let r ← step.cols.quant_cols xs
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              let qs := alloc.vec.Vec.deref val
+              match li with
+              | none =>
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode (some qs)
+              | some li1 =>
+                let i3 := Slice.len xs
+                if i3 > 1#usize
+                then
+                  let o ← loader.Engine.impl.hadamard self
+                  let b := core.option.Option.is_none o
+                  if b
+                  then
+                    let i4 := Slice.len parts
+                    let payloads :=
+                      alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef
+                        × Std.Usize) i4
+                    let (payloads1, err) ←
+                      step.cols.Engine.group_cols_loop19 self layer parts outs
+                        n_in li1 payloads none 0#usize
+                    match err with
+                    | none =>
+                      let i5 := alloc.vec.Vec.len payloads1
+                      let group :=
+                        alloc.vec.Vec.with_capacity kern.gemm.GemmPart i5
+                      let group1 ←
+                        step.cols.Engine.group_cols_loop20 payloads1 group
+                          0#usize
+                      let s ← loader.Engine.resident self
+                      let s1 := alloc.vec.Vec.deref group1
+                      let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                      match o1 with
+                      | none =>
+                        step.cols.Engine.group_each self li layer parts outs
+                          n_in xs sched mode (some qs)
+                      | some cols => ok (core.result.Result.Ok cols)
+                    | some e => ok (core.result.Result.Err e)
+                  else
+                    step.cols.Engine.group_each self li layer parts outs n_in
+                      xs sched mode (some qs)
+                else
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+                (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+                (core.convert.FromSame step.StepError) residual
+          else
+            match li with
+            | none =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode none
+            | some _ =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode none
+    else
+      let i1 := Slice.len xs
+      if i1 = 1#usize
+      then
+        match li with
+        | none =>
+          step.cols.Engine.group_each self none layer parts outs n_in xs sched
+            mode none
+        | some li1 =>
+          let v ← Slice.index_usize xs 0#usize
+          let s := alloc.vec.Vec.deref v
+          let i2 ← Slice.index_usize outs 0#usize
+          let i3 ← par.row_chunk_budget i2
+          let r ←
+            step.Engine.group_q8act_at self li1 layer parts outs n_in s i3
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let i4 := alloc.vec.Vec.len val
+            let out :=
+              alloc.vec.Vec.with_capacity (alloc.vec.Vec (alloc.vec.Vec
+                Std.I64)) i4
+            let out1 ← step.cols.Engine.group_cols_loop21 val out 0#usize
+            ok (core.result.Result.Ok out1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+              (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+              (core.convert.FromSame step.StepError) residual
+      else
+        let has_index ← match li with
+                          | none => ok false
+                          | some _ => ok true
+        let packed ←
+          if has_index
+          then
+            let i2 := Slice.len xs
+            if i2 > 1#usize
+            then ok (¬ false)
+            else ok false
+          else ok false
+        if packed
+        then
+          let r ← step.cols.quant_cols xs
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let qs := alloc.vec.Vec.deref val
+            match li with
+            | none =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode (some qs)
+            | some li1 =>
+              let i2 := Slice.len xs
+              if i2 > 1#usize
+              then
+                let o ← loader.Engine.impl.hadamard self
+                let b := core.option.Option.is_none o
+                if b
+                then
+                  let i3 := Slice.len parts
+                  let payloads :=
+                    alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef
+                      × Std.Usize) i3
+                  let (payloads1, err) ←
+                    step.cols.Engine.group_cols_loop22 self layer parts outs
+                      n_in li1 payloads none 0#usize
+                  match err with
+                  | none =>
+                    let i4 := alloc.vec.Vec.len payloads1
+                    let group :=
+                      alloc.vec.Vec.with_capacity kern.gemm.GemmPart i4
+                    let group1 ←
+                      step.cols.Engine.group_cols_loop23 payloads1 group
+                        0#usize
+                    let s ← loader.Engine.resident self
+                    let s1 := alloc.vec.Vec.deref group1
+                    let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                    match o1 with
+                    | none =>
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                    | some cols => ok (core.result.Result.Ok cols)
+                  | some e => ok (core.result.Result.Err e)
+                else
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+              else
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode (some qs)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+              (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+              (core.convert.FromSame step.StepError) residual
+        else
+          match li with
+          | none =>
+            step.cols.Engine.group_each self li layer parts outs n_in xs sched
+              mode none
+          | some _ =>
+            step.cols.Engine.group_each self li layer parts outs n_in xs sched
+              mode none
+  else
+    let i1 := Slice.len xs
+    if i1 = 1#usize
+    then
+      if nq
+      then
+        let has_index ← match li with
+                          | none => ok false
+                          | some _ => ok true
+        let packed ←
+          if has_index
+          then
+            let i2 := Slice.len xs
+            if i2 > 1#usize
+            then ok (¬ true)
+            else ok false
+          else ok false
+        if packed
+        then
+          let r ← step.cols.quant_cols xs
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let qs := alloc.vec.Vec.deref val
+            match li with
+            | none =>
+              step.cols.Engine.group_each self li layer parts outs n_in xs
+                sched mode (some qs)
+            | some li1 =>
+              let i2 := Slice.len xs
+              if i2 > 1#usize
+              then
+                let o ← loader.Engine.impl.hadamard self
+                let b := core.option.Option.is_none o
+                if b
+                then
+                  let i3 := Slice.len parts
+                  let payloads :=
+                    alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef
+                      × Std.Usize) i3
+                  let (payloads1, err) ←
+                    step.cols.Engine.group_cols_loop24 self layer parts outs
+                      n_in li1 payloads none 0#usize
+                  match err with
+                  | none =>
+                    let i4 := alloc.vec.Vec.len payloads1
+                    let group :=
+                      alloc.vec.Vec.with_capacity kern.gemm.GemmPart i4
+                    let group1 ←
+                      step.cols.Engine.group_cols_loop25 payloads1 group
+                        0#usize
+                    let s ← loader.Engine.resident self
+                    let s1 := alloc.vec.Vec.deref group1
+                    let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
+                    match o1 with
+                    | none =>
+                      step.cols.Engine.group_each self li layer parts outs n_in
+                        xs sched mode (some qs)
+                    | some cols => ok (core.result.Result.Ok cols)
+                  | some e => ok (core.result.Result.Err e)
+                else
+                  step.cols.Engine.group_each self li layer parts outs n_in xs
+                    sched mode (some qs)
+              else
+                step.cols.Engine.group_each self li layer parts outs n_in xs
+                  sched mode (some qs)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+              (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+              (core.convert.FromSame step.StepError) residual
+        else
+          match li with
+          | none =>
+            step.cols.Engine.group_each self li layer parts outs n_in xs sched
+              mode none
+          | some _ =>
+            step.cols.Engine.group_each self li layer parts outs n_in xs sched
+              mode none
+      else
+        match li with
+        | none =>
+          step.cols.Engine.group_each self none layer parts outs n_in xs sched
+            mode none
+        | some li1 =>
+          let v ← Slice.index_usize xs 0#usize
+          let s := alloc.vec.Vec.deref v
+          let i2 ← Slice.index_usize outs 0#usize
+          let i3 ← par.row_chunk_budget i2
+          let r ←
+            step.Engine.group_q8act_at self li1 layer parts outs n_in s i3
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let i4 := alloc.vec.Vec.len val
+            let out :=
+              alloc.vec.Vec.with_capacity (alloc.vec.Vec (alloc.vec.Vec
+                Std.I64)) i4
+            let out1 ← step.cols.Engine.group_cols_loop26 val out 0#usize
+            ok (core.result.Result.Ok out1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
+              (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
+              (core.convert.FromSame step.StepError) residual
+    else
       let has_index ← match li with
                         | none => ok false
                         | some _ => ok true
       let packed ←
         if has_index
         then
-          let i1 := Slice.len xs
-          if i1 > 1#usize
-          then ok (¬ true)
+          let i2 := Slice.len xs
+          if i2 > 1#usize
+          then ok (¬ nq)
           else ok false
         else ok false
       if packed
@@ -57446,27 +59536,27 @@ def step.cols.Engine.group_cols
             step.cols.Engine.group_each self li layer parts outs n_in xs sched
               mode (some qs)
           | some li1 =>
-            let i1 := Slice.len xs
-            if i1 > 1#usize
+            let i2 := Slice.len xs
+            if i2 > 1#usize
             then
               let o ← loader.Engine.impl.hadamard self
               let b := core.option.Option.is_none o
               if b
               then
-                let i2 := Slice.len parts
+                let i3 := Slice.len parts
                 let payloads :=
                   alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef ×
-                    Std.Usize) i2
+                    Std.Usize) i3
                 let (payloads1, err) ←
-                  step.cols.Engine.group_cols_loop1 self layer parts outs n_in
+                  step.cols.Engine.group_cols_loop27 self layer parts outs n_in
                     li1 payloads none 0#usize
                 match err with
                 | none =>
-                  let i3 := alloc.vec.Vec.len payloads1
+                  let i4 := alloc.vec.Vec.len payloads1
                   let group :=
-                    alloc.vec.Vec.with_capacity kern.gemm.GemmPart i3
+                    alloc.vec.Vec.with_capacity kern.gemm.GemmPart i4
                   let group1 ←
-                    step.cols.Engine.group_cols_loop2 payloads1 group 0#usize
+                    step.cols.Engine.group_cols_loop28 payloads1 group 0#usize
                   let s ← loader.Engine.resident self
                   let s1 := alloc.vec.Vec.deref group1
                   let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
@@ -57494,104 +59584,9 @@ def step.cols.Engine.group_cols
         | some _ =>
           step.cols.Engine.group_each self li layer parts outs n_in xs sched
             mode none
-    else
-      match li with
-      | none =>
-        step.cols.Engine.group_each self none layer parts outs n_in xs sched
-          mode none
-      | some li1 =>
-        let v ← Slice.index_usize xs 0#usize
-        let s := alloc.vec.Vec.deref v
-        let i1 ← Slice.index_usize outs 0#usize
-        let i2 ← par.row_chunk_budget i1
-        let r ←
-          step.Engine.group_q8act_at self li1 layer parts outs n_in s i2
-        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-        match cf with
-        | core.ops.control_flow.ControlFlow.Continue val =>
-          let i3 := alloc.vec.Vec.len val
-          let out :=
-            alloc.vec.Vec.with_capacity (alloc.vec.Vec (alloc.vec.Vec Std.I64))
-              i3
-          let out1 ← step.cols.Engine.group_cols_loop3 val out 0#usize
-          ok (core.result.Result.Ok out1)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
-            (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
-            (core.convert.FromSame step.StepError) residual
-  else
-    let has_index ← match li with
-                      | none => ok false
-                      | some _ => ok true
-    let packed ←
-      if has_index
-      then let i1 := Slice.len xs
-           if i1 > 1#usize
-           then ok (¬ nq)
-           else ok false
-      else ok false
-    if packed
-    then
-      let r ← step.cols.quant_cols xs
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        let qs := alloc.vec.Vec.deref val
-        match li with
-        | none =>
-          step.cols.Engine.group_each self li layer parts outs n_in xs sched
-            mode (some qs)
-        | some li1 =>
-          let i1 := Slice.len xs
-          if i1 > 1#usize
-          then
-            let o ← loader.Engine.impl.hadamard self
-            let b := core.option.Option.is_none o
-            if b
-            then
-              let i2 := Slice.len parts
-              let payloads :=
-                alloc.vec.Vec.with_capacity (Std.U32 × loader.PayloadRef ×
-                  Std.Usize) i2
-              let (payloads1, err) ←
-                step.cols.Engine.group_cols_loop4 self layer parts outs n_in
-                  li1 payloads none 0#usize
-              match err with
-              | none =>
-                let i3 := alloc.vec.Vec.len payloads1
-                let group := alloc.vec.Vec.with_capacity kern.gemm.GemmPart i3
-                let group1 ←
-                  step.cols.Engine.group_cols_loop5 payloads1 group 0#usize
-                let s ← loader.Engine.resident self
-                let s1 := alloc.vec.Vec.deref group1
-                let o1 ← kern.gemm.gemm_q8_0_group s s1 n_in qs
-                match o1 with
-                | none =>
-                  step.cols.Engine.group_each self li layer parts outs n_in xs
-                    sched mode (some qs)
-                | some cols => ok (core.result.Result.Ok cols)
-              | some e => ok (core.result.Result.Err e)
-            else
-              step.cols.Engine.group_each self li layer parts outs n_in xs
-                sched mode (some qs)
-          else
-            step.cols.Engine.group_each self li layer parts outs n_in xs sched
-              mode (some qs)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        core.result.Result.Insts.CoreOpsTryTraitFromResidualResultInfallible.from_residual
-          (alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Std.I64)))
-          (core.convert.FromSame step.StepError) residual
-    else
-      match li with
-      | none =>
-        step.cols.Engine.group_each self li layer parts outs n_in xs sched mode
-          none
-      | some _ =>
-        step.cols.Engine.group_each self li layer parts outs n_in xs sched mode
-          none
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::affine_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 893:4-957:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 909:4-973:5 -/
 def step.cols.Engine.affine_cols
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (st : mixer.AffineLayer) (xs : Slice (alloc.vec.Vec Std.I64))
@@ -57759,7 +59754,7 @@ def step.cols.Engine.affine_cols
     ok (r1, st, snapshot, tap)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::rope_table]:
-    Source: '../../src/engine/step.rs', lines 1298:4-1300:5
+    Source: '../../src/engine/step.rs', lines 1302:4-1304:5
     Visibility: public -/
 def step.Engine.rope_table
   (self : loader.Engine) :
@@ -57849,7 +59844,7 @@ def step.cols.tap.Tap.push
 @[global_simps, irreducible] def step.cols.tap.STAGE_Q : Std.Usize := 5#usize
 
 /-- [apeiron_word::step::apply_sigmoid_gate]:
-    Source: '../../src/engine/step.rs', lines 616:0-618:1 -/
+    Source: '../../src/engine/step.rs', lines 620:0-622:1 -/
 def step.apply_sigmoid_gate
   (att : Slice Std.I64) (gate : Slice Std.I64) :
   Result ((core.result.Result Unit step.StepError) × (Slice Std.I64))
@@ -57961,13 +59956,13 @@ def step.softmax.Engine.softmax_kv_append
   ok (r1, kv1)
 
 /-- [apeiron_word::step::RopeCtx]
-    Source: '../../src/engine/step.rs', lines 652:0-655:1 -/
+    Source: '../../src/engine/step.rs', lines 656:0-659:1 -/
 structure step.RopeCtx where
   table : rope.RopeTable
   pos : Std.U32
 
 /-- [apeiron_word::step::rope_head]:
-    Source: '../../src/engine/step.rs', lines 633:0-635:1 -/
+    Source: '../../src/engine/step.rs', lines 637:0-639:1 -/
 def step.rope_head
   (dst : Slice Std.I64) (table : rope.RopeTable) (pos : Std.U32) :
   Result ((core.result.Result Unit step.StepError) × (Slice Std.I64))
@@ -57976,7 +59971,7 @@ def step.rope_head
   step.rotate_head_prefixes table dst i pos
 
 /-- [apeiron_word::step::{impl apeiron_word::chart::task::HeadTask<i64, apeiron_word::step::StepError> for apeiron_word::step::RopeCtx<'_0>}::run]:
-    Source: '../../src/engine/step.rs', lines 658:4-660:5 -/
+    Source: '../../src/engine/step.rs', lines 662:4-664:5 -/
 def step.RopeCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError.run
   (self : step.RopeCtx) (_h : Std.Usize) (dst : Slice Std.I64) :
   Result ((core.result.Result Unit step.StepError) × (Slice Std.I64))
@@ -57984,7 +59979,7 @@ def step.RopeCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError.run
   step.rope_head dst self.table self.pos
 
 /-- Trait implementation: [apeiron_word::step::{impl apeiron_word::chart::task::HeadTask<i64, apeiron_word::step::StepError> for apeiron_word::step::RopeCtx<'_0>}]
-    Source: '../../src/engine/step.rs', lines 657:0-661:1 -/
+    Source: '../../src/engine/step.rs', lines 661:0-665:1 -/
 @[reducible]
 def step.RopeCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError :
   chart.task.HeadTask step.RopeCtx Std.I64 step.StepError := {
@@ -57992,7 +59987,7 @@ def step.RopeCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError :
 }
 
 /-- [apeiron_word::step::QkNormCtx]
-    Source: '../../src/engine/step.rs', lines 638:0-643:1 -/
+    Source: '../../src/engine/step.rs', lines 642:0-647:1 -/
 structure step.QkNormCtx where
   gain : Option (alloc.vec.Vec Std.I64)
   table : rope.RopeTable
@@ -58000,7 +59995,7 @@ structure step.QkNormCtx where
   pos : Std.U32
 
 /-- [apeiron_word::step::qk_norm_head]:
-    Source: '../../src/engine/step.rs', lines 621:0-630:1 -/
+    Source: '../../src/engine/step.rs', lines 625:0-634:1 -/
 def step.qk_norm_head
   (gain : Option (alloc.vec.Vec Std.I64)) (dst : Slice Std.I64)
   (table : rope.RopeTable) (eps : Std.I64) (pos : Std.U32) :
@@ -58021,7 +60016,7 @@ def step.qk_norm_head
     ok (r1, dst1)
 
 /-- [apeiron_word::step::{impl apeiron_word::chart::task::HeadTask<i64, apeiron_word::step::StepError> for apeiron_word::step::QkNormCtx<'_0>}::run]:
-    Source: '../../src/engine/step.rs', lines 646:4-648:5 -/
+    Source: '../../src/engine/step.rs', lines 650:4-652:5 -/
 def step.QkNormCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError.run
   (self : step.QkNormCtx) (_h : Std.Usize) (dst : Slice Std.I64) :
   Result ((core.result.Result Unit step.StepError) × (Slice Std.I64))
@@ -58029,7 +60024,7 @@ def step.QkNormCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError.run
   step.qk_norm_head self.gain dst self.table self.eps self.pos
 
 /-- Trait implementation: [apeiron_word::step::{impl apeiron_word::chart::task::HeadTask<i64, apeiron_word::step::StepError> for apeiron_word::step::QkNormCtx<'_0>}]
-    Source: '../../src/engine/step.rs', lines 645:0-649:1 -/
+    Source: '../../src/engine/step.rs', lines 649:0-653:1 -/
 @[reducible]
 def step.QkNormCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError :
   chart.task.HeadTask step.QkNormCtx Std.I64 step.StepError := {
@@ -58037,7 +60032,7 @@ def step.QkNormCtx.Insts.Apeiron_wordChartTaskHeadTaskI64StepError :
 }
 
 /-- [apeiron_word::step::qk_norm_and_rope]:
-    Source: '../../src/engine/step.rs', lines 672:0-744:1 -/
+    Source: '../../src/engine/step.rs', lines 676:0-748:1 -/
 def step.qk_norm_and_rope
   (vectors : loader.DecodeVectors) (layer : Std.Usize) (table : rope.RopeTable)
   (query : Slice Std.I64) (key : Slice Std.I64) (hd : Std.Usize)
@@ -58168,7 +60163,7 @@ def step.softmax.Engine.softmax_qk_rope
   step.qk_norm_and_rope vectors layer table query key hd eps pos parallel
 
 /-- [apeiron_word::step::split_query_gate]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 600:4-605:5 -/
+    Source: '../../src/engine/step.rs', lines 604:4-609:5 -/
 @[rust_loop_body]
 def step.split_query_gate_loop.body
   (full : Slice Std.I64) (n_head : Std.Usize) (hd : Std.Usize)
@@ -58196,7 +60191,7 @@ def step.split_query_gate_loop.body
   else ok (done (q, g))
 
 /-- [apeiron_word::step::split_query_gate]: loop 0:
-    Source: '../../src/engine/step.rs', lines 600:4-605:5 -/
+    Source: '../../src/engine/step.rs', lines 604:4-609:5 -/
 @[rust_loop]
 def step.split_query_gate_loop
   (full : Slice Std.I64) (n_head : Std.Usize) (hd : Std.Usize)
@@ -58209,7 +60204,7 @@ def step.split_query_gate_loop
     (q, g, h)
 
 /-- [apeiron_word::step::split_query_gate]:
-    Source: '../../src/engine/step.rs', lines 589:0-607:1 -/
+    Source: '../../src/engine/step.rs', lines 593:0-611:1 -/
 def step.split_query_gate
   (full : Slice Std.I64) (n_head : Std.Usize) (hd : Std.Usize) :
   Result (core.result.Result ((alloc.vec.Vec Std.I64) × (alloc.vec.Vec
@@ -58817,7 +60812,7 @@ def step.softmax.Engine.softmax_serial_cols
   | some e => ok (core.result.Result.Err e, kv1, tap1)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::step_qkv_sched]:
-    Source: '../../src/engine/step.rs', lines 1630:4-1689:5 -/
+    Source: '../../src/engine/step.rs', lines 1634:4-1693:5 -/
 axiom step.Engine.step_qkv_sched
   :
   loader.Engine → Std.Usize → Array Std.Usize 3#usize → Std.Usize →
@@ -58897,7 +60892,7 @@ def step.softmax.Engine.softmax_qkv
     step.cols.Engine.group_cols self li layer s s1 n_embd xs sched mode
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::softmax_cols_tap]:
-    Source: '../../src/engine/step/cols.rs', lines 823:4-874:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 839:4-890:5 -/
 def step.cols.Engine.softmax_cols_tap
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (slot : Std.Usize) (kv : attn.KvState) (xs : Slice (alloc.vec.Vec Std.I64))
@@ -60134,7 +62129,7 @@ def step.cols.Engine.compose_cols
     ok (r1, kv1, affine1, snapshot1)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::softmax_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 784:4-807:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 800:4-823:5 -/
 def step.cols.Engine.softmax_cols
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (slot : Std.Usize) (kv : attn.KvState) (xs : Slice (alloc.vec.Vec Std.I64))
@@ -60148,7 +62143,7 @@ def step.cols.Engine.softmax_cols
   ok (r, kv1)
 
 /-- [apeiron_word::step::cols::{apeiron_word::loader::Engine}::ffn_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 962:4-973:5 -/
+    Source: '../../src/engine/step/cols.rs', lines 978:4-989:5 -/
 def step.cols.Engine.ffn_cols
   (self : loader.Engine) (li : Option step.LayerIndex) (layer : Std.Usize)
   (xs : Slice (alloc.vec.Vec Std.I64)) (sched : step.Sched)
@@ -60161,7 +62156,7 @@ def step.cols.Engine.ffn_cols
   ok (r, scratch1)
 
 /-- [apeiron_word::step::cols::zero_cols]: loop body 0:
-    Source: '../../src/engine/step/cols.rs', lines 1363:10-1364:30 -/
+    Source: '../../src/engine/step/cols.rs', lines 1386:10-1387:30 -/
 @[rust_loop_body]
 def step.cols.zero_cols_loop.body
   (n : Std.Usize) (k : Std.Usize) (hs : alloc.vec.Vec (alloc.vec.Vec Std.I64))
@@ -60178,7 +62173,7 @@ def step.cols.zero_cols_loop.body
   else ok (done hs)
 
 /-- [apeiron_word::step::cols::zero_cols]: loop 0:
-    Source: '../../src/engine/step/cols.rs', lines 1363:10-1364:30 -/
+    Source: '../../src/engine/step/cols.rs', lines 1386:10-1387:30 -/
 @[rust_loop]
 def step.cols.zero_cols_loop
   (n : Std.Usize) (k : Std.Usize) (hs : alloc.vec.Vec (alloc.vec.Vec Std.I64))
@@ -60190,7 +62185,7 @@ def step.cols.zero_cols_loop
     (hs, c)
 
 /-- [apeiron_word::step::cols::zero_cols]:
-    Source: '../../src/engine/step/cols.rs', lines 1360:0-1368:1 -/
+    Source: '../../src/engine/step/cols.rs', lines 1383:0-1391:1 -/
 def step.cols.zero_cols
   (n : Std.Usize) (k : Std.Usize) :
   Result (alloc.vec.Vec (alloc.vec.Vec Std.I64))
@@ -61413,7 +63408,7 @@ def step.spec.Engine.head_argmax_cols
       (alloc.vec.Vec Std.U32) (core.convert.FromSame step.StepError) residual
 
 /-- [apeiron_word::step::DecodeState]
-    Source: '../../src/engine/step.rs', lines 2194:0-2199:1
+    Source: '../../src/engine/step.rs', lines 2199:0-2204:1
     Visibility: public -/
 structure step.DecodeState where
   kv : attn.KvState
@@ -61798,7 +63793,7 @@ def step.spec.Engine.verify_round
       ok (r2, st, snap)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_cols_width]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 2041:8-2056:5 -/
+    Source: '../../src/engine/step.rs', lines 2045:8-2060:5 -/
 @[rust_loop_body]
 def step.Engine.prefill_cols_width_loop.body
   (self : loader.Engine) (tokens : Slice Std.U32) (base : Std.Usize)
@@ -61889,7 +63884,7 @@ def step.Engine.prefill_cols_width_loop.body
         ok (done (r1, { kv := ks, affine := o3 }))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_cols_width]: loop 0:
-    Source: '../../src/engine/step.rs', lines 2041:8-2056:5 -/
+    Source: '../../src/engine/step.rs', lines 2045:8-2060:5 -/
 @[rust_loop]
 def step.Engine.prefill_cols_width_loop
   (iter : core.ops.range.Range Std.Usize) (self : loader.Engine)
@@ -61906,7 +63901,7 @@ def step.Engine.prefill_cols_width_loop
     (iter, st, mode, out, start)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_cols_width]:
-    Source: '../../src/engine/step.rs', lines 2029:4-2056:5 -/
+    Source: '../../src/engine/step.rs', lines 2033:4-2060:5 -/
 def step.Engine.prefill_cols_width
   (self : loader.Engine) (st : step.DecodeState) (tokens : Slice Std.U32)
   (mode : step.KernelMode) (w : Std.Usize) :
@@ -61933,7 +63928,7 @@ def step.Engine.prefill_cols_width
 axiom step.prefill_block : Result Std.Usize
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_cols]:
-    Source: '../../src/engine/step.rs', lines 2020:4-2027:5 -/
+    Source: '../../src/engine/step.rs', lines 2024:4-2031:5 -/
 def step.Engine.prefill_cols
   (self : loader.Engine) (st : step.DecodeState) (tokens : Slice Std.U32)
   (mode : step.KernelMode) :
@@ -61944,7 +63939,7 @@ def step.Engine.prefill_cols
   step.Engine.prefill_cols_width self st tokens mode i
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::state_with_kv]:
-    Source: '../../src/engine/step.rs', lines 1959:4-1966:5
+    Source: '../../src/engine/step.rs', lines 1963:4-1970:5
     Visibility: public -/
 def step.Engine.state_with_kv
   (self : loader.Engine) (kv : attn.KvState) : Result step.DecodeState := do
@@ -61960,7 +63955,7 @@ def step.Engine.state_with_kv
     else ok { kv, affine := none }
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::decode_state]:
-    Source: '../../src/engine/step.rs', lines 1889:4-1907:5
+    Source: '../../src/engine/step.rs', lines 1893:4-1911:5
     Visibility: public -/
 def step.Engine.decode_state
   (self : loader.Engine) (cap : Std.Usize) :
@@ -62001,7 +63996,7 @@ def step.Engine.decode_state
         (step.StepError.Kv.constructor)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::state]:
-    Source: '../../src/engine/step.rs', lines 1919:4-1922:5
+    Source: '../../src/engine/step.rs', lines 1923:4-1926:5
     Visibility: public -/
 def step.Engine.state
   (self : loader.Engine) (cap : Std.Usize) :
@@ -62656,11 +64651,11 @@ def P.Insts.CoreOpsFunctionFnOnceTupleSamplerErrorStepError :
 }
 
 /-- [apeiron_word::step::bitplane_enabled]:
-    Source: '../../src/engine/step.rs', lines 496:0-499:1 -/
+    Source: '../../src/engine/step.rs', lines 500:0-503:1 -/
 axiom step.bitplane_enabled : Result Bool
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::index_of]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 1528:8-1535:5 -/
+    Source: '../../src/engine/step.rs', lines 1532:8-1539:5 -/
 @[rust_loop_body]
 def step.Engine.index_of_loop.body
   (key : error.TensorKey) (entries : Slice loader.TensorEntry) (i : Std.Usize)
@@ -62680,7 +64675,7 @@ def step.Engine.index_of_loop.body
   else ok (done none)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::index_of]: loop 0:
-    Source: '../../src/engine/step.rs', lines 1528:8-1535:5 -/
+    Source: '../../src/engine/step.rs', lines 1532:8-1539:5 -/
 @[rust_loop]
 def step.Engine.index_of_loop
   (key : error.TensorKey) (entries : Slice loader.TensorEntry) (i : Std.Usize)
@@ -62692,7 +64687,7 @@ def step.Engine.index_of_loop
     i
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::index_of]:
-    Source: '../../src/engine/step.rs', lines 1525:4-1535:5 -/
+    Source: '../../src/engine/step.rs', lines 1529:4-1539:5 -/
 def step.Engine.index_of
   (self : loader.Engine) (key : error.TensorKey) :
   Result (Option Std.Usize)
@@ -62702,7 +64697,7 @@ def step.Engine.index_of
   step.Engine.index_of_loop key entries 0#usize
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head_index]:
-    Source: '../../src/engine/step.rs', lines 1317:4-1322:5 -/
+    Source: '../../src/engine/step.rs', lines 1321:4-1326:5 -/
 def step.Engine.lm_head_index (self : loader.Engine) : Result Std.Usize := do
   let tk ← error.TensorKey.top error.PART_OUTPUT
   let o ← step.Engine.index_of self tk
@@ -62711,7 +64706,7 @@ def step.Engine.lm_head_index (self : loader.Engine) : Result Std.Usize := do
   | some i => ok i
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::lm_head_fixed_sched]:
-    Source: '../../src/engine/step.rs', lines 1413:4-1506:5 -/
+    Source: '../../src/engine/step.rs', lines 1417:4-1510:5 -/
 def step.Engine.lm_head_fixed_sched
   (self : loader.Engine) (x : Slice Std.I64) (sched : step.Sched)
   (mode : step.KernelMode) :
@@ -62790,7 +64785,7 @@ def step.Engine.lm_head_fixed_sched
         residual
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::compose_final]:
-    Source: '../../src/engine/step.rs', lines 1809:4-1822:5 -/
+    Source: '../../src/engine/step.rs', lines 1813:4-1826:5 -/
 def step.Engine.compose_final
   (self : loader.Engine) (kv : attn.KvState)
   (affine : Option mixer.AffineState) (token_id : Std.U32) (sched : step.Sched)
@@ -62818,7 +64813,7 @@ def step.Engine.compose_final
     ok (r1, kv1, affine1)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::head_greedy_state]:
-    Source: '../../src/engine/step.rs', lines 2135:4-2158:5 -/
+    Source: '../../src/engine/step.rs', lines 2139:4-2162:5 -/
 def step.Engine.head_greedy_state
   (self : loader.Engine) (xf : Slice Std.I64) (mode : step.KernelMode) :
   Result (core.result.Result Std.U32 step.StepError)
@@ -62961,7 +64956,7 @@ def step.Engine.head_greedy_state
         Std.U32 (core.convert.FromSame step.StepError) residual
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_state_with_width]: loop body 0:
-    Source: '../../src/engine/step.rs', lines 2113:8-2132:5 -/
+    Source: '../../src/engine/step.rs', lines 2117:8-2136:5 -/
 @[rust_loop_body]
 def step.Engine.prefill_state_with_width_loop.body
   (self : loader.Engine) (tokens : Slice Std.U32) (num_blocks : Std.Usize)
@@ -63075,7 +65070,7 @@ def step.Engine.prefill_state_with_width_loop.body
         ok (done (r1, { kv := ks, affine := o3 }))
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_state_with_width]: loop 0:
-    Source: '../../src/engine/step.rs', lines 2113:8-2132:5 -/
+    Source: '../../src/engine/step.rs', lines 2117:8-2136:5 -/
 @[rust_loop]
 def step.Engine.prefill_state_with_width_loop
   (iter : core.ops.range.Range Std.Usize) (self : loader.Engine)
@@ -63091,7 +65086,7 @@ def step.Engine.prefill_state_with_width_loop
     (iter, st, mode, start, last_col)
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_state_with_width]:
-    Source: '../../src/engine/step.rs', lines 2098:4-2132:5 -/
+    Source: '../../src/engine/step.rs', lines 2102:4-2136:5 -/
 def step.Engine.prefill_state_with_width
   (self : loader.Engine) (st : step.DecodeState) (tokens : Slice Std.U32)
   (mode : step.KernelMode) (w : Std.Usize) :
@@ -63117,7 +65112,7 @@ def step.Engine.prefill_state_with_width
       num_blocks base rem 0#usize none
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::prefill_state]:
-    Source: '../../src/engine/step.rs', lines 2063:4-2070:5
+    Source: '../../src/engine/step.rs', lines 2067:4-2074:5
     Visibility: public -/
 def step.Engine.prefill_state
   (self : loader.Engine) (st : step.DecodeState) (tokens : Slice Std.U32)
@@ -63128,7 +65123,7 @@ def step.Engine.prefill_state
   step.Engine.prefill_state_with_width self st tokens mode i
 
 /-- [apeiron_word::step::{apeiron_word::loader::Engine}::next_token_state]:
-    Source: '../../src/engine/step.rs', lines 2173:4-2188:5
+    Source: '../../src/engine/step.rs', lines 2178:4-2193:5
     Visibility: public -/
 def step.Engine.next_token_state
   (self : loader.Engine) (st : step.DecodeState) (token_id : Std.U32)
