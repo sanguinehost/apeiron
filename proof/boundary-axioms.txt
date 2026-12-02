@@ -247,3 +247,4 @@ step.cols.NormColsCtx.Insts.Apeiron_wordChartTaskChunkTaskVecI64.run	source body
 step.rms_root	source body the pinned translator rejects (early returns inside loops); the callers carry the refusal chain.
 step.softmax.Engine.softmax_core_block	source body the pinned translator rejects (thread-local scratch argument); the scratch statics are named boundaries.
 chart.ffn.swiglu_f32_avx2_8_into	source body the pinned translator rejects (AVX2 intrinsic lane body); the `F32` eight-lane `SwiGLU` kernel. It enters the extraction through the `swiglu_cols_carrier` root's pool task; the carrier's geometry refusals precede it and no claim about its lanes is made. Grade: the generated axiom is the boundary; `swiglu_one` (scalar Q32) is a separate root with a proved body.
+loader.nq.Engine.nq_qkv_shared	source body the pinned translator rejects (early returns inside loops and fixed-array Vec return); the shared-V NanoQuant QKV dispatch is outside the corpus.

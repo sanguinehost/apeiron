@@ -135,18 +135,31 @@ repository. Receipts in `bench/cpu/` and `bench/gpu/` name every file by SHA-256
 The goal in [GOAL.md](GOAL.md) is a 7B-class model on a 6.6 GiB laptop at about 20 tok/s CPU decode
 with a 200,000-token context and at least 2 GiB free memory. **That goal is open.**
 
-**Dense GGUF CPU parity** (i9-14900KF, 5 paired rounds vs llama.cpp `60bc8866b`, ratio is apeiron
-over llama.cpp; Q4_K_M recorded from a dirty tree without first-token agreement):
+**GPU head-to-head (RTX 4090, `apeiron` Vulkan `GpuDecode` vs `llama.cpp` `049326a` CUDA & Vulkan)**
+(ratio is `apeiron` over `llama.cpp`; see [2026-12-02-vast-gpu-vs-llamacpp](bench/gpu/2026-12-02-vast-gpu-vs-llamacpp.md)):
 
-| metric | checkpoint | apeiron | llama.cpp | ratio | receipt |
-|---|---|---:|---:|---:|---|
-| pp512 | Qwen3.5-0.8B Q8_0 | 917.82 tok/s | 416.41 tok/s | 2.24× (2.14–2.25) | [1792648053](bench/cpu/1792648053-qwen08b-q8-cpu.md) |
-| tg128 | Qwen3.5-0.8B Q8_0 | 92.13 tok/s | 51.42 tok/s | 1.80× (1.70–1.81) | [1792648053](bench/cpu/1792648053-qwen08b-q8-cpu.md) |
-| pp512 | Qwen3.5-0.8B Q4_K_M | 658.10 tok/s | 632.67 tok/s | 1.02× (1.00–1.10) | [1792653496](bench/cpu/1792653496-qwen08b-q4km-kqc-live.md) |
-| tg128 | Qwen3.5-0.8B Q4_K_M | 84.19 tok/s | 60.39 tok/s | 1.39× (1.33–1.40) | [1792653496](bench/cpu/1792653496-qwen08b-q4km-kqc-live.md) |
+| workload | checkpoint | apeiron Vulkan | llama CUDA | llama Vulkan | ratio (vs CUDA / vs VK) | receipt |
+|---|---|---:|---:|---:|---:|---|
+| `tg128` (`DEC_PDL=3`, 5 rounds) | Qwen2.5-0.5B Q4_K_M | 840.72 tok/s (925.68 warm) | 828.81 tok/s | 781.70 tok/s | **1.014×** / **1.076×** (warm 1.12× / 1.18×) | [2026-12-02-vast-gpu-vs-llamacpp](bench/gpu/2026-12-02-vast-gpu-vs-llamacpp.md) |
+| `pp512` (`DEC_PDL=3`) | Qwen2.5-0.5B Q4_K_M | fails cross-check (`EXIT=1`) | 56,409.32 tok/s | 49,696.58 tok/s | — | [2026-12-02-vast-gpu-vs-llamacpp](bench/gpu/2026-12-02-vast-gpu-vs-llamacpp.md) |
+| `tg128` (`DEC_PDL=0`, 3 rounds) | Qwen2.5-7B Q4_K_M | 140.34 tok/s (`DEC_PDL=3` panics: 65k spin cap) | 179.85 tok/s | 172.84 tok/s | 0.780× / 0.812× | [2026-12-02-vast-gpu-vs-llamacpp](bench/gpu/2026-12-02-vast-gpu-vs-llamacpp.md) |
+| `pp512` (`DEC_PDL=0`, standalone) | Qwen2.5-7B Q4_K_M | **10,412.9 tok/s** (cross-check pass) | 12,189.16 tok/s | 7,119.42 tok/s | 0.854× / **1.463×** | [2026-12-02-vast-gpu-vs-llamacpp](bench/gpu/2026-12-02-vast-gpu-vs-llamacpp.md) |
+
+**Dense GGUF CPU parity** (`i9-14900KF` AVX-VNNI vs `llama.cpp` `60bc8866b`, Q4_K_M recorded from a dirty tree without first-token agreement; plus local non-VNNI laptop `i5-10210U` vs `llama.cpp` `049326a`; ratio is `apeiron` over `llama.cpp`):
+
+| metric | host / ISA | checkpoint | apeiron | llama.cpp | ratio | receipt |
+|---|---|---|---:|---:|---:|---|
+| pp512 | i9-14900KF (AVX-VNNI) | Qwen3.5-0.8B Q8_0 | 917.82 tok/s | 416.41 tok/s | 2.24× (2.14–2.25) | [1792648053](bench/cpu/1792648053-qwen08b-q8-cpu.md) |
+| tg128 | i9-14900KF (AVX-VNNI) | Qwen3.5-0.8B Q8_0 | 92.13 tok/s | 51.42 tok/s | 1.80× (1.70–1.81) | [1792648053](bench/cpu/1792648053-qwen08b-q8-cpu.md) |
+| pp512 | i9-14900KF (AVX-VNNI) | Qwen3.5-0.8B Q4_K_M | 658.10 tok/s | 632.67 tok/s | 1.02× (1.00–1.10) | [1792653496](bench/cpu/1792653496-qwen08b-q4km-kqc-live.md) |
+| tg128 | i9-14900KF (AVX-VNNI) | Qwen3.5-0.8B Q4_K_M | 84.19 tok/s | 60.39 tok/s | 1.39× (1.33–1.40) | [1792653496](bench/cpu/1792653496-qwen08b-q4km-kqc-live.md) |
+| pp513 | i5-10210U (AVX2, 4T, `F32` KV) | Qwen3-0.6B Q8_0 | 23.88 tok/s (unthrottled 5-round mean) | 110.28 tok/s | 0.217× (`875` vs `920 MiB` RSS) | [2026-12-02-laptop-head-to-head](bench/cpu/2026-12-02-laptop-head-to-head.md) |
+| tg128 | i5-10210U (AVX2, 4T, `F32` KV) | Qwen3-0.6B Q8_0 | 16.40 tok/s (cool `phase_split` 22.60) | 21.80 tok/s | 0.753× (`875` vs `920 MiB` RSS) | [2026-12-02-laptop-head-to-head](bench/cpu/2026-12-02-laptop-head-to-head.md) |
 
 **NanoQuant packs:**
 
+- **8B decode & prefill vs `llama.cpp` `049326a` `Q4_K_M` (OVH 8-vCPU EPYC-Milan, AVX2, `prompt-2k`, 6 paired rounds):** the 1.00 b/w pack decodes at **22.32 tok/s** mean (21.92–22.48) vs **17.33 tok/s** (**1.288× faster decode**) and prefills at **56.84** vs **49.42 tok/s** (**1.150× faster prefill**; held-out code decode **21.95 tok/s**; [2026-12-02-tmac-prologue-22tps](bench/cpu/2026-12-02-tmac-prologue-22tps.md)).
+- **8B on the 15 W laptop (`i5-10210U`, 4T, `Q6_K` head):** **11.27 tok/s** at `prefix=128` (cool) and **8.17 tok/s** at `prefix=1800` (thermally soaked, 2.06–2.26 GiB RSS, **2.45× short** of 20 tok/s T1; [2026-12-02-tmac-prologue-22tps](bench/cpu/2026-12-02-tmac-prologue-22tps.md)).
 - **0.6B cold prefill (1,827 tokens):** behind llama.cpp (`049326a`, F16) by **2.07×** at width 4
   (127.66 vs 264.11 tok/s) and **2.59×** at width 8 (177.28 vs 458.87 tok/s) on an 8-vCPU EPYC box
   ([1795573862](bench/cpu/1795573862-prefill-block-and-group.md)); earlier per-column laptop runs
@@ -159,7 +172,7 @@ over llama.cpp; Q4_K_M recorded from a dirty tree without first-token agreement)
   [1794879503](bench/cpu/1794879503-nq8b-1124-ctx2048.md)). Adding two sign-residual layers (v3)
   reaches **1.011×** Q4_K_M at ctx 128 (16.30 vs 16.12) at **3.13 b/w** on replaced linears and
   **80.5%** of Q4_K_M's bytes (4.05 GB vs 5.03 GB; [1794653685](bench/cpu/1794653685-nq8b-residual-ppl.md)).
-- **7B target (≤1.00 b/w, ≤1.5× Q4_K_M PPL, ≥20 tok/s):** not met. No 7B claim is made.
+- **Laptop 7B/200k target (≤1.00 b/w, ≤1.5× Q4_K_M PPL, ≥20 tok/s on 15 W laptop):** not met. No 7B laptop T1 closure claim is made.
 
 **Proved, tested, measured, and open:**
 
@@ -170,7 +183,8 @@ over llama.cpp; Q4_K_M recorded from a dirty tree without first-token agreement)
 | SPIR-V fragment header check | proved | `Spirv.checkFragment_header` |
 | `Cell`, tables, engine, HashDoS bound, and SPIR-V checker boundaries | tested | `cargo test --workspace --all-features --locked`, `cargo test --test hashdos --locked` |
 | CPU throughput against llama.cpp | measured | `cargo run --release --locked --example engine_profile`, receipts in `bench/cpu/` |
-| executed `freq::Table` refines `Apeiron.Table`; full SPIR-V checker; 7B/200k goal | open | |
+| GPU throughput against llama.cpp (RTX 4090) | measured | `cargo test --release --locked --features gpu --test gpu_gemv_match`, receipts in `bench/gpu/` |
+| executed `freq::Table` refines `Apeiron.Table`; full SPIR-V checker; 7B/200k laptop goal | open | |
 
 ## What this does not claim
 

@@ -170,6 +170,14 @@ $REPO_DIR/src/engine/ops/moe.rs
 $REPO_DIR/src/engine/ops/fused.rs
 $REPO_DIR/src/engine/ops/par.rs
 $REPO_DIR/src/engine/kern/pow2.rs
+$REPO_DIR/src/engine/kern/nq.rs
+$REPO_DIR/src/engine/kern/nq/code.rs
+$REPO_DIR/src/engine/kern/nq/dot.rs
+$REPO_DIR/src/engine/kern/nq/ffn_fused.rs
+$REPO_DIR/src/engine/kern/nq/lut.rs
+$REPO_DIR/src/engine/kern/nq/pooled.rs
+$REPO_DIR/src/engine/kern/nq/prologue.rs
+$REPO_DIR/src/engine/kern/nq/tile.rs
 $REPO_DIR/src/gpu/spirv/mod.rs
 $REPO_DIR/src/gpu/spirv/check.rs
 $REPO_DIR/src/policy/mod.rs
@@ -272,6 +280,7 @@ SERVING_OPAQUE=(
     --opaque 'crate::kern::nq' # unsupported: function-item FnOnce/FnMut signatures carry higher-ranked lifetime constraints
     --include 'crate::kern::nq::NqError' # the refusal enum: loader/nq constructs its variants, so its fields stay transparent
     --include 'crate::kern::nq::NqLinear' # the packed linear: loader/nq constructs it, so its fields stay transparent
+    --include 'crate::kern::nq::lut::RepackedPlane' # pure data field of NqLinear: stays transparent without emitting an axiom
     --opaque 'crate::kern::nq::code_select_block_avx2' # simd-twin: twin = code_select_rows_twin
     --opaque 'crate::kern::nq::code_select_rows_avx2' # simd-twin: twin = code_select_rows_twin
     --opaque 'crate::kern::nq::code_select_block2_avx2' # simd-twin: twin = code_select_rows_twin, per column
@@ -336,6 +345,8 @@ SERVING_OPAQUE=(
     --opaque 'crate::chart::q5_0_row_kcols_avx2' # simd-twin: AVX2 row kernel
     --opaque 'crate::loader::nq::_::nq_ffn_swiglu_pooled' # unsupported: early returns inside loops
     --opaque 'crate::loader::nq::_::nq_proj_pooled' # unsupported: Vec::as_slice function item
+    --opaque 'crate::loader::nq::_::nq_qkv_shared' # unsupported: early returns inside loops
+    --opaque 'crate::loader::nq::_::nq_ffn_single' # unsupported: early returns inside loops
     --opaque 'crate::mixer::range_q32' # unsupported: could not match the contexts
     --opaque 'crate::step::_::step_qkv_sched' # unsupported: could not match the contexts
     --opaque 'crate::step::cols::_::proj_cols' # unsupported: loop fixed-point context mismatch
