@@ -14,7 +14,10 @@
     reason = "faithful port of fold's bedrock/src/serve/gpu.rs; lint profile is fold's, not apeiron's"
 )]
 
-use super::pack::{pack_proj_f32, pack_q4_k_raw, pack_q5_0_raw, pack_q6_k_raw, Proj};
+use super::pack::{
+    pack_proj_f32, pack_q4_k_raw, pack_q4_k_raw_two_level, pack_q5_0_raw, pack_q6_k_raw, tl_face,
+    Proj,
+};
 use super::*;
 use crate::engine::dequant_row_fixed;
 use crate::format::gguf::{Gguf, GgufHeader};
@@ -98,6 +101,12 @@ pub struct LayerW {
     pub o_c: Carrier,
     pub gu_c: Carrier,
     pub dn_c: Carrier,
+    /// The projection's two-level scale buffer (`qsub`/`qsup`), present when the packer built that
+    /// face. Decode binds it in place of `*_dm`; prefill binds `*_dm`.
+    pub qkv_tl: Option<Handle>,
+    pub o_tl: Option<Handle>,
+    pub gu_tl: Option<Handle>,
+    pub dn_tl: Option<Handle>,
     pub qkv_b: Option<Handle>,
     pub o_w: Handle,
     pub o_dm: Handle,
@@ -204,6 +213,7 @@ fn pack_group(
     k: usize,
     c: &LayerCfg,
     plane_b_ok: bool,
+    norm_fused: bool,
 ) -> Result<(Proj, Carrier), String> {
     if c.carrier == Carrier::Q4 {
         let all_q4k = names.iter().all(|nm| {
@@ -213,7 +223,32 @@ fn pack_group(
         });
         if all_q4k {
             let (raw, m) = raw_rows(gguf, names)?;
-            let p = pack_q4_k_raw(&raw, m, k, false).map_err(|e| format!("{names:?}: {e:?}"))?;
+            // `DEC_TL` (default 1): build the two-level scale face as well, 0.5 b/w instead of 1.0.
+            // `dm` stays the single-level face so the batch prefill kernel, which has no two-level
+            // decode, reads exactly the chart it has always read; decode binds `tldm`.
+            //
+            // One shape keeps `dm`: a norm-fused group whose single-level kernel takes the
+            // `(128, 2)` k-slice (`gemv_norm_tile`). That tile is defined on `dm` alone — the
+            // slice's shared partials are checked against the single-level fold — and it is how the
+            // 0.5B `gu` (m = 9728: 38 workgroups on 84 SMs) reaches 76. At the 7B `gu` (m = 37888)
+            // the unsliced grid is already 148 workgroups, the slice is refused, and the face is
+            // built. Reusing the tile policy instead of restating its thresholds keeps the two in
+            // step when `DEC_SPLITK` moves.
+            let sliced = norm_fused
+                && crate::gpu::nn::gemv_norm_tile(
+                    m as u32,
+                    crate::gpu::decode::segs(m as u32, (k / 32) as u32),
+                    Carrier::Q4,
+                    Some(0),
+                    false,
+                )
+                .0 == 128;
+            let p = if envu("DEC_TL", 1) != 0 && !sliced {
+                pack_q4_k_raw_two_level(&raw, m, k)
+            } else {
+                pack_q4_k_raw(&raw, m, k, false)
+            }
+            .map_err(|e| format!("{names:?}: {e:?}"))?;
             return Ok((p, Carrier::Q4));
         }
         if plane_b_ok && k % 32 == 0 && all_q5_0(&gguf.header, names) {
@@ -234,6 +269,15 @@ fn pack_group(
         .collect::<Result<_, _>>()?;
     let refs: Vec<&[f32]> = rows.iter().map(|r| r.as_slice()).collect();
     Ok((pack_proj_f32(carrier, &refs, k, false), carrier))
+}
+
+/// The two-level buffer decode binds in place of the single-level `dm`, when the packer built that
+/// face (`DEC_TL`, raw Q4_K groups).
+///
+/// # Safety
+/// Vulkan buffer creation and upload.
+unsafe fn tl_buffer(g: &GpuCtx, p: &Proj) -> Option<Handle> {
+    tl_face(p).then(|| g.up_u32(&p.tldm))
 }
 
 impl LayerW {
@@ -263,16 +307,25 @@ impl LayerW {
             h,
             c,
             sel(0),
+            true,
         )?;
-        let (o, o_c) = pack_group(gguf, &[n("attn_output.weight")], c.qn() as usize, c, sel(1))?;
+        let (o, o_c) = pack_group(
+            gguf,
+            &[n("attn_output.weight")],
+            c.qn() as usize,
+            c,
+            sel(1),
+            false,
+        )?;
         let (gu, gu_c) = pack_group(
             gguf,
             &[n("ffn_gate.weight"), n("ffn_up.weight")],
             h,
             c,
             sel(2),
+            true,
         )?;
-        let (dn, dn_c) = pack_group(gguf, &[n("ffn_down.weight")], dff, c, sel(3))?;
+        let (dn, dn_c) = pack_group(gguf, &[n("ffn_down.weight")], dff, c, sel(3), false)?;
         let bias = if gguf.header.tensor(&n("attn_q.bias")).is_some() {
             let mut b = dq(gguf, &n("attn_q.bias"))?;
             b.extend(dq(gguf, &n("attn_k.bias"))?);
@@ -291,6 +344,10 @@ impl LayerW {
             o_c,
             gu_c,
             dn_c,
+            qkv_tl: tl_buffer(g, &qkv),
+            o_tl: tl_buffer(g, &o),
+            gu_tl: tl_buffer(g, &gu),
+            dn_tl: tl_buffer(g, &dn),
             qkv_b: bias,
             o_w: g.up_u32(&o.words),
             o_dm: g.up_u32(&o.dm),
@@ -615,7 +672,7 @@ words={} dm={} -> {head_bytes} B",
             let mut count = [[0usize; 4]; 4];
             for li in 0..ec.n_layer {
                 for (gi, (_, names, k)) in groups(li).iter().enumerate() {
-                    let (p, car) = pack_group(&gguf, names, *k, &c, plane_b_ok)
+                    let (p, car) = pack_group(&gguf, names, *k, &c, plane_b_ok, gi == 0 || gi == 2)
                         .unwrap_or_else(|e| panic!("pack_group blk.{li} group {gi}: {e}"));
                     let bytes = 4 * (p.words.len() + p.dm.len());
                     per_group[gi] += bytes;

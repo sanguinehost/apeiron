@@ -417,9 +417,14 @@ pub fn gemv_norm_module_sc(
 }
 
 /// Rows per workgroup and k-slices of a fused-norm gemv, `(rows, ks)`. `(256, 1)` is the unsliced
-/// kernel. The residual-fed `segments == 1` chart gemv with `m >= 8192` (the `gu` node) runs
-/// `(128, 2)`: the grid is `m / 128` workgroups (76 at `gu`, against 38) and the 256 lanes k-slice
-/// the rows (`ks = 256 / rows`). Every other node gets `(256, 1)`. Measured: P71.
+/// kernel. The residual-fed `segments == 1` chart gemv runs `(128, 2)` only while the unsliced grid
+/// would UNDERFILL this class of device: `m / 256 < 128` workgroups. There the grid doubles to
+/// `m / 128` and the 256 lanes k-slice the rows (`ks = 256 / rows`), which is what the 0.5B `gu`
+/// (`m = 9728`: 38 → 76) needs. At the 7B `gu` (`m = 37888`) the unsliced grid is already 148
+/// workgroups, so the slice only doubles static shared to 48 512 B (the cross-slice partials) and
+/// unrolls the whole block loop — one workgroup per SM where unsliced fits two. Every other node
+/// gets `(256, 1)`. Measured: P71; the `m / 256 >= 128` refusal is
+/// `bench/gpu/1796245065-7b-coop.md`'s `gu` occupancy mechanism.
 pub fn gemv_norm_tile(
     m: u32,
     segments: u32,
@@ -431,6 +436,7 @@ pub fn gemv_norm_tile(
         && !two_level
         && residual.is_some()
         && m >= 8192
+        && m.div_ceil(256) < 128
         && matches!(
             carrier,
             crate::gpu::simt::Carrier::Q8

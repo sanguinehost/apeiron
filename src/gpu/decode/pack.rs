@@ -59,6 +59,10 @@ pub struct Proj {
     pub cpu: Vec<f32>,
     pub qsub: Vec<u8>,
     pub qsup: Vec<u16>,
+    /// The two-level GPU buffer (`[sub][sup]`) the decode kernel binds when [`tl_face`] holds. Empty
+    /// for every single-level chart. Decode reads this; prefill keeps reading `dm`, which stays the
+    /// single-level face so a batch kernel that has no two-level decode is never fed one.
+    pub tldm: Vec<u32>,
     pub m: usize,
     pub k: usize,
 }
@@ -72,24 +76,35 @@ impl Proj {
             cpu: Vec::new(),
             qsub: Vec::new(),
             qsup: Vec::new(),
+            tldm: Vec::new(),
             m: 0,
             k: 0,
         }
     }
 
+    /// Bytes this projection's decode reads per token: the code chart plus the scale face it binds
+    /// (`tldm` when [`tl_face`] holds, else `dm`). `qsub`/`qsup` are the host-side row chart `tldm`
+    /// was built from, and `dm` is still resident for prefill, so neither is added here.
     pub fn served_bytes(&self) -> usize {
-        self.words.len() * 4 + self.dm.len() * 4 + self.qsub.len() + self.qsup.len() * 2
+        let scales = if tl_face(self) {
+            self.tldm.len()
+        } else {
+            self.dm.len()
+        };
+        self.words.len() * 4 + scales * 4
     }
 }
 
 /// Whether this projection carries the two-level scale face.
 pub fn tl_face(p: &Proj) -> bool {
-    !p.qsub.is_empty()
+    !p.tldm.is_empty()
+        && !p.qsub.is_empty()
         && !p.qsup.is_empty()
         && !p.words.is_empty()
         && p.k % 32 == 0
         && p.qsub.len() == p.m * (p.k / 32) * 2
         && p.qsup.len() == p.m * 2
+        && p.tldm.len() == (p.k / 32) * p.m.div_ceil(2) + p.m
 }
 
 /// Pack an f32 row-major [m, k] tensor into the DP4A k-packed chart (Carrier::Q4).
@@ -136,6 +151,7 @@ pub fn pack_proj_f32(carrier: Carrier, rows: &[&[f32]], k: usize, mirror: bool) 
         dmf: dmf_of(&dm),
         qsub: Vec::new(),
         qsup: Vec::new(),
+        tldm: Vec::new(),
         words,
         dm,
         cpu,
@@ -199,6 +215,7 @@ pub fn pack_q5_0_raw(
         dmf: dmf_of(&dm),
         qsub: Vec::new(),
         qsup: Vec::new(),
+        tldm: Vec::new(),
         words,
         dm,
         cpu: Vec::new(),
@@ -275,6 +292,7 @@ pub fn pack_q6_k_raw(
         dmf: dmf_of(&dm),
         qsub: Vec::new(),
         qsup: Vec::new(),
+        tldm: Vec::new(),
         words,
         dm,
         cpu: Vec::new(),
@@ -289,6 +307,77 @@ pub fn pack_q4_k_raw(
     m: usize,
     k: usize,
     mirror: bool,
+) -> Result<Proj, crate::format::quant::QuantError> {
+    pack_q4_k_raw_face(raw, m, k, mirror, false)
+}
+
+/// [`pack_q4_k_raw`] with the **two-level scale face** built as well: `qsub`/`qsup` and the GPU
+/// buffer decode binds (`tldm`), against the same `words` and the same single-level `dm`.
+///
+/// The face stores one `(d8, l8)` byte pair per (block, row) and one f16 `(d_sup, lo_sup)` pair per
+/// row: 0.5 bits/weight of scales, which is what raw Q4_K spends, where the single-level face
+/// spends 1.0. `d_sup = f16(max_block d / 255)` and `lo_sup = f16(max_block |lo| / 127)`, so the
+/// byte pair rounds the scale to ~0.2% and the min to ~0.4% of the row's largest. The codes are
+/// untouched; `dm` keeps the exact single-level face for prefill and for the CPU reference.
+pub fn pack_q4_k_raw_two_level(
+    raw: &[u8],
+    m: usize,
+    k: usize,
+) -> Result<Proj, crate::format::quant::QuantError> {
+    pack_q4_k_raw_face(raw, m, k, false, true)
+}
+
+/// The two-level faces of a single-level `dm` chart: the `(d8, l8)` row chart, its per-row f16
+/// super-pair, and the GPU buffer decode binds. `O(m·blocks)`, one pass over `dm`.
+fn two_level_faces(dm: &[u32], m: usize, blocks: usize) -> (Vec<u8>, Vec<u16>, Vec<u32>) {
+    let mut qsub = vec![0u8; m * blocks * 2];
+    let mut qsup = vec![0u16; m * 2];
+    for r in 0..m {
+        let mut d_max = 0f32;
+        let mut lo_max = 0f32;
+        for b in 0..blocks {
+            let w = dm[b * m + r];
+            let d = f16_to_f32((w & 0xffff) as u16);
+            let lo = f16_to_f32((w >> 16) as u16);
+            d_max = d_max.max(d);
+            lo_max = lo_max.max(lo.abs());
+        }
+        let d_sup = f16_to_f32(f32_to_f16(d_max / 255.0));
+        let lo_sup = f16_to_f32(f32_to_f16(lo_max / 127.0));
+        qsup[r * 2] = f32_to_f16(d_sup);
+        qsup[r * 2 + 1] = f32_to_f16(lo_sup);
+        for b in 0..blocks {
+            let w = dm[b * m + r];
+            let d = f16_to_f32((w & 0xffff) as u16);
+            let lo = f16_to_f32((w >> 16) as u16);
+            let d8 = if d_sup > 0.0 {
+                (d / d_sup).round().clamp(0.0, 255.0) as u8
+            } else {
+                0
+            };
+            let l8 = if lo_sup > 0.0 {
+                (lo / lo_sup).round().clamp(-127.0, 127.0) as i8
+            } else {
+                0
+            };
+            qsub[(r * blocks + b) * 2] = d8;
+            qsub[(r * blocks + b) * 2 + 1] = l8 as u8;
+        }
+    }
+    let (sub, sup) = crate::gpu::simt::q4_sub8_gpu_chart(&qsub, &qsup, m, blocks);
+    (
+        qsub,
+        qsup,
+        crate::gpu::nn::two_level_chart_buffer(&sub, &sup),
+    )
+}
+
+fn pack_q4_k_raw_face(
+    raw: &[u8],
+    m: usize,
+    k: usize,
+    mirror: bool,
+    two_level: bool,
 ) -> Result<Proj, crate::format::quant::QuantError> {
     assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
     let pack = 8usize; // Carrier::Q4.pack()
@@ -342,10 +431,17 @@ pub fn pack_q4_k_raw(
         }
     }
 
+    let (qsub, qsup, tldm) = if two_level {
+        two_level_faces(&dm, m, blocks)
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
+
     Ok(Proj {
         dmf: dmf_of(&dm),
-        qsub: Vec::new(),
-        qsup: Vec::new(),
+        qsub,
+        qsup,
+        tldm,
         words,
         dm,
         cpu,
@@ -379,6 +475,7 @@ pub fn pack_tensor_desc(gguf: &Gguf, desc: &TensorDesc) -> Result<Proj, GgufErro
 
 #[cfg(test)]
 mod tests {
+    use super::two_level_faces;
     use crate::format::gguf::Gguf;
     use crate::format::quant::{
         f16_to_f32, q5_0_codes, q5_0_d, GGML_TYPE_Q5_0, Q5_0_BLOCK_BYTES, Q5_0_QK,
@@ -525,5 +622,56 @@ mod tests {
         }
         assert_eq!(checked, m * k, "every element decoded");
         println!("q6_k_chart_is_exact: {name} m={m} k={k} elements={checked}");
+    }
+
+    /// **The two-level face halves the scale stream and stays inside the byte it rounds to.**
+    ///
+    /// Decoded the way the kernel reads it — `d = d8·d_sup`, `lo = i8(l8)·lo_sup` — every block's
+    /// pair must land within half a step of the single-level `(d, lo)` it came from, and the whole
+    /// buffer must be exactly `blocks·⌈m/2⌉ + m` words against `dm`'s `blocks·m`. An odd `m` is
+    /// included so the row-pairing pad is exercised.
+    #[test]
+    fn two_level_face_rounds_each_scale_to_its_byte() {
+        for &(m, blocks) in &[(8usize, 5usize), (5, 3), (1, 7)] {
+            let mut dm = vec![0u32; m * blocks];
+            for r in 0..m {
+                for b in 0..blocks {
+                    // A row with a wide scale spread and mins of both signs.
+                    let d = 0.001 * (1 + (r * 7 + b * 13) % 97) as f32;
+                    let lo = -0.0007 * ((r * 5 + b * 3) % 31) as f32;
+                    dm[b * m + r] =
+                        u32::from(super::f32_to_f16(d)) | (u32::from(super::f32_to_f16(lo)) << 16);
+                }
+            }
+            let (qsub, qsup, tldm) = two_level_faces(&dm, m, blocks);
+            assert_eq!(qsub.len(), m * blocks * 2, "one (d8, l8) pair per block");
+            assert_eq!(qsup.len(), m * 2, "one f16 super-pair per row");
+            assert_eq!(
+                tldm.len(),
+                blocks * m.div_ceil(2) + m,
+                "sub words plus one per row"
+            );
+            for r in 0..m {
+                let d_sup = f16_to_f32(qsup[r * 2]);
+                let lo_sup = f16_to_f32(qsup[r * 2 + 1]);
+                for b in 0..blocks {
+                    let w = dm[b * m + r];
+                    let d = f16_to_f32((w & 0xffff) as u16);
+                    let lo = f16_to_f32((w >> 16) as u16);
+                    let d8 = f32::from(qsub[(r * blocks + b) * 2]);
+                    let l8 = f32::from(qsub[(r * blocks + b) * 2 + 1] as i8);
+                    assert!(
+                        (d8 * d_sup - d).abs() <= d_sup * 0.5 + f32::EPSILON,
+                        "d at r={r} b={b}: {} vs {d} (sup {d_sup})",
+                        d8 * d_sup
+                    );
+                    assert!(
+                        (l8 * lo_sup - lo).abs() <= lo_sup * 0.5 + f32::EPSILON,
+                        "lo at r={r} b={b}: {} vs {lo} (sup {lo_sup})",
+                        l8 * lo_sup
+                    );
+                }
+            }
+        }
     }
 }
