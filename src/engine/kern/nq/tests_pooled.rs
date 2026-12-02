@@ -1296,3 +1296,38 @@ fn the_reference_factors_product_exactly() {
         "the kernel misses the reference product by {max_exact:.3e}"
     );
 }
+
+/// Fused single-column Q8 FFN (`gate` + `up` + `SwiGLU` + `down`) equals calling the three
+/// projections and `swiglu_cols` separately, bit for bit, across both carriers and non-64-aligned
+/// dimensions.
+#[test]
+fn fused_single_ffn_equals_separate_path() {
+    use crate::engine::chart::ffn::swiglu_cols_carrier;
+    use crate::engine::mixer::Carrier;
+    for (n_embd, n_ff, rank_g, rank_u, rank_d) in [
+        (64usize, 128usize, 64usize, 64usize, 64usize),
+        (96, 136, 72, 64, 80),
+        (128, 256, 128, 96, 128),
+    ] {
+        let gate = NqLinear::from_packed(packed_dense_seeded(n_ff, n_embd, rank_g, 11)).expect("g");
+        let up = NqLinear::from_packed(packed_dense_seeded(n_ff, n_embd, rank_u, 23)).expect("u");
+        let down = NqLinear::from_packed(packed_dense_seeded(n_embd, n_ff, rank_d, 37)).expect("d");
+        let x: Vec<i64> = (0..n_embd)
+            .map(|i| (((i * 29) % 1001) as i64 - 500) << 21)
+            .collect();
+        for carrier in [Carrier::Q32, Carrier::F32] {
+            let got = NqLinear::project_ffn_q8_fused(&gate, &up, &down, &x, carrier)
+                .expect("fused")
+                .expect("admitted");
+            let yg = gate.project_q8(&x).expect("gate");
+            let yu = up.project_q8(&x).expect("up");
+            let mut hs = vec![vec![0i64; n_ff]];
+            swiglu_cols_carrier(&[yg], &[yu], &mut hs, carrier).expect("swiglu");
+            let want = down.project_q8(&hs[0]).expect("down");
+            assert_eq!(
+                got, want,
+                "fused single FFN mismatch ({n_embd}x{n_ff}, {carrier:?})"
+            );
+        }
+    }
+}

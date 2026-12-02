@@ -1182,10 +1182,10 @@ unsafe fn q8_0_rows2_inner<const VNNI: bool>(
             let d01 = i64::from(m01) << k01;
             let d10 = i64::from(m10) << k10;
             let d11 = i64::from(m11) << k11;
-            spill[0] += i128::from(d00) * i128::from(s0 * i64::from(dots[0]));
-            spill[0] += i128::from(d01) * i128::from(s1 * i64::from(dots[1]));
-            spill[1] += i128::from(d10) * i128::from(s0 * i64::from(dots[2]));
-            spill[1] += i128::from(d11) * i128::from(s1 * i64::from(dots[3]));
+            spill[0] += i128::from(d00) * i128::from(s0) * i128::from(dots[0]);
+            spill[0] += i128::from(d01) * i128::from(s1) * i128::from(dots[1]);
+            spill[1] += i128::from(d10) * i128::from(s0) * i128::from(dots[2]);
+            spill[1] += i128::from(d11) * i128::from(s1) * i128::from(dots[3]);
         }
         blk += 2;
     }
@@ -1218,8 +1218,8 @@ unsafe fn q8_0_rows2_inner<const VNNI: bool>(
         let s = unsafe { *scales.add(blk) };
         let d0 = i64::from(m0) << k0;
         let d1 = i64::from(m1) << k1;
-        spill[0] += i128::from(d0) * i128::from(s * i64::from(dots[0]));
-        spill[1] += i128::from(d1) * i128::from(s * i64::from(dots[1]));
+        spill[0] += i128::from(d0) * i128::from(s) * i128::from(dots[0]);
+        spill[1] += i128::from(d1) * i128::from(s) * i128::from(dots[1]);
         blk += 1;
     }
     if bad != 0 {
@@ -1410,10 +1410,10 @@ pub(super) unsafe fn q5_0_rows2_avx2(
         unsafe { _mm_storeu_si128(dots.as_mut_ptr().cast(), _mm_sub_epi32(r, corr)) };
         // SAFETY: `scales` holds `blocks` entries and `blk + 1 < blocks`.
         let (s0, s1) = unsafe { (*scales.add(blk), *scales.add(blk + 1)) };
-        acc[0] += i128::from(d00) * i128::from(s0 * i64::from(dots[0]));
-        acc[0] += i128::from(d01) * i128::from(s1 * i64::from(dots[1]));
-        acc[1] += i128::from(d10) * i128::from(s0 * i64::from(dots[2]));
-        acc[1] += i128::from(d11) * i128::from(s1 * i64::from(dots[3]));
+        acc[0] += i128::from(d00) * i128::from(s0) * i128::from(dots[0]);
+        acc[0] += i128::from(d01) * i128::from(s1) * i128::from(dots[1]);
+        acc[1] += i128::from(d10) * i128::from(s0) * i128::from(dots[2]);
+        acc[1] += i128::from(d11) * i128::from(s1) * i128::from(dots[3]);
         blk += 2;
     }
     while blk < blocks {
@@ -1443,8 +1443,8 @@ pub(super) unsafe fn q5_0_rows2_avx2(
         // `2·blk` is in range and lane 0 is `c(blk)`.
         let s = unsafe { *scales.add(blk) };
         let c = unsafe { *xsums.add(2 * blk) };
-        acc[0] += i128::from(d0) * i128::from(s * i64::from(dots[0] - c));
-        acc[1] += i128::from(d1) * i128::from(s * i64::from(dots[1] - c));
+        acc[0] += i128::from(d0) * i128::from(s) * i128::from(dots[0] - c);
+        acc[1] += i128::from(d1) * i128::from(s) * i128::from(dots[1] - c);
         blk += 1;
     }
     if bad & 1 != 0 {
@@ -1622,11 +1622,6 @@ mod tests {
     /// varied finite value (including negative, subnormal, and wide exponents for `Q8_0`/`Q6_K`);
     /// `pad` trailing bytes per row are random too.
     fn payload(ggml_type: u32, n_in: usize, pad: usize, seed: u64) -> (Vec<u8>, usize, usize) {
-        let (qk, bb) = quant::block_geom(ggml_type).expect("supported geometry");
-        let row_len = n_in / qk * bb;
-        let row_bytes = row_len + pad;
-        let mut st = seed;
-        let mut raw: Vec<u8> = (0..2 * row_bytes).map(|_| next(&mut st) as u8).collect();
         const FINITE_F16: [u16; 8] = [
             0x3c00, // 1.0
             0xbc00, // -1.0
@@ -1637,6 +1632,11 @@ mod tests {
             0x0000, // +0.0
             0x73ff, // ~16380 (triggers exponent spill against subnormal)
         ];
+        let (qk, bb) = quant::block_geom(ggml_type).expect("supported geometry");
+        let row_len = n_in / qk * bb;
+        let row_bytes = row_len + pad;
+        let mut st = seed;
+        let mut raw: Vec<u8> = (0..2 * row_bytes).map(|_| next(&mut st) as u8).collect();
         for r in 0..2 {
             for b in 0..n_in / qk {
                 let at = r * row_bytes + b * bb;
@@ -1693,8 +1693,18 @@ mod tests {
                         }
                     }
                     let mut st = seed ^ 0xdead_beef;
+                    // Alternate small scales and wide-exponent scales (`s ~ 2^36`) so both fast
+                    // i64 shifts and i128 spill arithmetic are checked against portable scalar.
+                    let shift = if pad == 0 && !nonfinite { 0 } else { 32 };
                     let x: Vec<i64> = (0..n_in)
-                        .map(|_| (next(&mut st) % 4096) as i64 - 2048)
+                        .map(|i| {
+                            let v = (next(&mut st) % 4096) as i64 - 2048;
+                            if i % 64 < 32 {
+                                v
+                            } else {
+                                v << shift
+                            }
+                        })
                         .collect();
                     let q = quant_act(&x).expect("dequantizable");
                     let Q8ActPlan::Fused(plan) = q8act_plan(ggml_type, n_in, &q) else {
@@ -1704,14 +1714,20 @@ mod tests {
                         plan.fast,
                         "type {ggml_type} n_in {n_in}: fast path not admitted"
                     );
+                    let scalar_plan = crate::engine::chart::Q8ActFast {
+                        fast: plan.fast,
+                        fast_avx: false,
+                        xabs: plan.xabs,
+                        xsums: plan.xsums.clone(),
+                    };
                     let want = [
-                        q8act_row_i128_fast(ggml_type, &raw[..row_len], n_in, &q, &plan),
+                        q8act_row_i128_fast(ggml_type, &raw[..row_len], n_in, &q, &scalar_plan),
                         q8act_row_i128_fast(
                             ggml_type,
                             &raw[row_bytes..row_bytes + row_len],
                             n_in,
                             &q,
-                            &plan,
+                            &scalar_plan,
                         ),
                     ];
                     let got = tiled2(

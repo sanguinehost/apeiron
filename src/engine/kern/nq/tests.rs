@@ -8,6 +8,8 @@
     reason = "test-only small indices and the staged oracle index their vectors as written"
 )]
 
+#[path = "tests_bench.rs"]
+mod bench;
 #[path = "tests_pooled.rs"]
 mod pooled;
 
@@ -991,7 +993,7 @@ fn a_short_length_falls_back_to_the_per_row_source() {
         .map(|j| i8::try_from(i32::try_from(j % 11).expect("small") - 5).expect("code"))
         .collect();
     let scales: Vec<i64> = (0..n.div_ceil(32))
-        .map(|b| 1i64 << if b % 2 == 0 { 0 } else { 1 })
+        .map(|b| 1i64 << i32::from(b % 2 != 0))
         .collect();
     let q = QuantAct::from_parts(scales.clone(), codes.clone());
     let terms = CodeTerms::new(&q).expect("the code plan admits the fixture");
@@ -1245,9 +1247,9 @@ fn the_dense_epilogue_rounds_the_scaled_dot() {
     }
 }
 
-/// The 32-row repacked 4-bit nibble LUT kernel equals `code_select_rows_twin` bit for bit across
-/// aligned equal-scale runs, ungrouped per-block scales, odd block counts (such as 63 blocks =
-/// 2016), both exponent bases, extreme `±127` codes, and rejects `len < n`.
+/// The 32-row and 64-row repacked 4-bit nibble LUT kernels equal `code_select_rows_twin` bit for
+/// bit across aligned equal-scale runs, ungrouped per-block scales, odd block counts (such as 63
+/// blocks = 2016), both exponent bases, extreme `±127` codes, and reject `len < n`.
 #[test]
 fn the_lut_32row_repacked_source_equals_the_per_row_source() {
     use super::lut::{RepackedPlane, NQ_LUT_ROWS};
@@ -1305,6 +1307,29 @@ fn the_lut_32row_repacked_source_equals_the_per_row_source() {
                         got, want,
                         "32-row repacked LUT mismatch: len={len}, grouped={grouped}, base_e={base_e}"
                     );
+                    // The pair kernel is the same arithmetic over two panels; the twin's 64 rows
+                    // are the two 32-row panels' rows, so the pair must match them bit for bit.
+                    let rows = 2 * NQ_LUT_ROWS;
+                    let words64: Vec<u32> =
+                        (0..rows * stride).map(|_| next_u32(&mut seed)).collect();
+                    let plane64 = RepackedPlane::from_words(&words64, rows, stride, blocks);
+                    let pair = plane64.panel_pair(0).expect("panel pair 0");
+                    let mut got64 = [0i64; 2 * NQ_LUT_ROWS];
+                    let mut want64 = [0i64; 2 * NQ_LUT_ROWS];
+                    assert!(code_select_rows_twin(
+                        &terms.codes,
+                        terms.scales,
+                        &words64,
+                        stride,
+                        rows,
+                        len,
+                        &mut want64,
+                    ));
+                    assert!(terms.selected_repacked_64(pair, len, &mut got64));
+                    assert_eq!(
+                        got64, want64,
+                        "64-row repacked LUT mismatch: len={len}, grouped={grouped}, base_e={base_e}"
+                    );
                 }
             }
         }
@@ -1348,7 +1373,7 @@ fn shared_qkv_equals_three_separate_projections() {
     assert!(q.shares_v_with(&v));
 
     let x: Vec<i64> = (0..96)
-        .map(|i| ((i as i64 * 17) % 101 - 50) << 24)
+        .map(|i| ((i64::from(i) * 17) % 101 - 50) << 24)
         .collect();
     for mode in [
         crate::engine::KernelMode::Exact,
@@ -1371,4 +1396,98 @@ fn shared_qkv_equals_three_separate_projections() {
         };
         assert_eq!(got, want, "shared qkv mismatch for {mode:?}");
     }
+}
+
+/// The fused zero-allocation Q8 prologue equals `mul_q32` + `nq_act` + `CodeTerms::with_lut` bit
+/// for bit across ragged lengths, zero groups, negative values, both with and without `s_pre`, and
+/// propagates `s_pre` overflow identically.
+#[test]
+fn fused_prologue_equals_code_terms_with_lut() {
+    use super::lut::{RepackedPlane, NQ_LUT_ROWS};
+    use super::prologue::{prepare_q8_stage, StageScratch};
+    let mut seed = 0xF05E_D001_CAFE_9876u64;
+    let mut t_buf = Vec::new();
+    let mut scratch = StageScratch::default();
+    for &n in &[1usize, 3, 31, 32, 33, 93, 100, 1024, 1025, 2528, 4096] {
+        let blocks = n.div_ceil(32);
+        let mut x: Vec<i64> = (0..n)
+            .map(|i| {
+                // Include an all-zero group when `n >= 2048` to exercise the `s == 0` branch.
+                if n >= 2048 && (1024..2048).contains(&i) {
+                    0
+                } else {
+                    (i64::from(next_u32(&mut seed) % 200_001) - 100_000) << 18
+                }
+            })
+            .collect();
+        if n >= 4 {
+            x[0] = 0;
+        }
+        let s_pre: Vec<i64> = (0..n)
+            .map(|_| (i64::from(next_u32(&mut seed) % 8193) - 4096) << 21)
+            .collect();
+        for with_pre in [false, true] {
+            let scaled: Vec<i64> = if with_pre {
+                x.iter()
+                    .zip(&s_pre)
+                    .map(|(&a, &b)| mul_q32(a, b).expect("mul"))
+                    .collect()
+            } else {
+                x.clone()
+            };
+            let q_ref = nq_act(&scaled).expect("nq_act");
+            let ct_ref = CodeTerms::with_lut(&q_ref).expect("CodeTerms::with_lut");
+            let view = prepare_q8_stage(
+                &x,
+                with_pre.then_some(s_pre.as_slice()),
+                &mut t_buf,
+                &mut scratch,
+            )
+            .expect("no overflow");
+            if !ct_ref.vector {
+                continue;
+            }
+            let view = view.expect("admitted");
+            assert_eq!(
+                view.codes,
+                ct_ref.codes.as_slice(),
+                "codes n={n} pre={with_pre}"
+            );
+            assert_eq!(view.scales, ct_ref.scales, "scales n={n} pre={with_pre}");
+            assert_eq!(
+                view.shift_vecs,
+                ct_ref.shift_vecs.as_slice(),
+                "shifts n={n}"
+            );
+            assert_eq!(view.e_min, ct_ref.e_min, "e_min n={n}");
+            assert_eq!(view.sum, ct_ref.sum, "sum n={n} pre={with_pre}");
+            assert_eq!(view.group, ct_ref.group, "group n={n}");
+            // Verify the LUT entries themselves by running a 64-row repacked dot against the twin.
+            let rows = 2 * NQ_LUT_ROWS;
+            let words: Vec<u32> = (0..rows * blocks).map(|_| next_u32(&mut seed)).collect();
+            let repacked = RepackedPlane::from_words(&words, rows, blocks, blocks);
+            let mut got = [0i128; 2 * NQ_LUT_ROWS];
+            let count = view.dot_tile(&repacked, &words, blocks, 0, rows, n, &mut got);
+            assert_eq!(count, rows);
+            let mut want_sel = [0i64; 2 * NQ_LUT_ROWS];
+            assert!(code_select_rows_twin(
+                &ct_ref.codes,
+                ct_ref.scales,
+                &words,
+                blocks,
+                rows,
+                n,
+                &mut want_sel,
+            ));
+            for r in 0..rows {
+                let want = i128::from(ct_ref.sum) - 2 * i128::from(want_sel[r]);
+                assert_eq!(got[r], want, "dot mismatch row={r} n={n} pre={with_pre}");
+            }
+        }
+    }
+    // `s_pre` overflow must return `Err(NqError::Overflow)`.
+    let x_ovf = vec![i64::MAX; 32];
+    let sp_ovf = vec![1i64 << 40; 32];
+    let err = prepare_q8_stage(&x_ovf, Some(&sp_ovf), &mut t_buf, &mut scratch);
+    assert!(matches!(err, Err(NqError::Overflow)));
 }

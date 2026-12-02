@@ -481,6 +481,7 @@ unsafe fn attn_core_i8_group_avx2_inner(
                     let mut prev = [0.0f32; TILE];
                     let mut next = [0.0f32; TILE];
                     let mut run = nat(m[g0 + h]);
+                    let mut any_new_max = false;
                     let mut j = 0usize;
                     while j < TILE {
                         let sc = scores[h][j];
@@ -490,30 +491,41 @@ unsafe fn attn_core_i8_group_avx2_inner(
                         prev[j] = run;
                         if sc > run {
                             run = sc;
+                            any_new_max = true;
                         }
                         next[j] = run;
                         j += 1;
                     }
-                    let valpha = exp_f32_avx2(_mm256_sub_ps(
-                        _mm256_loadu_ps(prev.as_ptr()),
-                        _mm256_loadu_ps(next.as_ptr()),
-                    ));
                     let vw = exp_f32_avx2(_mm256_sub_ps(
                         _mm256_loadu_ps(scores[h].as_ptr()),
                         _mm256_loadu_ps(next.as_ptr()),
                     ));
-                    if _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_EQ_OQ>(valpha, ones)) != 0xFF {
-                        all_alpha_one = false;
-                    }
                     let mut w = [0.0f32; TILE];
-                    _mm256_storeu_ps(alphas[h].as_mut_ptr(), valpha);
                     _mm256_storeu_ps(w.as_mut_ptr(), vw);
                     let mut d = nat(den[g0 + h]);
-                    let mut j = 0usize;
-                    while j < TILE {
-                        d = d * alphas[h][j] + w[j];
-                        wvs[h][j] = w[j] * v_scales[j];
-                        j += 1;
+                    if any_new_max {
+                        let valpha = exp_f32_avx2(_mm256_sub_ps(
+                            _mm256_loadu_ps(prev.as_ptr()),
+                            _mm256_loadu_ps(next.as_ptr()),
+                        ));
+                        if _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_EQ_OQ>(valpha, ones)) != 0xFF {
+                            all_alpha_one = false;
+                        }
+                        _mm256_storeu_ps(alphas[h].as_mut_ptr(), valpha);
+                        let mut j = 0usize;
+                        while j < TILE {
+                            d = d * alphas[h][j] + w[j];
+                            wvs[h][j] = w[j] * v_scales[j];
+                            j += 1;
+                        }
+                    } else {
+                        _mm256_storeu_ps(alphas[h].as_mut_ptr(), ones);
+                        let mut j = 0usize;
+                        while j < TILE {
+                            d += w[j];
+                            wvs[h][j] = w[j] * v_scales[j];
+                            j += 1;
+                        }
                     }
                     den[g0 + h] = fp(d);
                     m[g0 + h] = fp(run);
@@ -946,67 +958,61 @@ mod tests {
         if !crate::engine::num::fp::prim::cpu_avx2_fma() {
             return;
         }
-        let widths = [8usize, 16, 128, 40, 6];
-        let groups = [1usize, 2, 4];
+        let cases: &[(usize, usize)] = &[
+            (8, 1),
+            (8, 2),
+            (8, 4),
+            (16, 1),
+            (16, 2),
+            (16, 4),
+            (16, 5),
+            (128, 1),
+            (128, 2),
+            (128, 4),
+            (40, 1),
+            (40, 2),
+            (40, 4),
+            (6, 1),
+            (6, 2),
+            (6, 4),
+            // Exercises both the >1024-lane and >16-group heap scratch fallback path.
+            (64, 17),
+        ];
         // Two full eight-position tiles and a four-position tail: both paths run.
         let count = 21usize;
         let mut seed = 0x1234_5678_9ABC_DEF0u64;
-        for hd in widths {
-            for group in groups {
-                let width = group * hd;
-                let q: Vec<F32> = (0..width)
-                    .map(|_| F32::from_i64(lcg(&mut seed) >> 8))
-                    .collect();
-                let kc: Vec<i8> = (0..count * hd)
-                    .map(|i| {
-                        let v = i64::try_from(i % 255).expect("small") - 127;
-                        i8::try_from(v).expect("one code in range")
-                    })
-                    .collect();
-                let vc: Vec<i8> = (0..count * hd)
-                    .map(|i| {
-                        let v = i64::try_from((i * 7) % 255).expect("small") - 127;
-                        i8::try_from(v).expect("one code in range")
-                    })
-                    .collect();
-                let ks: Vec<F32> = (0..count)
-                    .map(|_| F32::from_i64((lcg(&mut seed) >> 40) + 1))
-                    .collect();
-                let vs: Vec<F32> = (0..count)
-                    .map(|_| F32::from_i64((lcg(&mut seed) >> 40) + 1))
-                    .collect();
-                let scale = F32::from_i64(2);
-                let mut scalar = vec![F32::ZERO; width];
-                let mut vector = vec![F32::ZERO; width];
-                attn_core_i8_group_scalar(
-                    &q,
-                    group,
-                    &kc,
-                    &vc,
-                    &ks,
-                    &vs,
-                    hd,
-                    count,
-                    scale,
-                    &mut scalar,
-                )
+        for &(hd, group) in cases {
+            let width = group * hd;
+            let q: Vec<F32> = (0..width)
+                .map(|_| F32::from_i64(lcg(&mut seed) >> 8))
+                .collect();
+            let kc: Vec<i8> = (0..count * hd)
+                .map(|i| {
+                    let v = i64::try_from(i % 255).expect("small") - 127;
+                    i8::try_from(v).expect("one code in range")
+                })
+                .collect();
+            let vc: Vec<i8> = (0..count * hd)
+                .map(|i| {
+                    let v = i64::try_from((i * 7) % 255).expect("small") - 127;
+                    i8::try_from(v).expect("one code in range")
+                })
+                .collect();
+            let ks: Vec<F32> = (0..count)
+                .map(|_| F32::from_i64((lcg(&mut seed) >> 40) + 1))
+                .collect();
+            let vs: Vec<F32> = (0..count)
+                .map(|_| F32::from_i64((lcg(&mut seed) >> 40) + 1))
+                .collect();
+            let scale = F32::from_i64(2);
+            let mut scalar = vec![F32::ZERO; width];
+            let mut vector = vec![F32::ZERO; width];
+            attn_core_i8_group_scalar(&q, group, &kc, &vc, &ks, &vs, hd, count, scale, &mut scalar)
                 .expect("scalar body");
-                if hd.is_multiple_of(8) {
-                    attn_core_i8_group(
-                        &q,
-                        group,
-                        &kc,
-                        &vc,
-                        &ks,
-                        &vs,
-                        hd,
-                        count,
-                        scale,
-                        &mut vector,
-                    )
+            if hd.is_multiple_of(8) {
+                attn_core_i8_group(&q, group, &kc, &vc, &ks, &vs, hd, count, scale, &mut vector)
                     .expect("vector body");
-                    assert_eq!(bits(&scalar), bits(&vector), "width {hd}, group {group}");
-                }
+                assert_eq!(bits(&scalar), bits(&vector), "width {hd}, group {group}");
             }
         }
     }

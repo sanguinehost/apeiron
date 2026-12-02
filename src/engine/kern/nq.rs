@@ -114,10 +114,14 @@ impl std::error::Error for NqError {}
 mod code;
 #[path = "nq/dot.rs"]
 mod dot;
+#[path = "nq/ffn_fused.rs"]
+mod ffn_fused;
 #[path = "nq/lut.rs"]
 mod lut;
 #[path = "nq/pooled.rs"]
 mod pooled;
+#[path = "nq/prologue.rs"]
+mod prologue;
 #[cfg(test)]
 #[path = "nq/tests.rs"]
 mod tests;
@@ -128,6 +132,7 @@ use code::{nq_act, CodeTerms, ColRef, NQ_BLOCK_MAX, NQ_ROW_BLOCK, NQ_TILE_COLS};
 use dot::{checked_shape, sign_dot, Terms, TernaryTerms};
 use lut::{repack_enabled, RepackedPlane, NQ_LUT_ROWS};
 use pooled::{nq_block, nq_cols, project_scaled, ColPipeline, PairArgs};
+use prologue::{aligned_chunk, project_q8_fast, project_qkv_shared_q8_fast};
 
 /// One stage's activation in the forms [`NqLinear::project_with`] reads: the exact Q32.32 words,
 /// their four-plane reader when the narrow bound holds, and the Q8 or ternary block reader when
@@ -186,9 +191,27 @@ impl Stage<'_> {
         false
     }
 
-    /// Dot up to [`NQ_LUT_ROWS`] rows starting at `row_at`: uses one 32-row repacked T-MAC panel
-    /// when `row_at` is 32-aligned, `rem >= 32` and `repacked` holds that panel; otherwise falls
-    /// back to up to [`NQ_ROW_BLOCK`] rows on `words`. Returns the number of rows written to `out`.
+    /// Sixty-four sign dots over two contiguous repacked T-MAC panels (`2 * blocks * 128` bytes),
+    /// returning `true` when served by the AVX2 nibble-LUT pair kernel.
+    fn dot_repacked_64(&self, panels: &[u8], len: usize, out: &mut [i128]) -> bool {
+        if self.ternary.is_none() && out.len() >= 2 * NQ_LUT_ROWS {
+            if let Some(codes) = &self.codes {
+                let mut selected = [0i64; 2 * NQ_LUT_ROWS];
+                if codes.selected_repacked_64(panels, len, &mut selected) {
+                    let sum = i128::from(codes.sum);
+                    for (slot, &sel) in out.iter_mut().take(2 * NQ_LUT_ROWS).zip(&selected) {
+                        *slot = sum - 2 * i128::from(sel);
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Dot up to 64 rows starting at `row_at`: the panel-pair kernel when `row_at` is 64-aligned,
+    /// `rem >= 64` and `repacked` holds the pair, else one 32-row panel, else up to
+    /// [`NQ_ROW_BLOCK`] rows on `words`. Returns the number of rows written to `out`.
     #[allow(
         clippy::too_many_arguments,
         reason = "repacked panel, un-repacked fallback slice, geometry and output buffer"
@@ -201,11 +224,18 @@ impl Stage<'_> {
         row_at: usize,
         rem: usize,
         len: usize,
-        out: &mut [i128; NQ_LUT_ROWS],
+        out: &mut [i128],
     ) -> usize {
+        if row_at.is_multiple_of(2 * NQ_LUT_ROWS) && rem >= 2 * NQ_LUT_ROWS {
+            if let Some(pair) = repacked.panel_pair(row_at / (2 * NQ_LUT_ROWS)) {
+                if self.dot_repacked_64(pair, len, out) {
+                    return 2 * NQ_LUT_ROWS;
+                }
+            }
+        }
         if row_at.is_multiple_of(NQ_LUT_ROWS) && rem >= NQ_LUT_ROWS {
             if let Some(panel) = repacked.panel(row_at / NQ_LUT_ROWS) {
-                if self.dot_repacked_32(panel, len, out) {
+                if self.dot_repacked_32(panel, len, &mut out[..NQ_LUT_ROWS]) {
                     return NQ_LUT_ROWS;
                 }
             }
@@ -693,6 +723,11 @@ impl NqLinear {
                 n_in: self.inn,
             });
         }
+        if reader == Reader::Q8 {
+            if let Some(y) = project_q8_fast(self, x)? {
+                return Ok(y);
+            }
+        }
         // t_j = round(s_pre_j · x_j / 2^32).
         let mut t: Vec<i64> = Vec::with_capacity(self.inn);
         let mut max_abs_t = 0u64;
@@ -730,7 +765,7 @@ impl NqLinear {
         let z_chunk = aligned_chunk(self.rank, width);
         let overflow = std::sync::atomic::AtomicBool::new(false);
         pool.chunks_mut(&mut z, z_chunk, &|_, at, zs| {
-            let mut dots = [0i128; NQ_LUT_ROWS];
+            let mut dots = [0i128; 2 * NQ_LUT_ROWS];
             let mut d = 0usize;
             while d < zs.len() {
                 let rows = t_stage.dot_tile(
@@ -1171,7 +1206,7 @@ impl NqLinear {
         let mut y: Vec<i64> = vec![0; self.out];
         let y_chunk = aligned_chunk(self.out, width);
         pool.chunks_mut(&mut y, y_chunk, &|_, at, ys| {
-            let mut dots = [0i128; NQ_LUT_ROWS];
+            let mut dots = [0i128; 2 * NQ_LUT_ROWS];
             let mut d = 0usize;
             while d < ys.len() {
                 let rows = z.dot_tile(
@@ -1249,6 +1284,11 @@ impl NqLinear {
             });
         }
         let reader = reader_for(mode);
+        if reader == Reader::Q8 {
+            if let Some(out) = project_qkv_shared_q8_fast(q, k, v, x)? {
+                return Ok(Some(out));
+            }
+        }
         let mut t: Vec<i64> = Vec::with_capacity(q.inn);
         let mut max_abs_t = 0u64;
         let mut j = 0usize;
@@ -1281,7 +1321,7 @@ impl NqLinear {
         let z_chunk = aligned_chunk(q.rank, width);
         let overflow = std::sync::atomic::AtomicBool::new(false);
         pool.chunks_mut(&mut z, z_chunk, &|_, at, zs| {
-            let mut dots = [0i128; NQ_LUT_ROWS];
+            let mut dots = [0i128; 2 * NQ_LUT_ROWS];
             let mut d = 0usize;
             while d < zs.len() {
                 let rows = t_stage.dot_tile(
@@ -1354,7 +1394,7 @@ impl NqLinear {
         let mut all: Vec<i64> = vec![0; total];
         let y_chunk = aligned_chunk(total, width);
         pool.chunks_mut(&mut all, y_chunk, &|_, at, ys| {
-            let mut dots = [0i128; NQ_LUT_ROWS];
+            let mut dots = [0i128; 2 * NQ_LUT_ROWS];
             let mut d = 0usize;
             while d < ys.len() {
                 let g = at + d;
@@ -1441,15 +1481,15 @@ impl NqLinear {
             .checked_add(1_i128 << 31)?;
         i64::try_from(v >> 32).ok()
     }
-}
 
-/// Pool chunk size aligned to [`NQ_LUT_ROWS`] when the dimension supports it, so worker chunks
-/// stay on the 16-row LUT tile instead of paying an odd-row tail on every thread.
-fn aligned_chunk(n: usize, width: usize) -> usize {
-    let base = n.div_ceil(width.max(1)).max(1);
-    if n >= NQ_LUT_ROWS * width.max(1) {
-        base.div_ceil(NQ_LUT_ROWS) * NQ_LUT_ROWS
-    } else {
-        base
+    /// Fused single-column Q8 FFN: `down(SwiGLU(gate(x), up(x)))`.
+    pub(crate) fn project_ffn_q8_fused(
+        gate: &Self,
+        up: &Self,
+        down: &Self,
+        x: &[i64],
+        carrier: Carrier,
+    ) -> Result<Option<Vec<i64>>, NqError> {
+        ffn_fused::project_ffn_q8_fused(gate, up, down, x, carrier)
     }
 }
