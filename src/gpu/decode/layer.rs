@@ -27,6 +27,15 @@ std::thread_local! {
     static PDL_PREV: std::cell::Cell<(u64, u64, u32)> = std::cell::Cell::new((0, 0, 0));
 }
 
+/// The scale face and buffer a projection's decode binds: the two-level face when the packer built
+/// one (`DEC_TL`, raw Q4_K groups), else the single-level `dm` it has always bound.
+fn proj_scale(tl: Option<Handle>, dm: Handle) -> (Handle, ScaleFace) {
+    match tl {
+        Some(t) => (t, ScaleFace::TwoLevel),
+        None => (dm, ScaleFace::Dm32),
+    }
+}
+
 /// The one host-visible overflow word, allocated once and mapped so [`crate::gpu::decode::pdl_overflow`]
 /// can read it. Written by the device only on a give-up, so its PCIe cost never lands in a healthy run.
 unsafe fn pdl_overflow_buf(g: &GpuCtx) -> Handle {
@@ -437,11 +446,12 @@ pub unsafe fn record_layer(
     // qkv(li) consumes the previous layer's `dn → qkv` counter (bindings 7/8 on the residual
     // fused-norm shape); qkv(0) has no such predecessor.
     if li == 0 {
+        let (qkv_dm, qkv_scale) = proj_scale(l.qkv_tl, l.qkv_dm);
         let mut gm = make_fused_gemv(
             g,
             l.qkv_c,
             l.qkv_w,
-            l.qkv_dm,
+            qkv_dm,
             l.ln1,
             st.cur,
             st.alt,
@@ -453,7 +463,7 @@ pub unsafe fn record_layer(
             hidden,
             c.eps,
             None,
-            ScaleFace::Dm32,
+            qkv_scale,
         );
         gm.stage2 = None;
         nodes.push(Node::Gemv(gm));
@@ -466,11 +476,12 @@ pub unsafe fn record_layer(
             qkv_role.target = prev_dn_target;
         }
         crate::gpu::nn::pdl_begin(qkv_role);
+        let (qkv_dm, qkv_scale) = proj_scale(l.qkv_tl, l.qkv_dm);
         let mut gm = make_fused_gemv(
             g,
             l.qkv_c,
             l.qkv_w,
-            l.qkv_dm,
+            qkv_dm,
             l.ln1,
             st.cur,
             st.alt,
@@ -482,7 +493,7 @@ pub unsafe fn record_layer(
             hidden,
             c.eps,
             Some(st.prev_ffn_segs),
-            ScaleFace::Dm32,
+            qkv_scale,
         );
         gm.stage2 = None;
         nodes.push(Node::Gemv(gm));
@@ -584,18 +595,19 @@ pub unsafe fn record_layer(
         o_role.r1 = prev_c3;
     }
     crate::gpu::nn::pdl_begin(o_role);
+    let (o_dm, o_scale) = proj_scale(l.o_tl, l.o_dm);
     let mut o_gm = make_actq_gemv(
         g,
         l.o_c,
         l.o_w,
-        l.o_dm,
+        o_dm,
         sc.part_o,
         sc.o,
         hidden,
         qn,
         ActQ::FlashCombine(hd, nsplit),
         Some((sc.part_m, sc.part_l)),
-        ScaleFace::Dm32,
+        o_scale,
     );
     // the producer's workgroup count is the consumer's target: every `o` workgroup increments once
     let o_target = o_gm.groups.0 * o_gm.groups.1;
@@ -621,11 +633,12 @@ pub unsafe fn record_layer(
         gu_role.bar = g.dev_zeroed(4);
     }
     crate::gpu::nn::pdl_begin(gu_role);
+    let (gu_dm, gu_scale) = proj_scale(l.gu_tl, l.gu_dm);
     let mut gu_gm = make_fused_gemv(
         g,
         l.gu_c,
         l.gu_w,
-        l.gu_dm,
+        gu_dm,
         l.ln2,
         st.cur,
         st.alt,
@@ -637,7 +650,7 @@ pub unsafe fn record_layer(
         hidden,
         c.eps,
         Some(c.segs_o()),
-        ScaleFace::Dm32,
+        gu_scale,
     );
     gu_gm.pdl_skip_barrier = e2 || n2;
     let gu_target = gu_gm.groups.0 * gu_gm.groups.1;
@@ -666,18 +679,19 @@ pub unsafe fn record_layer(
         dn_role.prod = c3;
     }
     crate::gpu::nn::pdl_begin(dn_role);
+    let (dn_dm, dn_scale) = proj_scale(l.dn_tl, l.dn_dm);
     let mut dn_gm = make_actq_gemv(
         g,
         l.dn_c,
         l.dn_w,
-        l.dn_dm,
+        dn_dm,
         sc.gu,
         sc.d,
         hidden,
         dff,
         ActQ::SiluMul(dff),
         None,
-        ScaleFace::Dm32,
+        dn_scale,
     );
     dn_gm.pdl_skip_barrier = e3 || n3;
     dn_gm.pdl_layer = li as u32;
