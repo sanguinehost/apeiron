@@ -206,6 +206,19 @@ length shorter than the activation is served by the per-row source, which stops 
 The `Q8Act` dispatch falls back to `project` when the stage bound refuses, so no activation can
 overflow a code path that the exact reader would accept.
 
+For single-column decode (`k = 1`), `NqLinear::from_packed` repacks `U` and non-shared `V` into
+contiguous 32-row sign panels (`RepackedPlane`, disabled by `APEIRON_NQ_REPACK=0`). The fused Q8
+prologue (`prologue.rs`, disabled by `APEIRON_NQ_PROLOGUE=0`) reuses thread-local scratch across
+projections and fuses `s_pre` scaling, per-group `absmax`, power-of-two quantization, exact group
+code summation and 4-bit subset-sum `LutEntry` construction over 1,024-element (`NQ_ACT_GROUP`)
+L1-resident tiles. `code_select_32rows_entries_avx2` and the two-panel
+`code_select_64rows_entries_avx2` (`APEIRON_NQ_PAIR=0` selects 32 rows) fold 32 or 64 rows per
+LUT pass via `vpshufb` with zero overflow across 8-block (64-lookup) sub-runs. Shared-`V`
+`[q, k, v]` triples run one `V` stage and one combined `U` dispatch (`project_qkv_shared`), and
+single-column Q8 FFNs fuse `V_gate` + `V_up` into one dispatch and `U_gate` + `U_up` + `SwiGLU` +
+`down.s_pre` into a second (`project_ffn_q8_fused`, disabled by `APEIRON_NQ_FFN_FUSE=0`). Every
+fast path is bit-identical to its unfused per-row twin.
+
 ## The bound
 
 `project_q8` is not bit-identical to `project`: the int8 activation code is a rounding of the
@@ -225,6 +238,9 @@ route mix-up would leave it. On the production shapes the measured deviation is 
 | the pooled entries equal the per-column entries at `k = 1..256` | tested | `cargo test --lib --locked nq::tests` |
 | the blocked selector equals the per-row source at every block `0, 1…8, 13` | tested | `cargo test --lib --locked nq::tests` |
 | the equal-scale run fold equals the same per-row source at 32-block runs, a 19-block final run, a one-block remainder and a shorter length | tested | `cargo test --lib --locked nq::tests` |
+| the 32-row and 64-row repacked nibble-LUT kernels equal the per-row source across grouped and ungrouped scales, odd block counts and both exponent bases | tested | `cargo test --lib --locked nq::tests` |
+| the fused zero-allocation Q8 prologue equals the unfused pre-scale, quantizer and LUT builder bit for bit across ragged lengths, zero groups and overflow | tested | `cargo test --lib --locked nq::tests` |
+| shared-`V` `[q, k, v]` and fused single-column Q8 FFN equal their separate projections bit for bit | tested | `cargo test --lib --locked nq::tests` |
 | a packed prefill equals the per-column prefill, logits word for word | tested | `cargo test --lib --locked step::prefill_tests` |
 | the pack's stored bits equal the section payload | tested | `cargo test --lib --locked format::nq` |
 | a version-4 member binds to its layer's `q` and the shared block is stored once | tested | `cargo test --lib --locked format::nq` |

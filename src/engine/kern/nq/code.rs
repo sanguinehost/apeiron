@@ -1,8 +1,8 @@
 //! Q8 block activation reader and single-column AVX2 sign-dot kernels.
 
 #[cfg(target_arch = "x86_64")]
-use super::lut::code_select_32rows_repacked_avx2;
-use super::lut::{repack_enabled, CodeLut, NQ_LUT_ROWS};
+use super::lut::{code_select_32rows_repacked_avx2, code_select_64rows_repacked_avx2};
+use super::lut::{pair_enabled, repack_enabled, CodeLut, NQ_LUT_ROWS};
 #[cfg(target_arch = "x86_64")]
 use super::tile::{code_select_row_c_avx2, code_select_rows2_avx2};
 use crate::engine::chart::{quant_act_grouped, QuantAct};
@@ -274,6 +274,34 @@ impl<'a> CodeTerms<'a> {
         }
         #[cfg(not(target_arch = "x86_64"))]
         let _ = (panel, len, out);
+        false
+    }
+
+    /// Sixty-four quantized selections over two contiguous repacked panels (`2 * blocks * 128`
+    /// bytes), returning `true` when served by the AVX2 nibble-LUT pair kernel.
+    pub(super) fn selected_repacked_64(&self, panels: &[u8], len: usize, out: &mut [i64]) -> bool {
+        #[cfg(target_arch = "x86_64")]
+        if self.vector && len == self.n && out.len() >= 2 * NQ_LUT_ROWS && pair_enabled() {
+            if let Some(lut) = &self.lut {
+                // SAFETY: `vector` names AVX2; `lut` covers `len.div_ceil(32)` blocks;
+                // `code_select_64rows_repacked_avx2` checks panel/shift/output extents before any
+                // pointer read.
+                return unsafe {
+                    code_select_64rows_repacked_avx2(
+                        lut,
+                        &self.shift_vecs,
+                        self.e_min,
+                        panels,
+                        len,
+                        self.group,
+                        out,
+                    )
+                }
+                .is_some();
+            }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = (panels, len, out);
         false
     }
 

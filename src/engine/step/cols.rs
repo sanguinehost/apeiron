@@ -1055,6 +1055,13 @@ impl Engine {
         // tap is off: one dispatch folds both projections over the same column band and writes `h`
         // once, instead of gate, up and `swiglu_cols` over two full planes. Any refusal falls
         // through to the separate path below, which owns its values, order and errors.
+        if nq_ffn && tap.is_none() && xs.len() == 1 {
+            match self.nq_ffn_single(layer, n_ff, n_embd, &xs[0], mode) {
+                Ok(Some(y)) => return Ok(vec![y]),
+                Ok(None) => {}
+                Err(e) => return Err(e),
+            }
+        }
         if nq_ffn && tap.is_none() && xs.len() > 1 {
             match self.nq_ffn_swiglu_pooled(layer, n_ff, n_embd, xs, mode) {
                 Ok(Some(hs)) => {

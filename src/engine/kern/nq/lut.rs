@@ -45,6 +45,17 @@ pub(super) fn repack_enabled() -> bool {
     })
 }
 
+/// Whether the 64-row panel-pair kernel serves 32-row tiles: `APEIRON_NQ_PAIR`, default on
+/// (`"0"` falls back to two 32-row calls for a same-binary A/B comparison).
+pub(super) fn pair_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("APEIRON_NQ_PAIR")
+            .ok()
+            .is_none_or(|v| v.trim() != "0")
+    })
+}
+
 /// 32-row repacked sign plane: for each full panel `p` of 32 rows, each 32-element block `b`
 /// stores four 32-byte vectors `[byte_0(row 0..31), byte_1(row 0..31), byte_2(row 0..31),
 /// byte_3(row 0..31)]` (128 bytes per panel per block).
@@ -116,15 +127,33 @@ impl RepackedPlane {
         let panel_bytes = self.blocks * 128;
         Some(&self.bytes[p * panel_bytes..(p + 1) * panel_bytes])
     }
+
+    /// Contiguous bytes of the panel pair `p` (two panels, `2 * blocks * 128` bytes), or `None`
+    /// when the plane does not hold both.
+    #[inline]
+    pub(super) fn panel_pair(&self, p: usize) -> Option<&[u8]> {
+        if p.checked_add(1)? >= self.panels {
+            return None;
+        }
+        let pair_bytes = self.blocks * 128 * 2;
+        Some(&self.bytes[p * pair_bytes..(p + 1) * pair_bytes])
+    }
 }
 
 /// One 4-element group's 16-entry subset-sum LUT split into unsigned low bytes (`lo`) and signed
 /// high bytes (`hi`), 32-byte aligned so both 16-byte halves sit in one cache line.
 #[repr(C, align(32))]
-#[derive(Clone, Copy)]
-struct LutEntry {
-    lo: [u8; 16],
-    hi: [u8; 16],
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct LutEntry {
+    pub(super) lo: [u8; 16],
+    pub(super) hi: [u8; 16],
+}
+
+impl LutEntry {
+    pub(super) const ZERO: Self = Self {
+        lo: [0u8; 16],
+        hi: [0u8; 16],
+    };
 }
 
 /// Precomputed 4-bit subset-sum lookup tables for one activation column: 8 [`LutEntry`]s per
@@ -133,7 +162,6 @@ struct LutEntry {
 /// Memory footprint is `blocks * 256 = n * 8` bytes (16 KiB for `n = 2048`, 32 KiB for `n = 4096`).
 pub(super) struct CodeLut {
     entries: Vec<LutEntry>,
-    blocks: usize,
 }
 
 impl CodeLut {
@@ -155,7 +183,7 @@ impl CodeLut {
         };
         #[cfg(not(target_arch = "x86_64"))]
         let entries = build_lut_scalar(codes, blocks);
-        Some(Self { entries, blocks })
+        Some(Self { entries })
     }
 }
 
@@ -165,7 +193,7 @@ impl CodeLut {
     clippy::cast_sign_loss,
     reason = "s ∈ [-508, +508] splits exactly as s = 256 * (s >> 8) + (s & 0xFF)"
 )]
-fn build_lut_scalar(codes: &[i8], blocks: usize) -> Vec<LutEntry> {
+pub(super) fn build_lut_scalar(codes: &[i8], blocks: usize) -> Vec<LutEntry> {
     let mut entries = Vec::with_capacity(blocks * 8);
     let mut g = 0usize;
     let groups = blocks * 8;
@@ -370,56 +398,39 @@ unsafe fn flush_subrun_32(
     *acc3 = _mm256_add_epi32(*acc3, _mm256_sll_epi32(s3, sh));
 }
 
-/// Thirty-two quantized selections at once over one contiguous repacked panel (`blocks * 128`
-/// bytes) via 4-bit nibble lookup tables (`vpshufb`).
-///
-/// Exact over the [`super::code::CodeTerms`] domain: every output word equals
-/// [`super::code::code_select_rows_twin`] bit for bit.
-///
-/// # Complexity
-///
-/// `O(32·len)` terms: one sequential 32-byte load and two `vpshufb` pairs per 256 sign terms
-/// (~2.4 instructions per 32 terms), plus one flush every 8 blocks (8,192 sign terms).
+/// Fold one 32-row panel over blocks `[b0, b1)` into raw, unshifted `i32` selections.
 ///
 /// # Safety
 ///
-/// The host CPU supports AVX2; `lut` covers `len.div_ceil(32)` blocks built from the zero-padded
-/// codes; `shift_vecs` covers those blocks; `panel.len() >= blocks * 128`; `out.len() >= 32`;
-/// `group` is `1` or an aligned equal-scale run length; and the [`super::code::CodeTerms::new`]
-/// lane and total bounds hold.
+/// AVX2 is available; `b0 < b1 <= blocks`; `panel` covers `blocks · 128` bytes; `shift_vecs`
+/// covers `blocks`; and `lut` covers `blocks · 8` entries.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[inline]
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::cast_ptr_alignment,
-    reason = "the LUT, shifts, repacked panel and output are the 32-row kernel's input; the panel \
-              walk is one tile and splitting it would move its accumulator state"
+    reason = "the LUT, shifts, repacked panel and raw output are the 32-row tile's input; the \
+              block walk is one tile and splitting it would move its accumulator state"
 )]
-pub(super) unsafe fn code_select_32rows_repacked_avx2(
-    lut: &CodeLut,
+unsafe fn fold_32rows_range(
+    entries: &[LutEntry],
     shift_vecs: &[[i32; 8]],
-    e_min: u32,
     panel: &[u8],
-    len: usize,
+    blocks: usize,
     group: usize,
-    out: &mut [i64],
-) -> Option<()> {
-    let blocks = len.div_ceil(32);
-    if lut.blocks < blocks
-        || shift_vecs.len() < blocks
-        || panel.len() < blocks.checked_mul(128)?
-        || out.len() < NQ_LUT_ROWS
-    {
-        return None;
-    }
+    b0: usize,
+    b1: usize,
+    out: &mut [i32; NQ_LUT_ROWS],
+) {
     let mask_0f = _mm256_set1_epi8(0x0F);
     let mask_00ff = _mm256_set1_epi16(0x00FF);
     let mut acc0 = _mm256_setzero_si256();
     let mut acc1 = _mm256_setzero_si256();
     let mut acc2 = _mm256_setzero_si256();
     let mut acc3 = _mm256_setzero_si256();
-    let lut_ptr = lut.entries.as_ptr();
+    let lut_ptr = entries.as_ptr();
     let p_ptr = panel.as_ptr();
 
     let run = if group >= 2 && group <= blocks {
@@ -428,12 +439,16 @@ pub(super) unsafe fn code_select_32rows_repacked_avx2(
         1
     };
 
-    let mut b = 0usize;
-    while b < blocks {
-        // Equal-scale run length (1 when ungrouped). Split each run into sub-runs of at most 8
-        // blocks (64 lookups per row) so `acc_hi` (`i8`, step in `[-2, +1]`) stays within
-        // `[-128, +64]` and `acc_lo_e/o` (`u16`) stays within `[0, 16320]`.
-        let run_take = run.min(blocks - b);
+    let mut b = b0;
+    while b < b1 {
+        // The run containing `b`; a tile may start inside a run, in which case only the rest of
+        // that run has this shift.
+        let run_end = if run > 1 {
+            ((b / run) + 1) * run
+        } else {
+            b + 1
+        };
+        let run_take = run_end.min(b1) - b;
         let sh = _mm_cvtsi32_si128(shift_vecs[b][0]);
         let mut r_off = 0usize;
         while r_off < run_take {
@@ -444,8 +459,8 @@ pub(super) unsafe fn code_select_32rows_repacked_avx2(
             let mut k = 0usize;
             while k < sub {
                 let blk = b + r_off + k;
-                // SAFETY: `blk < blocks`, `p_ptr` covers `blocks * 128` bytes, and `lut_ptr`
-                // covers `blocks * 8` aligned `LutEntry`s.
+                // SAFETY: `blk < b1 <= blocks`, `p_ptr` covers `blocks * 128` bytes, and
+                // `lut_ptr` covers `blocks * 8` aligned `LutEntry`s.
                 unsafe {
                     let wp = p_ptr.add(blk * 128);
                     let lp = lut_ptr.add(blk * 8);
@@ -502,13 +517,87 @@ pub(super) unsafe fn code_select_32rows_repacked_avx2(
         b += run_take;
     }
 
-    let mut raw = [0i32; NQ_LUT_ROWS];
-    // SAFETY: `raw` is 32 `i32`s (128 bytes).
+    // SAFETY: `out` is 32 `i32`s (128 bytes); four unaligned stores cover it.
     unsafe {
-        _mm256_storeu_si256(raw.as_mut_ptr().cast::<__m256i>(), acc0);
-        _mm256_storeu_si256(raw.as_mut_ptr().add(8).cast::<__m256i>(), acc1);
-        _mm256_storeu_si256(raw.as_mut_ptr().add(16).cast::<__m256i>(), acc2);
-        _mm256_storeu_si256(raw.as_mut_ptr().add(24).cast::<__m256i>(), acc3);
+        _mm256_storeu_si256(out.as_mut_ptr().cast::<__m256i>(), acc0);
+        _mm256_storeu_si256(out.as_mut_ptr().add(8).cast::<__m256i>(), acc1);
+        _mm256_storeu_si256(out.as_mut_ptr().add(16).cast::<__m256i>(), acc2);
+        _mm256_storeu_si256(out.as_mut_ptr().add(24).cast::<__m256i>(), acc3);
+    }
+}
+
+/// Thirty-two quantized selections at once over one contiguous repacked panel (`blocks * 128`
+/// bytes) via 4-bit nibble lookup tables (`vpshufb`).
+///
+/// Exact over the [`super::code::CodeTerms`] domain: every output word equals
+/// [`super::code::code_select_rows_twin`] bit for bit.
+///
+/// # Complexity
+///
+/// `O(32·len)` terms: one sequential 32-byte load and two `vpshufb` pairs per 256 sign terms
+/// (~2.4 instructions per 32 terms), plus one flush every 8 blocks (8,192 sign terms).
+///
+/// # Safety
+///
+/// The host CPU supports AVX2; `lut` covers `len.div_ceil(32)` blocks built from the zero-padded
+/// codes; `shift_vecs` covers those blocks; `panel.len() >= blocks * 128`; `out.len() >= 32`;
+/// `group` is `1` or an aligned equal-scale run length; and the [`super::code::CodeTerms::new`]
+/// lane and total bounds hold.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_ptr_alignment,
+    reason = "the LUT, shifts, repacked panel and output are the 32-row kernel's input"
+)]
+pub(super) unsafe fn code_select_32rows_repacked_avx2(
+    lut: &CodeLut,
+    shift_vecs: &[[i32; 8]],
+    e_min: u32,
+    panel: &[u8],
+    len: usize,
+    group: usize,
+    out: &mut [i64],
+) -> Option<()> {
+    unsafe {
+        code_select_32rows_entries_avx2(&lut.entries, shift_vecs, e_min, panel, len, group, out)
+    }
+}
+
+/// Slice-backed entry of [`code_select_32rows_repacked_avx2`] for borrowed scratch LUTs.
+///
+/// # Safety
+///
+/// Same as [`code_select_32rows_repacked_avx2`].
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the LUT entries, shifts, repacked panel and output are the 32-row kernel's input"
+)]
+pub(super) unsafe fn code_select_32rows_entries_avx2(
+    entries: &[LutEntry],
+    shift_vecs: &[[i32; 8]],
+    e_min: u32,
+    panel: &[u8],
+    len: usize,
+    group: usize,
+    out: &mut [i64],
+) -> Option<()> {
+    let blocks = len.div_ceil(32);
+    if entries.len() < blocks.checked_mul(8)?
+        || shift_vecs.len() < blocks
+        || panel.len() < blocks.checked_mul(128)?
+        || out.len() < NQ_LUT_ROWS
+    {
+        return None;
+    }
+    let mut raw = [0i32; NQ_LUT_ROWS];
+    // SAFETY: the checks above give every load its blocks, and `raw` is 32 words.
+    unsafe {
+        fold_32rows_range(
+            entries, shift_vecs, panel, blocks, group, 0, blocks, &mut raw,
+        );
     }
     let mut r = 0usize;
     while r < NQ_LUT_ROWS {
@@ -516,4 +605,312 @@ pub(super) unsafe fn code_select_32rows_repacked_avx2(
         r += 1;
     }
     Some(())
+}
+
+/// Add the raw (unshifted) 32-row selections over blocks `[b0, b1)` to `out`.
+///
+/// The arithmetic is [`code_select_32rows_repacked_avx2`]'s over the same blocks; the caller
+/// applies the `e_min` shift and the `sum - 2·selected` sign fold once after every tile, so a
+/// block range can be summed across tiles without re-reading the LUT.
+///
+/// # Safety
+///
+/// AVX2 is available; `b0 < b1 <= blocks`; `panel` covers `blocks · 128` bytes; `shift_vecs`
+/// covers `blocks`; `lut` covers `blocks · 8` entries; and the [`super::code::CodeTerms::new`]
+/// lane bound holds.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[inline]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the LUT, shifts, panel, block range and output are one tile's input"
+)]
+unsafe fn fold_pair_range(
+    entries: &[LutEntry],
+    shift_vecs: &[[i32; 8]],
+    panels: &[u8],
+    blocks: usize,
+    group: usize,
+    b0: usize,
+    b1: usize,
+    out: &mut [i32; 2 * NQ_LUT_ROWS],
+) {
+    let mask_0f = _mm256_set1_epi8(0x0F);
+    let mask_00ff = _mm256_set1_epi16(0x00FF);
+    // Panel B starts one panel's bytes into the pair.
+    let a_ptr = panels.as_ptr();
+    let b_ptr = a_ptr.wrapping_add(blocks * 128);
+    let lut_ptr = entries.as_ptr();
+    let run = if group >= 2 && group <= blocks {
+        group
+    } else {
+        1
+    };
+    // The two panels' 32 output words are disjoint halves of `out`.
+    let (out_a, out_b) = out.split_at_mut(NQ_LUT_ROWS);
+
+    let mut b = b0;
+    while b < b1 {
+        let run_end = if run > 1 {
+            ((b / run) + 1) * run
+        } else {
+            b + 1
+        };
+        let run_take = run_end.min(b1) - b;
+        let sh = _mm_cvtsi32_si128(shift_vecs[b][0]);
+        let mut r_off = 0usize;
+        while r_off < run_take {
+            let sub = (run_take - r_off).min(8);
+            let mut a_lo_e = _mm256_setzero_si256();
+            let mut a_lo_o = _mm256_setzero_si256();
+            let mut a_hi = _mm256_setzero_si256();
+            let mut b_lo_e = _mm256_setzero_si256();
+            let mut b_lo_o = _mm256_setzero_si256();
+            let mut b_hi = _mm256_setzero_si256();
+            let mut k = 0usize;
+            while k < sub {
+                let blk = b + r_off + k;
+                // SAFETY: `blk < b1 <= blocks`; both panel pointers cover `blocks * 128` bytes
+                // and `lut_ptr` covers `blocks * 8` aligned `LutEntry`s.
+                unsafe {
+                    let wa = a_ptr.add(blk * 128);
+                    let wb = b_ptr.add(blk * 128);
+                    let lp = lut_ptr.add(blk * 8);
+                    // One `LutEntry` pair (low then high nibble) serves both panels: the table
+                    // load is shared, the two nibble extractions and four shuffles are not.
+                    let mut g = 0usize;
+                    while g < 4 {
+                        let ca = _mm256_loadu_si256(wa.add(g * 32).cast());
+                        let cb = _mm256_loadu_si256(wb.add(g * 32).cast());
+                        let ia = _mm256_and_si256(ca, mask_0f);
+                        let ib = _mm256_and_si256(cb, mask_0f);
+                        lut_pair_entry(
+                            lp.add(g * 2),
+                            ia,
+                            ib,
+                            mask_00ff,
+                            &mut a_lo_e,
+                            &mut a_lo_o,
+                            &mut a_hi,
+                            &mut b_lo_e,
+                            &mut b_lo_o,
+                            &mut b_hi,
+                        );
+                        let ia = _mm256_and_si256(_mm256_srli_epi16::<4>(ca), mask_0f);
+                        let ib = _mm256_and_si256(_mm256_srli_epi16::<4>(cb), mask_0f);
+                        lut_pair_entry(
+                            lp.add(g * 2 + 1),
+                            ia,
+                            ib,
+                            mask_00ff,
+                            &mut a_lo_e,
+                            &mut a_lo_o,
+                            &mut a_hi,
+                            &mut b_lo_e,
+                            &mut b_lo_o,
+                            &mut b_hi,
+                        );
+                        g += 1;
+                    }
+                }
+                k += 1;
+            }
+            // SAFETY: each half is 32 `i32`s.
+            unsafe {
+                flush_add_slice(a_lo_e, a_lo_o, a_hi, sh, out_a);
+                flush_add_slice(b_lo_e, b_lo_o, b_hi, sh, out_b);
+            }
+            r_off += sub;
+        }
+        b += run_take;
+    }
+}
+
+/// Apply one [`LutEntry`] to both panels' nibble indices and accumulate the 32-row selections.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[inline]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "two panels' indices and six accumulators against one shared table entry"
+)]
+unsafe fn lut_pair_entry(
+    lp: *const LutEntry,
+    ia: __m256i,
+    ib: __m256i,
+    mask_00ff: __m256i,
+    a_lo_e: &mut __m256i,
+    a_lo_o: &mut __m256i,
+    a_hi: &mut __m256i,
+    b_lo_e: &mut __m256i,
+    b_lo_o: &mut __m256i,
+    b_hi: &mut __m256i,
+) {
+    // SAFETY: `lp` points to a valid 32-byte aligned `LutEntry`.
+    let l = unsafe { _mm256_broadcastsi128_si256(_mm_load_si128((*lp).lo.as_ptr().cast())) };
+    let h = unsafe { _mm256_broadcastsi128_si256(_mm_load_si128((*lp).hi.as_ptr().cast())) };
+    let v = _mm256_shuffle_epi8(l, ia);
+    *a_hi = _mm256_add_epi8(*a_hi, _mm256_shuffle_epi8(h, ia));
+    *a_lo_e = _mm256_add_epi16(*a_lo_e, _mm256_and_si256(v, mask_00ff));
+    *a_lo_o = _mm256_add_epi16(*a_lo_o, _mm256_srli_epi16::<8>(v));
+    let v = _mm256_shuffle_epi8(l, ib);
+    *b_hi = _mm256_add_epi8(*b_hi, _mm256_shuffle_epi8(h, ib));
+    *b_lo_e = _mm256_add_epi16(*b_lo_e, _mm256_and_si256(v, mask_00ff));
+    *b_lo_o = _mm256_add_epi16(*b_lo_o, _mm256_srli_epi16::<8>(v));
+}
+
+/// Add one sub-run's 32 raw selections to `out`, shifted by `sh`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[inline]
+#[allow(
+    clippy::cast_ptr_alignment,
+    reason = "unaligned _mm256_loadu_si256 and _mm256_storeu_si256 accept any alignment"
+)]
+unsafe fn flush_add_slice(
+    acc_lo_e: __m256i,
+    acc_lo_o: __m256i,
+    acc_hi: __m256i,
+    sh: __m128i,
+    out: &mut [i32],
+) {
+    let lo_p = _mm256_unpacklo_epi16(acc_lo_e, acc_lo_o);
+    let hi_p = _mm256_unpackhi_epi16(acc_lo_e, acc_lo_o);
+    let h_lo = _mm256_cvtepi8_epi16(_mm256_castsi256_si128(acc_hi));
+    let h_hi = _mm256_cvtepi8_epi16(_mm256_extracti128_si256::<1>(acc_hi));
+    let s = [
+        _mm256_add_epi32(
+            _mm256_cvtepu16_epi32(_mm256_castsi256_si128(lo_p)),
+            _mm256_slli_epi32::<8>(_mm256_cvtepi16_epi32(_mm256_castsi256_si128(h_lo))),
+        ),
+        _mm256_add_epi32(
+            _mm256_cvtepu16_epi32(_mm256_castsi256_si128(hi_p)),
+            _mm256_slli_epi32::<8>(_mm256_cvtepi16_epi32(_mm256_extracti128_si256::<1>(h_lo))),
+        ),
+        _mm256_add_epi32(
+            _mm256_cvtepu16_epi32(_mm256_extracti128_si256::<1>(lo_p)),
+            _mm256_slli_epi32::<8>(_mm256_cvtepi16_epi32(_mm256_castsi256_si128(h_hi))),
+        ),
+        _mm256_add_epi32(
+            _mm256_cvtepu16_epi32(_mm256_extracti128_si256::<1>(hi_p)),
+            _mm256_slli_epi32::<8>(_mm256_cvtepi16_epi32(_mm256_extracti128_si256::<1>(h_hi))),
+        ),
+    ];
+    let mut i = 0usize;
+    while i < 4 {
+        // SAFETY: `out` is 32 `i32`s; each store covers 8 words.
+        unsafe {
+            let at = out.as_mut_ptr().add(i * 8).cast::<__m256i>();
+            let acc = _mm256_add_epi32(_mm256_loadu_si256(at), _mm256_sll_epi32(s[i], sh));
+            _mm256_storeu_si256(at, acc);
+        }
+        i += 1;
+    }
+}
+
+/// Sixty-four quantized selections at once over two contiguous repacked panels: the pair shares
+/// every [`LutEntry`] load across both panels, halving the table traffic of two 32-row calls.
+///
+/// Exact over the [`super::code::CodeTerms`] domain: every output word equals
+/// [`super::code::code_select_rows_twin`] bit for bit.
+///
+/// # Complexity
+///
+/// `O(64·len)` terms: eight LUT cache lines per block pair instead of sixteen, and one flush every
+/// 8 blocks.
+///
+/// # Safety
+///
+/// The host CPU supports AVX2; `lut` covers `len.div_ceil(32)` blocks built from the zero-padded
+/// codes; `shift_vecs` covers those blocks; `panels.len() >= 2 · blocks * 128`; `out.len() >= 64`;
+/// `group` is `1` or an aligned equal-scale run length; and the [`super::code::CodeTerms::new`]
+/// lane and total bounds hold.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::cast_ptr_alignment,
+    reason = "the LUT, shifts, two panels and output are the 64-row kernel's input"
+)]
+pub(super) unsafe fn code_select_64rows_repacked_avx2(
+    lut: &CodeLut,
+    shift_vecs: &[[i32; 8]],
+    e_min: u32,
+    panels: &[u8],
+    len: usize,
+    group: usize,
+    out: &mut [i64],
+) -> Option<()> {
+    unsafe {
+        code_select_64rows_entries_avx2(&lut.entries, shift_vecs, e_min, panels, len, group, out)
+    }
+}
+
+/// Slice-backed entry of [`code_select_64rows_repacked_avx2`] for borrowed scratch LUTs.
+///
+/// # Safety
+///
+/// Same as [`code_select_64rows_repacked_avx2`].
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the LUT entries, shifts, two panels and output are the 64-row kernel's input"
+)]
+pub(super) unsafe fn code_select_64rows_entries_avx2(
+    entries: &[LutEntry],
+    shift_vecs: &[[i32; 8]],
+    e_min: u32,
+    panels: &[u8],
+    len: usize,
+    group: usize,
+    out: &mut [i64],
+) -> Option<()> {
+    let blocks = len.div_ceil(32);
+    if entries.len() < blocks.checked_mul(8)?
+        || shift_vecs.len() < blocks
+        || panels.len() < blocks.checked_mul(128)?.checked_mul(2)?
+        || out.len() < 2 * NQ_LUT_ROWS
+    {
+        return None;
+    }
+    let mut raw = [0i32; 2 * NQ_LUT_ROWS];
+    // SAFETY: the checks above give every load its blocks, and `raw` is 64 words.
+    unsafe {
+        fold_pair_range(
+            entries, shift_vecs, panels, blocks, group, 0, blocks, &mut raw,
+        );
+    }
+    let mut r = 0usize;
+    while r < 2 * NQ_LUT_ROWS {
+        out[r] = i64::try_from(i128::from(raw[r]) << e_min).ok()?;
+        r += 1;
+    }
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_lut_avx2_equals_scalar() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let mut seed = 0x51A7_C0DE_1234_5678u64;
+        for blocks in [1usize, 3, 17, 32] {
+            let mut codes = vec![0i8; blocks * 32];
+            for c in &mut codes {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let v = i8::try_from(i32::try_from((seed >> 32) % 255).expect("small") - 127)
+                    .expect("code");
+                *c = v;
+            }
+            let want = build_lut_scalar(&codes, blocks);
+            // SAFETY: `std::is_x86_feature_detected!("avx2")` checked above and `codes.len() == blocks * 32`.
+            let got = unsafe { build_lut_avx2(&codes, blocks) };
+            assert_eq!(got, want, "blocks={blocks}");
+        }
+    }
 }

@@ -368,6 +368,66 @@ impl crate::engine::loader::Engine {
         }
     }
 
+    /// Fused single-column Q8 FFN (`gate` + `up` + `SwiGLU` + `down`) when all three linears are
+    /// fitted, returning `Ok(None)` when ineligible or refused so the caller's separate path owns
+    /// the fallback and refusal order.
+    pub(crate) fn nq_ffn_single(
+        &self,
+        layer: usize,
+        n_ff: usize,
+        n_embd: usize,
+        x: &[i64],
+        mode: crate::engine::KernelMode,
+    ) -> Result<Option<Vec<i64>>, crate::engine::StepError> {
+        if !matches!(mode, crate::engine::KernelMode::Q8Act) {
+            return Ok(None);
+        }
+        let gkey = TensorKey::blk(layer, 4);
+        let ukey = TensorKey::blk(layer, 5);
+        let dkey = TensorKey::blk(layer, 6);
+        let (Some(gate), Some(up), Some(down)) = (
+            self.nq_linear(gkey),
+            self.nq_linear(ukey),
+            self.nq_linear(dkey),
+        ) else {
+            return Ok(None);
+        };
+        let specs = [
+            (gkey, gate, n_ff, n_embd),
+            (ukey, up, n_ff, n_embd),
+            (dkey, down, n_embd, n_ff),
+        ];
+        let mut i = 0usize;
+        while i < 3 {
+            let (key, lin, eo, ei) = specs[i];
+            if lin.out() != eo || lin.inn() != ei {
+                return Err(crate::engine::StepError::BadShape {
+                    tensor: key.to_string(),
+                    dims: vec![
+                        u64::try_from(lin.out()).unwrap_or(u64::MAX),
+                        u64::try_from(lin.inn()).unwrap_or(u64::MAX),
+                    ],
+                    expected: vec![
+                        u64::try_from(eo).unwrap_or(u64::MAX),
+                        u64::try_from(ei).unwrap_or(u64::MAX),
+                    ],
+                });
+            }
+            i += 1;
+        }
+        match NqLinear::project_ffn_q8_fused(
+            gate,
+            up,
+            down,
+            x,
+            crate::engine::mixer::carrier_from_env(),
+        ) {
+            Ok(Some(y)) => Ok(Some(y)),
+            Ok(None) | Err(crate::engine::NqError::Overflow) => Ok(None),
+            Err(e) => Err(crate::engine::StepError::Nq(e)),
+        }
+    }
+
     /// The fitted linears' stored bytes and the dense weights they carry: the two terms of the
     /// pack's bits per weight.
     ///
