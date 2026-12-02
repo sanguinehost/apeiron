@@ -304,6 +304,70 @@ impl crate::engine::loader::Engine {
         ))
     }
 
+    /// Project `layer`'s `[q, k, v]` linears together when all three are fitted and `k`/`v` share
+    /// `q`'s `V` block (version-4 pack). Runs the shared `V` stage once and all three `U` stages
+    /// in one pool dispatch, returning `Ok(None)` when the layer is not a shared-`V` triple or
+    /// when a non-`Exact` reader overflows (leaving the caller's separate path to run its
+    /// per-linear fallback).
+    ///
+    /// # Errors
+    ///
+    /// [`crate::engine::StepError::BadShape`] on a shape mismatch and
+    /// [`crate::engine::StepError::Nq`] for any non-overflow refusal or `Exact` overflow.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "`q`, `k`, `v` are the QKV projections, `i` the projection index and `e` the refusal"
+    )]
+    pub(crate) fn nq_qkv_shared(
+        &self,
+        layer: usize,
+        outs: [usize; 3],
+        n_in: usize,
+        x: &[i64],
+        mode: crate::engine::KernelMode,
+    ) -> Result<Option<[Vec<i64>; 3]>, crate::engine::StepError> {
+        let keys = [
+            TensorKey::blk(layer, 0),
+            TensorKey::blk(layer, 1),
+            TensorKey::blk(layer, 2),
+        ];
+        let (Some(q), Some(k), Some(v)) = (
+            self.nq_linear(keys[0]),
+            self.nq_linear(keys[1]),
+            self.nq_linear(keys[2]),
+        ) else {
+            return Ok(None);
+        };
+        let lins = [q, k, v];
+        let mut i = 0usize;
+        while i < 3 {
+            if lins[i].out() != outs[i] || lins[i].inn() != n_in {
+                return Err(crate::engine::StepError::BadShape {
+                    tensor: keys[i].to_string(),
+                    dims: vec![
+                        u64::try_from(lins[i].out()).unwrap_or(u64::MAX),
+                        u64::try_from(lins[i].inn()).unwrap_or(u64::MAX),
+                    ],
+                    expected: vec![
+                        u64::try_from(outs[i]).unwrap_or(u64::MAX),
+                        u64::try_from(n_in).unwrap_or(u64::MAX),
+                    ],
+                });
+            }
+            i += 1;
+        }
+        match NqLinear::project_qkv_shared(q, k, v, x, mode) {
+            Ok(Some(res)) => Ok(Some(res)),
+            Ok(None) => Ok(None),
+            Err(crate::engine::NqError::Overflow)
+                if !matches!(mode, crate::engine::KernelMode::Exact) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(crate::engine::StepError::Nq(e)),
+        }
+    }
+
     /// The fitted linears' stored bytes and the dense weights they carry: the two terms of the
     /// pack's bits per weight.
     ///

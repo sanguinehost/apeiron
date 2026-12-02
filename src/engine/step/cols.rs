@@ -659,6 +659,22 @@ impl Engine {
             }
             pi += 1;
         }
+        if xs.len() == 1
+            && nq
+            && parts.len() == 3
+            && parts[0] == 0
+            && parts[1] == 1
+            && parts[2] == 2
+        {
+            if let Some(mut got) =
+                self.nq_qkv_shared(layer, [outs[0], outs[1], outs[2]], n_in, &xs[0], mode)?
+            {
+                let q = std::mem::take(&mut got[0]);
+                let k = std::mem::take(&mut got[1]);
+                let v = std::mem::take(&mut got[2]);
+                return Ok(vec![vec![q], vec![k], vec![v]]);
+            }
+        }
         if xs.len() == 1 && !nq {
             if let Some(li) = li {
                 let mut got = self.group_q8act_at(
