@@ -45,6 +45,21 @@ The GGUF carries its own tokenizer (`tokenizer.ggml.*`) and chat template
 (`tokenizer.chat_template`); `--tokenizer` and `--chat-template` are overrides for
 a skeleton that carries neither.
 
+`--context N` reserves at least N KV positions for each request; a value above the
+checkpoint's declared `*.context_length` is refused at startup, and a request whose
+prompt plus output exceeds the declaration gets HTTP 400. The state is allocated per
+request and released when the turn ends, so this is the dial for measuring a turn
+with the full context resident, not a persistent server-side cache.
+
+A published NanoQuant GGUF (`arelath/*-nanoquant-GGUF`) stores its factors inline and
+has no dense projection tensors. Import it once, then serve the GGUF/pack pair:
+
+```sh
+cd ..
+cargo build --release --locked --example nq_import
+target/release/examples/nq_import model.gguf model.nqp
+```
+
 The 0.6B NanoQuant fixture (a base checkpoint, for engine plumbing). It is the
 same reader without a `--tokenizer`, because the skeleton has the tables:
 

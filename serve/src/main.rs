@@ -88,6 +88,12 @@ struct Args {
     /// pinned capacity is what makes successive turns hit. The live state is allocated at this
     /// capacity too, so this is the memory dial.
     prefix_ctx: usize,
+    /// Reserve at least this many KV positions for every request, independent of the prompt. The
+    /// state is allocated at this capacity for the turn (owned, or the `--kv-file` extent) and
+    /// released when the turn ends; positions past the prompt are untouched. This is the M1 dial:
+    /// a turn can be measured with the full context resident. 0 keeps the request's own capacity.
+    /// A value above the model's declared context is refused at startup.
+    context: usize,
 }
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
@@ -110,6 +116,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         kv_block: 0,
         prefix_mb: 512,
         prefix_ctx: 0,
+        context: 0,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -139,6 +146,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--kv-block" => a.kv_block = val()?.parse()?,
             "--prefix-mb" => a.prefix_mb = val()?.parse()?,
             "--prefix-ctx" => a.prefix_ctx = val()?.parse()?,
+            "--context" => a.context = val()?.parse()?,
             "-h" | "--help" => {
                 println!(
                     "nq-serve --model <gguf> [--pack <nqp>] [--tokenizer <json>] \
@@ -146,7 +154,8 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
                      [--max-tokens 256] [--kernel q8act|exact] [--think] [--no-warmup] \
                      [--chat-template PATH] [--threads N] \
                      [--drop-system] [--stop-at-sentence] [--system TEXT] \
-                     [--kv-file PATH] [--kv-block N] [--prefix-mb N] [--prefix-ctx N]"
+                     [--kv-file PATH] [--kv-block N] [--prefix-mb N] [--prefix-ctx N] \
+                     [--context N]"
                 );
                 std::process::exit(0);
             }
@@ -208,6 +217,17 @@ fn run() -> Result<(), Box<dyn Error>> {
         engine.config.vocab_size,
         t0.elapsed().as_secs_f64()
     );
+    if args.context > 0 {
+        let declared = engine.config.context_length;
+        if declared != 0 && args.context > declared {
+            return Err(format!(
+                "--context {} is above the model's declared {} positions",
+                args.context, declared
+            )
+            .into());
+        }
+        eprintln!("context       reserve {} positions", args.context);
+    }
     if args.warmup {
         warm(&engine, &bpe, args.kernel, args.kv_file.as_deref())?;
     }
@@ -234,6 +254,18 @@ fn run() -> Result<(), Box<dyn Error>> {
                     args.prefix_mb
                 );
             }
+        }
+    }
+    // The auto pin above is the one `--prefix-ctx` value that can exceed a small checkpoint's
+    // declaration without being written on the command line.
+    if args.prefix_mb > 0 && args.prefix_ctx > 0 {
+        let declared = engine.config.context_length;
+        if declared != 0 && args.prefix_ctx > declared {
+            return Err(format!(
+                "prefix context {} is above the model's declared {} positions",
+                args.prefix_ctx, declared
+            )
+            .into());
         }
     }
     let listener = TcpListener::bind(&args.bind)?;
@@ -467,13 +499,18 @@ fn chat(
     // The KV state is allocated for prompt + output up front, so the served
     // ceiling is the smaller of the client's and `--max-tokens`.
     let cap = ids.len() + max_new + 8;
-    // A pinned prefix context gives every snapshot the capacity a longer turn needs, which is
-    // what lets a growing session hit; 0 keeps the request's own capacity.
-    let ctx = if args.prefix_mb > 0 && args.prefix_ctx > 0 {
-        cap.max(args.prefix_ctx)
-    } else {
-        cap
-    };
+    let ctx = context_capacity(cap, args.context, args.prefix_mb, args.prefix_ctx);
+    let declared = engine.config.context_length;
+    if declared != 0 && ctx > declared {
+        return write_error(
+            stream,
+            400,
+            &format!("the request needs {ctx} positions, above the model's declared {declared}"),
+        );
+    }
+    if ctx > cap {
+        eprintln!("request       reserve {ctx} positions");
+    }
 
     let id = format!("chatcmpl-{}-{}", epoch_secs(), std::process::id());
     let created = epoch_secs();
@@ -510,30 +547,28 @@ fn chat(
         Some(pair) => pair,
         None => {
             let st = match &args.kv_file {
-                Some(path) => engine.state_with_file(cap, path),
-                None => engine.state(cap),
+                Some(path) => engine.state_with_file(ctx, path),
+                None => engine.state(ctx),
             };
             let mut st = match st {
                 Ok(st) => st,
-                Err(e) => return write_error(stream, 500, &format!("state: {e}")),
+                Err(e) => {
+                    return write_engine_error(stream, want_stream, &format!("state: {e}"));
+                }
             };
             if args.kv_block > 0 {
                 if let Err(e) = st.kv.enable_block_index(args.kv_block) {
-                    return write_error(stream, 500, &format!("kv block index: {e:?}"));
+                    return write_engine_error(
+                        stream,
+                        want_stream,
+                        &format!("kv block index: {e:?}"),
+                    );
                 }
             }
             match engine.prefill_state(&mut st, &ids, args.kernel) {
                 Ok(t) => (st, t),
                 Err(e) => {
-                    if want_stream {
-                        let _ = write_sse(
-                            stream,
-                            &json!({"error": {"message": format!("prefill: {e}"), "type": "engine_error"}}),
-                        );
-                        let _ = stream.write_all(b"data: [DONE]\n\n");
-                        return Ok(());
-                    }
-                    return write_error(stream, 500, &format!("prefill: {e}"));
+                    return write_engine_error(stream, want_stream, &format!("prefill: {e}"));
                 }
             }
         }
@@ -541,7 +576,7 @@ fn chat(
     // The solved tail ran the full scan; decoding still takes the certificate index.
     if args.kv_block > 0 && !st.kv.has_block_index() {
         if let Err(e) = st.kv.enable_block_index(args.kv_block) {
-            return write_error(stream, 500, &format!("kv block index: {e:?}"));
+            return write_engine_error(stream, want_stream, &format!("kv block index: {e:?}"));
         }
     }
     let prefill = t0.elapsed().as_secs_f64();
@@ -746,6 +781,14 @@ fn with_tool_definitions(messages: &[Value], tools: &[Value]) -> Result<Vec<Valu
     let mut out = messages.to_vec();
     out.insert(at, json!({"role": "system", "content": content}));
     Ok(out)
+}
+
+/// The KV capacity one request allocates: its own prompt plus output, raised by a pinned prefix
+/// context and by `--context`. A reservation below the request's own capacity cannot shrink it, so
+/// a long prompt still fits. `--prefix-mb 0` disables the prefix pin, as it disables the cache.
+fn context_capacity(cap: usize, context: usize, prefix_mb: usize, prefix_ctx: usize) -> usize {
+    let pinned = if prefix_mb > 0 { prefix_ctx } else { 0 };
+    cap.max(pinned).max(context)
 }
 
 /// Flatten content parts to text and map OpenAI's `developer` role to `system`, which is what the
@@ -972,6 +1015,25 @@ fn write_sse(stream: &mut TcpStream, value: &Value) -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+/// Report a failure after the SSE headers are on the wire. A raw HTTP status written into an open
+/// event stream corrupts it; the protocol's error frame plus `[DONE]` is the shape the client
+/// parses.
+fn write_engine_error(
+    stream: &mut TcpStream,
+    want_stream: bool,
+    message: &str,
+) -> Result<(), Box<dyn Error>> {
+    if !want_stream {
+        return write_error(stream, 500, message);
+    }
+    write_sse(
+        stream,
+        &json!({"error": {"message": message, "type": "engine_error"}}),
+    )?;
+    stream.write_all(b"data: [DONE]\n\n")?;
+    Ok(())
+}
+
 fn status_text(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -1079,6 +1141,16 @@ mod tests {
             .unwrap()
             .contains("\"name\":\"read\""));
         assert_eq!(out[2]["content"], "add median");
+    }
+
+    #[test]
+    fn a_context_reservation_raises_the_state_capacity() {
+        assert_eq!(context_capacity(64, 0, 0, 0), 64);
+        assert_eq!(context_capacity(64, 32768, 0, 0), 32768);
+        assert_eq!(context_capacity(64, 0, 512, 2048), 2048);
+        assert_eq!(context_capacity(40000, 32768, 512, 2048), 40000);
+        // `--prefix-mb 0` disables the prefix pin, so its context does not allocate.
+        assert_eq!(context_capacity(64, 0, 0, 2048), 64);
     }
 
     #[test]
