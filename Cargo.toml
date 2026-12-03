@@ -140,6 +140,10 @@ name = "nq_fit"
 required-features = ["engine"]
 
 [[example]]
+name = "nq_import"
+required-features = ["engine"]
+
+[[example]]
 name = "nq_stats"
 required-features = ["engine"]
 
