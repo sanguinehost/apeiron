@@ -6,9 +6,9 @@ laptop. The laptop's `agent-guard` cap was below 1 GiB `MemAvailable` during the
 
 | log | command | result |
 | --- | --- | --- |
-| `gate-fmt.log` | `cargo fmt --all -- --check` | exit 0 |
-| `gate-serve-test.log` | `cd serve && cargo test --release --locked` | 30 passed |
-| `gate-serve-clippy.log` | `cd serve && cargo clippy --release --locked -- -D warnings` | exit 0 |
+| `gate-fmt3.log` | `cargo fmt --all -- --check` | exit 0 |
+| `gate-serve-test3.log` | `cd serve && cargo test --release --locked` | 30 passed |
+| `gate-serve-clippy3.log` | `cd serve && cargo clippy --release --locked -- -D warnings` | exit 0 |
 | `gate-import-test.log` | `cargo test --release --locked --example nq_import` | 2 passed |
 | `gate-import-clippy.log` | `cargo clippy --release --locked --example nq_import -- -D warnings -A dead_code` | exit 0 |
 | `gate-no-default3.log` | `cargo check --no-default-features --example nq_import -j 1` then `cargo check --no-default-features --examples -j 1` | first exit 101 (Cargo: target requires `engine`); second exit 101 on `examples/count_accept.rs` |
