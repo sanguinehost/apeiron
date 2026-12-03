@@ -236,7 +236,8 @@ pub enum SpecError {
     /// **[`Carrier::Q6`] is a TWO-PLANE chart (plane B: two words per 32-block) with a per-half
     /// int8 scale pair in the `dm` word, and only the fused folds read either.** Every other
     /// emitter would read the `dm` upper half as an f16 `lo` and drop the two high bits of every
-    /// code. Same axes and the same single legal fold as [`SpecError::Q5NeedsFusedFold`].
+    /// code. Same axes as [`SpecError::Q5NeedsFusedFold`], except that the two-level face is
+    /// legal: it keeps the two-plane code and moves the scale pair into the `sub` words.
     Q6NeedsFusedFold {
         /// The axis that could not be honoured.
         axis: &'static str,
@@ -303,10 +304,10 @@ a plausible Q4. Q5 needs a Fusion::ActQ/Fusion::Norm fold on ScaleFace::Dm32, no
             ),
             SpecError::Q6NeedsFusedFold { axis } => write!(
                 f,
-                "Carrier::Q6 is a two-plane chart with an (sc_a, sc_b) dm word and only the fused \
-folds read them, so the `{axis}` axis cannot be honoured — this emitter would drop the two high \
+                "Carrier::Q6 is a two-plane chart with an (sc_a, sc_b) scale pair and only the fused \
+folds read it, so the `{axis}` axis cannot be honoured — this emitter would drop the two high \
 bits of every code and misread the scales. Q6 needs a Fusion::ActQ/Fusion::Norm fold on \
-ScaleFace::Dm32, no experts."
+ScaleFace::Dm32 or TwoLevel, no experts."
             ),
         }
     }
@@ -563,9 +564,16 @@ impl GemvSpec {
         // Q5's high bit lives in a plane only the fused folds read; every other emitter would serve
         // the low four bits of every weight (a plausible Q4). Name the axis, as the MoE rule does.
         if matches!(self.carrier, Carrier::Q5 | Carrier::Q6) {
+            // Q6's two-level face keeps the two-plane code and re-lays the `(sc_a, sc_b)` pair in
+            // the `sub` words, so the fused fold decodes it; the superblock face has no plane-B
+            // word. Q5 has no two-level face.
+            let scale_ok = match self.carrier {
+                Carrier::Q5 => self.scale == ScaleFace::Dm32,
+                _ => matches!(self.scale, ScaleFace::Dm32 | ScaleFace::TwoLevel),
+            };
             let axis = if self.experts.is_some() {
                 Some("experts")
-            } else if self.scale != ScaleFace::Dm32 {
+            } else if !scale_ok {
                 Some("scale")
             } else if matches!(self.fusion, Fusion::None) {
                 Some("fusion")
@@ -940,10 +948,15 @@ mod tests {
             moe.legalize(896),
             Err(SpecError::Q6NeedsFusedFold { axis: "experts" })
         );
+        // the two-level face keeps plane B and moves the scale pair into `sub`
         let mut tl = GemvSpec::decode(Carrier::Q6, true).fused(Fusion::ActQ(ActQ::Copy));
         tl.scale = ScaleFace::TwoLevel;
+        assert!(tl.legalize(896).is_ok());
+        // the superblock face has no plane-B word
+        let mut sb = GemvSpec::decode(Carrier::Q6, true).fused(Fusion::ActQ(ActQ::Copy));
+        sb.scale = ScaleFace::Superblock;
         assert_eq!(
-            tl.legalize(896),
+            sb.legalize(896),
             Err(SpecError::Q6NeedsFusedFold { axis: "scale" })
         );
     }

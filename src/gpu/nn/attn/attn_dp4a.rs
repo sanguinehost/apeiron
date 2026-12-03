@@ -270,11 +270,6 @@ bits of every weight"
         // `two_level_face_reconstructs_llama_cpp_scales_exactly` decodes the real buffer and
         // `two_level_gpu_chart_is_a_permutation_of_the_row_chart` pins the pairing.
         let two_level = scale.sup_off != 0;
-        assert!(
-            !(q6 && two_level),
-            "Carrier::Q6 stores its block scales (sc_a, sc_b) in the single-level dm word; the \
-two-level face has no such word"
-        );
         let dm = scale.dm;
         let (csh, rhalf, cmrow) = if two_level {
             let u = self.uint;
@@ -364,12 +359,7 @@ two-level face has no such word"
                 let sidx = kb.iadd(bm, rhalf);
                 let word = kb.load_u(dm, sidx);
                 let half = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[word, csh]);
-                let cff = kb.cu(0xff);
-                let dc = kb.e(OP_BITWISE_AND, u, &[half, cff]);
-                let c8 = kb.cu(8);
-                let hi = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
-                let mc = kb.e(OP_BITWISE_AND, u, &[hi, cff]);
-                // the super-block's f16 (d, dmin), one load per eight blocks
+                // the super-block's f16 pair, one load per eight blocks
                 let c3 = kb.cu(3);
                 let sb = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[b, c3]);
                 let sbm = kb.imul(sb, cm);
@@ -380,18 +370,42 @@ two-level face has no such word"
                 let g = kb.glsl;
                 let unp = kb.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, supw]);
                 let f = kb.float;
-                let ds = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
-                let dms = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
-                let dcf = kb.e(OP_CONVERT_U_TO_F, f, &[dc]);
-                let mcf = kb.e(OP_CONVERT_U_TO_F, f, &[mc]);
-                // `dm` holds `f16(d·code)` and `-f16(dmin·code)`; quantise the same product so the
-                // compressed face reproduces the single-level one bit for bit.
-                let dprod = kb.fmul(ds, dcf);
-                let dv = kb.e(OP_QUANTIZE_TO_F16, f, &[dprod]);
-                let mprod = kb.fmul(dms, mcf);
-                let mq = kb.e(OP_QUANTIZE_TO_F16, f, &[mprod]);
-                let mv = kb.e(OP_FNEG, f, &[mq]);
-                (dv, mv)
+                if q6 {
+                    // `Carrier::Q6`: the 16-bit half is `(sc_a, sc_b)`, folded into the integer
+                    // dot by the inner loop; sup's low half is the checkpoint's f16 `d`, so no
+                    // product is formed or rounded.
+                    dmw_q6 = half;
+                    (kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]), 0)
+                } else {
+                    let cff = kb.cu(0xff);
+                    let dc = kb.e(OP_BITWISE_AND, u, &[half, cff]);
+                    let c8 = kb.cu(8);
+                    let hi = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
+                    let mc = kb.e(OP_BITWISE_AND, u, &[hi, cff]);
+                    let ds = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
+                    let dms = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
+                    let dcf = kb.e(OP_CONVERT_U_TO_F, f, &[dc]);
+                    let mcf = kb.e(OP_CONVERT_U_TO_F, f, &[mc]);
+                    // `dm` holds `f16(d·code)` and `-f16(dmin·code)` on the single-level face;
+                    // quantise the same product so the compressed face reproduces it bit for bit.
+                    // `DEC_TLI=1` rounds through the f32 mantissa on the full-rate ALU pipe
+                    // instead of `OpQuantizeToF16` on the quarter-rate F2F unit (see `f16_round`).
+                    let intq = crate::gpu::nn::norm::dec_tli();
+                    let dprod = kb.fmul(ds, dcf);
+                    let dv = if intq {
+                        kb.f16_round(dprod)
+                    } else {
+                        kb.e(OP_QUANTIZE_TO_F16, f, &[dprod])
+                    };
+                    let mprod = kb.fmul(dms, mcf);
+                    let mq = if intq {
+                        kb.f16_round(mprod)
+                    } else {
+                        kb.e(OP_QUANTIZE_TO_F16, f, &[mprod])
+                    };
+                    let mv = kb.e(OP_FNEG, f, &[mq]);
+                    (dv, mv)
+                }
             } else {
                 let bm = kb.imul(b, cm);
                 let dmidx = kb.iadd(bm, r);
@@ -457,8 +471,9 @@ two-level face has no such word"
                 let wword = kb.load_u(w, widx);
                 // Q6: the block's two plane-B words sit at `plane_b_off + (2b + wi)·m + r`; chart
                 // word `cj` reads `wi = cj >> 1`. The int8 sub-block scale for this `cj` is
-                // `sc_a` (dm bits 16..23, cj 0..1) or `sc_b` (bits 24..31, cj 2..3), sign-extended
-                // by `(x ^ 0x80) - 0x80`.
+                // `sc_a` (cj 0..1) or `sc_b` (cj 2..3), sign-extended by `(x ^ 0x80) - 0x80`. On
+                // the single-level face the pair is dm bits 16..31; on the two-level face it is
+                // the 16-bit sub half, so the shift starts at 0.
                 let (bw6, sc6) = if q6 {
                     let u = kb.uint;
                     let c1 = kb.cu(1);
@@ -473,7 +488,7 @@ two-level face has no such word"
                     let bw = kb.load_u(w, bi);
                     let c8 = kb.cu(8);
                     let sh8 = kb.imul(wi, c8);
-                    let c16 = kb.cu(16);
+                    let c16 = kb.cu(if two_level { 0 } else { 16 });
                     let shs = kb.iadd(sh8, c16);
                     let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[dmw_q6, shs]);
                     let cff = kb.cu(0xff);

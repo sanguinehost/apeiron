@@ -97,10 +97,13 @@ pub unsafe fn upload_embed(
     c: &LayerCfg,
     vocab: usize,
 ) -> Result<(Handle, Handle), String> {
-    upload_rows(g, gguf, "token_embd.weight", c, vocab, c.head_carrier())
+    let p = upload_rows(g, gguf, "token_embd.weight", c, vocab, c.head_carrier())?;
+    Ok((p.0, p.1))
 }
 
-/// The LM head chart: its own `output.weight` when present, else the embedding chart (tied).
+/// The LM head chart: its own `output.weight` when present, else the embedding chart (tied). The
+/// third handle is the chart's two-level scale face when the packer built one (`Carrier::Q6`),
+/// which decode binds in place of the single-level `dm`; the tied embedding is Q8 and has none.
 ///
 /// # Safety
 /// Vulkan buffer creation and upload.
@@ -110,11 +113,11 @@ pub unsafe fn upload_lm_head(
     c: &LayerCfg,
     vocab: usize,
     embed: (Handle, Handle),
-) -> Result<(Handle, Handle), String> {
+) -> Result<(Handle, Handle, Option<Handle>), String> {
     if gguf.header.tensor("output.weight").is_some() {
         upload_rows(g, gguf, "output.weight", c, vocab, c.lm)
     } else {
-        Ok(embed)
+        Ok((embed.0, embed.1, None))
     }
 }
 
@@ -125,7 +128,7 @@ unsafe fn upload_rows(
     c: &LayerCfg,
     vocab: usize,
     carrier: Carrier,
-) -> Result<(Handle, Handle), String> {
+) -> Result<(Handle, Handle, Option<Handle>), String> {
     let k = c.hidden as usize;
     if carrier == Carrier::Q6 {
         let t = gguf
@@ -140,11 +143,12 @@ k % 256 == 0"
         }
         let raw = gguf.tensor_bytes(t).map_err(|e| format!("{name}: {e:?}"))?;
         let p = pack_q6_k_raw(&raw, vocab, k).map_err(|e| format!("{name}: {e:?}"))?;
-        return Ok((g.up_u32(&p.words), g.up_u32(&p.dm)));
+        let tl = super::pack::tl_face(&p).then(|| g.up_u32(&p.tldm));
+        return Ok((g.up_u32(&p.words), g.up_u32(&p.dm), tl));
     }
     let rows = dequant_rows(gguf, name, 0, vocab)?;
     let p = pack_proj_f32(carrier, &[&rows], k, false);
-    Ok((g.up_u32(&p.words), g.up_u32(&p.dm)))
+    Ok((g.up_u32(&p.words), g.up_u32(&p.dm), None))
 }
 
 /// The output RMSNorm gain as f32.

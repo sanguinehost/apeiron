@@ -28,7 +28,8 @@ std::thread_local! {
 }
 
 /// The scale face and buffer a projection's decode binds: the two-level face when the packer built
-/// one (`DEC_TL`, raw Q4_K groups), else the single-level `dm` it has always bound.
+/// one (raw Q4_K groups under `DEC_TL`, every raw Q6_K group), else the single-level `dm` it has
+/// always bound.
 fn proj_scale(tl: Option<Handle>, dm: Handle) -> (Handle, ScaleFace) {
     match tl {
         Some(t) => (t, ScaleFace::TwoLevel),
@@ -345,11 +346,10 @@ pub(crate) unsafe fn make_actq_gemv_segs(
     scale: ScaleFace,
     force_segs: Option<u32>,
 ) -> Gemv {
-    const FWG: u32 = 256; // gemv_actq forces LocalSize 256 (the shared quantize tree)
-                          // THE POINT OF THE SPEC: this sibling now resolves through the SAME policy `make_gemv` does.
-                          // `results/shape-derived-gemv.md` found the coop rule wired into `make_gemv` alone while
-                          // `actqfuse` routed `ffn_down` here — one policy, two dispatchers, and the shape the policy
-                          // targeted flowed through the one without it.
+    // THE POINT OF THE SPEC: this sibling now resolves through the SAME policy `make_gemv` does.
+    // `results/shape-derived-gemv.md` found the coop rule wired into `make_gemv` alone while
+    // `actqfuse` routed `ffn_down` here — one policy, two dispatchers, and the shape the policy
+    // targeted flowed through the one without it.
     let mut spec = resolve_decode(
         g,
         GemvSpec::decode(carrier, true).fused(Fusion::ActQ(act)),
@@ -393,8 +393,10 @@ pub(crate) unsafe fn make_actq_gemv_segs(
         }
     }
     let (layout, dset) = g.vk.ssbo_set(&bufs);
+    // rows per workgroup of the emitted kernel — the grid must be its divisor, exactly
+    let wg = crate::gpu::nn::ACTQ_WG;
     let spv = spec
-        .emit(m, k, FWG)
+        .emit(m, k, wg)
         .unwrap_or_else(|e| panic!("illegal actq gemv spec at {m}x{k}: {e}"));
     crate::gpu::nn::pdl_clear();
     let pipe = g.vk.pipeline(&spv, layout);
@@ -402,7 +404,7 @@ pub(crate) unsafe fn make_actq_gemv_segs(
         pipe,
         layout,
         dset,
-        groups: spec.groups(m, FWG),
+        groups: spec.groups(m, wg),
         stage2: None,
         segs: s,
         bytes: spec.chart_bytes(m, k),

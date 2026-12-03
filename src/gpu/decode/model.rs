@@ -134,7 +134,14 @@ impl GpuDecode {
                 }
                 let prefill = if maxb > 0 {
                     Some(PrefillStack::build(
-                        &g, &c, vocab, &weights, embed, lm, final_norm, maxb,
+                        &g,
+                        &c,
+                        vocab,
+                        &weights,
+                        embed,
+                        (lm.0, lm.1),
+                        final_norm,
+                        maxb,
                     )?)
                 } else {
                     None
@@ -151,8 +158,14 @@ impl GpuDecode {
                 let final_rms_f32 = final_norm_step(&g, &c, &st, &sc, final_norm, hid_buf, None);
                 // A native Q6 head is a fused `ActQ::Copy` gemv on the final norm's f32 row:
                 // `GemvSpec::legalize` refuses `(Q6, Fusion::None)` because only the fused folds
-                // thread the two-plane code and the per-half `dm` scale. Every other carrier keeps
-                // the bare chart gemv, bit-identical to the path the 0.5B gate measures.
+                // thread the two-plane code and the per-half scale. Every other carrier keeps
+                // the bare chart gemv, bit-identical to the path the 0.5B gate measures. The Q6
+                // packer builds the two-level face (`(sc_a, sc_b)` per block, f16 `d` per
+                // super-block), so the head reads 2.5 B per 32-block instead of 4.
+                let (lm_dm, lm_face) = match lm.2 {
+                    Some(t) => (t, ScaleFace::TwoLevel),
+                    None => (lm.1, ScaleFace::Dm32),
+                };
                 let lm_head = Node::Gemv(if c.lm == Carrier::Q6 {
                     // One segment: the head is terminal, `logits` is one row, and no norm node
                     // follows to fold split-K partials.
@@ -160,14 +173,14 @@ impl GpuDecode {
                         &g,
                         c.lm,
                         lm.0,
-                        lm.1,
+                        lm_dm,
                         hid_buf,
                         logits,
                         vocab,
                         hidden,
                         ActQ::Copy,
                         None,
-                        ScaleFace::Dm32,
+                        lm_face,
                         Some(1),
                     )
                 } else {
@@ -175,7 +188,7 @@ impl GpuDecode {
                         &g,
                         c.lm,
                         lm.0,
-                        lm.1,
+                        lm_dm,
                         xq,
                         (xs, sxb),
                         logits,
