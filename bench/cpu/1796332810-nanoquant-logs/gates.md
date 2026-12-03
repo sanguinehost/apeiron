@@ -19,3 +19,23 @@ run in this receipt. The `gate-no-default3.log` shows that `nq_import` is no lon
 error: the explicit request is refused by its `required-features = ["engine"]` declaration, and
 the `--examples` run stops on the pre-existing `count_accept` example, which has no
 `[[example]]` table.
+
+## KV carrier change
+
+The `--kv-carrier` change reran the serve gate on the same box:
+
+| log | command | result |
+| --- | --- | --- |
+| `gate-kv-fmt.log` | `cargo fmt --all -- --check` | exit 0 |
+| `gate-kv-test.log` | `cd serve && cargo test --release --locked` | 31 passed |
+| `gate-kv-clippy.log` | `cd serve && cargo clippy --release --locked -- -D warnings` | exit 0 |
+| `gate-kv-build.log` | `cd serve && cargo build --release --locked` | exit 0; `nq-serve` sha256 `b1a2bb54…` |
+
+The final parser refactor reran the same gate on the same box:
+
+| log | command | result |
+| --- | --- | --- |
+| `gate-kv2-fmt.log` | `cargo fmt --all -- --check` | exit 0 |
+| `gate-kv2-test.log` | `cd serve && cargo test --release --locked` | 31 passed |
+| `gate-kv2-clippy.log` | `cd serve && cargo clippy --release --locked -- -D warnings` | exit 0 |
+| `gate-kv2-build.log` | `cd serve && cargo build --release --locked` | exit 0; `nq-serve` sha256 `455310c8…` |

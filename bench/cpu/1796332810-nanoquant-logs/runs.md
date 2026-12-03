@@ -41,3 +41,35 @@ The pre-run logs:
 
 `r1-qwen8b.rss` samples the server through both requests; the Lin-only peak is the first 50
 samples, the two-request peak is the whole file.
+
+## I8 gameplay runs
+
+All servers used `/tmp/opencode/nq-serve-i8`
+(`b1a2bb5404a8d8f0b87bf6633665d7df0127015ce59bea05678b2a93e346fc2b`, `binaries.log`), three
+threads on CPUs 0–2, `nice 10`, `--prefix-mb 64 --prefix-ctx 512 --context 512`:
+
+| log | model | carrier | request | port |
+| --- | --- | --- | --- | ---: |
+| `i8-llama1b-system-warm.log` | Llama-3.2-1B | i8 | `warm-llama1b-system.json`, then `lin-llama1b.json` | 8178 |
+| `i8-warm-round-{1,2,3}.log` | Llama-3.2-1B | i8 | `warm-llama1b-system.json`, then `lin-llama1b.json` | 8184 |
+| `i8-llama1b-512.log` | Llama-3.2-1B | i8 | `lin-llama1b.json`, then `i8-llama1b-turn2.json` | 8174 |
+| `f32-llama1b-512.log` | Llama-3.2-1B | f32 | `lin-llama1b.json`, then `f32-llama1b-turn2.json` | 8175 |
+| `i8-nq8b-skeleton.log` | Qwen3-8B skeleton + pack | i8 | `i8-nq8b-1tok.json` (1 token) | 8179 |
+
+The 8B server ran
+
+```sh
+/tmp/opencode/nq-serve-i8 \
+  --model /home/lucas/models/arelath/nq8b-nq/skeleton.gguf \
+  --pack /home/lucas/models/arelath/nq8b-nq/qwen3-8b-nanoquant.nqp \
+  --bind 127.0.0.1:8179 --model-name lin --max-tokens 32 --threads 3 \
+  --prefix-mb 64 --prefix-ctx 512 --context 512 --kv-carrier i8 --no-warmup
+```
+
+so its 19.624 s prefill also paid the first `f16_tiles` build and cold page faults. The 1B turn 2
+requests embed the turn-1 assistant text from the matching `*-turn1.stream.json`; the 8B request is
+the Lin turn with `max_tokens: 1`. Every streamed request used
+`python3 stream_turn.py 127.0.0.1 <port> <request>.json`, including `i8-nq8b-1tok.json`; the 1B
+system warm used the non-streaming `http.client` snippet in the receipt. `skeleton-start.log` is
+the startup-only run of the 8B skeleton pair on port 8176 with `--prefix-mb 0 --max-tokens 1
+--no-warmup`, stopped once `listening` printed.

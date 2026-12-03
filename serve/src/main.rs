@@ -94,9 +94,19 @@ struct Args {
     /// a turn can be measured with the full context resident. 0 keeps the request's own capacity.
     /// A value above the model's declared context is refused at startup.
     context: usize,
+    /// Numerical carrier of the owned KV cache: `i8` (the serving default), `f16`, `f32` or
+    /// `q32`. `i8` stores one signed code per component and one binary32 scale per row, about
+    /// 3.8× smaller than `f32`; `f16` is the half-width carrier. The engine dial is
+    /// `APEIRON_KV_CARRIER`; this flag sets it before the first allocation so the prefix pin and
+    /// the live state agree. `--kv-file` supports only `q32`/`f32` and refuses the other values.
+    kv_carrier: String,
 }
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from<I: IntoIterator<Item = String>>(args: I) -> Result<Args, Box<dyn Error>> {
     let mut a = Args {
         model: String::new(),
         pack: None,
@@ -117,8 +127,9 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         prefix_mb: 512,
         prefix_ctx: 0,
         context: 0,
+        kv_carrier: "i8".to_string(),
     };
-    let mut it = std::env::args().skip(1);
+    let mut it = args.into_iter();
     while let Some(flag) = it.next() {
         let mut val = || it.next().ok_or_else(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -147,6 +158,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--prefix-mb" => a.prefix_mb = val()?.parse()?,
             "--prefix-ctx" => a.prefix_ctx = val()?.parse()?,
             "--context" => a.context = val()?.parse()?,
+            "--kv-carrier" => a.kv_carrier = val()?,
             "-h" | "--help" => {
                 println!(
                     "nq-serve --model <gguf> [--pack <nqp>] [--tokenizer <json>] \
@@ -155,7 +167,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
                      [--chat-template PATH] [--threads N] \
                      [--drop-system] [--stop-at-sentence] [--system TEXT] \
                      [--kv-file PATH] [--kv-block N] [--prefix-mb N] [--prefix-ctx N] \
-                     [--context N]"
+                     [--context N] [--kv-carrier i8|f16|f32|q32]"
                 );
                 std::process::exit(0);
             }
@@ -171,7 +183,22 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     if a.threads == Some(0) {
         return Err("--threads must be positive".into());
     }
+    check_kv_carrier(&a.kv_carrier, a.kv_file.as_deref())?;
     Ok(a)
+}
+
+/// Refuse an unknown KV carrier, and an `i8`/`f16` carrier on the file-backed path, which only
+/// implements the Q32.32 and binary32 planes.
+fn check_kv_carrier(carrier: &str, kv_file: Option<&str>) -> Result<(), String> {
+    if !matches!(carrier, "i8" | "f16" | "f32" | "q32") {
+        return Err(format!("--kv-carrier is i8|f16|f32|q32, got {carrier:?}"));
+    }
+    if kv_file.is_some() && !matches!(carrier, "f32" | "q32") {
+        return Err(format!(
+            "--kv-file supports q32|f32, not {carrier}; use an owned cache for {carrier}"
+        ));
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -190,6 +217,15 @@ fn run() -> Result<(), Box<dyn Error>> {
     // dial the engine already exposes, so the flag does not add a second threading path.
     if let Some(n) = args.threads {
         std::env::set_var("APEIRON_THREADS", n.to_string());
+    }
+    // The engine reads the carrier once, at the first `KvState` allocation. Set both dials here:
+    // the KV dial for owned states and the older F32 dial for the file-backed path.
+    std::env::set_var("APEIRON_KV_CARRIER", &args.kv_carrier);
+    if matches!(args.kv_carrier.as_str(), "q32" | "f32") {
+        std::env::set_var(
+            "APEIRON_F32_CARRIER",
+            if args.kv_carrier == "q32" { "0" } else { "1" },
+        );
     }
     let chat = template::resolve(
         &args.model,
@@ -217,6 +253,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         engine.config.vocab_size,
         t0.elapsed().as_secs_f64()
     );
+    match engine.decode_state(1) {
+        Ok(kv) => {
+            let per = kv.bytes_per_position();
+            eprintln!(
+                "kv            {} {} B/position, {} MiB at 2048",
+                args.kv_carrier,
+                per,
+                per.saturating_mul(2048) / (1024 * 1024)
+            );
+        }
+        Err(e) => eprintln!("kv            {} (no state): {e}", args.kv_carrier),
+    }
     if args.context > 0 {
         let declared = engine.config.context_length;
         if declared != 0 && args.context > declared {
@@ -1142,6 +1190,36 @@ mod tests {
         assert_eq!(context_capacity(40000, 32768, 512, 2048), 40000);
         // `--prefix-mb 0` disables the prefix pin, so its context does not allocate.
         assert_eq!(context_capacity(64, 0, 0, 2048), 64);
+    }
+
+    #[test]
+    fn the_kv_carrier_is_validated_by_the_real_parser() {
+        let model = ["--model".to_string(), "m.gguf".to_string()];
+        let default = parse_args_from(model.clone().into_iter()).unwrap();
+        assert_eq!(default.kv_carrier, "i8");
+
+        let unknown = ["--model", "m.gguf", "--kv-carrier", "bf16"];
+        let e = parse_args_from(unknown.map(String::from).into_iter())
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("i8|f16|f32|q32"));
+
+        let file_default = ["--model", "m.gguf", "--kv-file", "/tmp/kv"];
+        let e = parse_args_from(file_default.map(String::from).into_iter())
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("--kv-file supports q32|f32"));
+
+        let file_q32 = [
+            "--model",
+            "m.gguf",
+            "--kv-file",
+            "/tmp/kv",
+            "--kv-carrier",
+            "q32",
+        ];
+        let a = parse_args_from(file_q32.map(String::from).into_iter()).unwrap();
+        assert_eq!(a.kv_carrier, "q32");
     }
 
     #[test]
