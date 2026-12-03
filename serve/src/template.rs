@@ -152,8 +152,8 @@ fn template_value(value: &Value) -> Option<String> {
 ///
 /// The context carries the keys the common templates read: `messages`,
 /// `add_generation_prompt`, `enable_thinking` (the `--think` dial), the checkpoint's own
-/// `bos_token`/`eos_token`, and an empty `tools`. The model's own template decides whether any of
-/// them is used.
+/// `bos_token`/`eos_token`, and `tools` set to `null`. The model's own template decides whether
+/// any of them is used.
 pub fn render(chat: &Chat, messages: &[Value], think: bool) -> Result<String, String> {
     let mut env = Environment::new();
     // Checkpoint templates are written for Python's Jinja: `startswith`, `lstrip`, `split` and
@@ -173,7 +173,10 @@ pub fn render(chat: &Chat, messages: &[Value], think: bool) -> Result<String, St
             "enable_thinking": think,
             "bos_token": chat.bos,
             "eos_token": chat.eos,
-            "tools": [],
+            // `null`, not `[]`: a template that tests `tools is not none` (the Llama 3.2
+            // function-call variant) must not emit its tool preamble for a request with no
+            // tools. The listener renders request tools into a system message instead.
+            "tools": Value::Null,
         }))
         .map_err(|e| format!("chat template: {e}"))
 }
@@ -335,6 +338,18 @@ mod tests {
             "<|start_header_id|>user<|end_header_id|>\n\nHi<|eot_id|>\
              <|start_header_id|>assistant<|end_header_id|>\n\n"
         );
+    }
+
+    #[test]
+    fn a_request_without_tools_renders_tools_as_none() {
+        // Llama 3.2's template tests `tools is not none` in both the system and user-message
+        // branches; an empty array is not none and would render its function-call preamble into
+        // every request. Qwen2.5/Qwen3 test truthiness instead; `null` is false there too.
+        let source = "{% set tools_in_user_message = tools_in_user_message | default(true) %}\
+                      {% if tools is not none and not tools_in_user_message %}A{% endif %}\
+                      {% if tools_in_user_message and not tools is none %}B{% endif %}\
+                      {%- if tools %}C{% endif %}body";
+        assert_eq!(render(&chat(source), &[], false).unwrap(), "body");
     }
 
     #[test]
