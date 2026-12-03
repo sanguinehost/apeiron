@@ -236,7 +236,10 @@ failure, and the SSE-500 path. The second review closed the unpermute and templa
 found one remaining post-header `write_error` in the `next_token_state` arm, a stale HTTP-500 line
 in `serve/README.md`, the F16 28.8 GB figure used for the F32 KV, the two-request RSS attribution,
 and the missing no-default log. This version fixes each and adds `gate-no-default3.log`,
-`hashes.log`, `runs.md`, `gates.md` and `binaries.log`. The reviewer inspected artifacts and did
-not re-measure them; its claims are critique, not evidence. A second-opinion model
+`hashes.log`, `runs.md`, `gates.md` and `binaries.log`. A third pass confirmed the error path and
+the numbers and asked for two artifact fixes: `gates.md` still named the pre-fix gate logs, and
+`hashes.log` named an uncommitted `pack-stats.py`; the index now names the `*3` logs and the
+parser is in the log directory. The reviewer inspected artifacts and did not re-measure them; its
+claims are critique, not evidence. A second-opinion model
 (`gemini-4-argon-high`) is not configured in `agy`; the available Orchestrator (Argon) was not
 used, so the review is single-model and its claims are not independent evidence.
