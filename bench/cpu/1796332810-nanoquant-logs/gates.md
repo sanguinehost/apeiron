@@ -35,7 +35,10 @@ The final parser refactor reran the same gate on the same box:
 
 | log | command | result |
 | --- | --- | --- |
-| `gate-kv2-fmt.log` | `cargo fmt --all -- --check` | exit 0 |
+| `gate-kv2-fmt.log` | `cd serve && cargo fmt --all -- --check` | exit 0 |
 | `gate-kv2-test.log` | `cd serve && cargo test --release --locked` | 31 passed |
 | `gate-kv2-clippy.log` | `cd serve && cargo clippy --release --locked -- -D warnings` | exit 0 |
 | `gate-kv2-build.log` | `cd serve && cargo build --release --locked` | exit 0; `nq-serve` sha256 `455310c8…` |
+
+The test, clippy and build logs were captured after touching `serve/src/main.rs` so each names
+`nq-serve` rather than replaying a cached line; the tree content is unchanged.
