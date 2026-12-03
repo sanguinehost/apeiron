@@ -669,17 +669,7 @@ fn chat(
         }
         next = match engine.next_token_state(&mut st, token, args.kernel) {
             Ok(t) => t,
-            Err(e) => {
-                if want_stream {
-                    let _ = write_sse(
-                        stream,
-                        &json!({"error": {"message": format!("step: {e}"), "type": "engine_error"}}),
-                    );
-                    let _ = stream.write_all(b"data: [DONE]\n\n");
-                    return Ok(());
-                }
-                return write_error(stream, 500, &format!("step: {e}"));
-            }
+            Err(e) => return write_engine_error(stream, want_stream, &format!("step: {e}")),
         };
         current = Some(next);
     }
@@ -1031,6 +1021,7 @@ fn write_engine_error(
         &json!({"error": {"message": message, "type": "engine_error"}}),
     )?;
     stream.write_all(b"data: [DONE]\n\n")?;
+    stream.flush()?;
     Ok(())
 }
 

@@ -208,7 +208,9 @@ measured 84.918 s prefill, so cache state dominates the spread.
 - One request is decoded at a time, on the thread that accepted it.
 - The output ceiling is `min(request max_tokens, --max-tokens)` because the KV state is allocated
   for prompt + output up front. The default is 256.
-- Prompt + output must fit the engine's KV capacity; a refusal is HTTP 500 with the engine message.
+- Prompt + output must fit the checkpoint's declared `*.context_length`; a request above it is a
+  400 before headers. A post-header engine failure is a 500 when not streaming and an SSE
+  `engine_error` frame plus `[DONE]` when streaming.
 - No authentication and no TLS. The default bind is `127.0.0.1`. Binding a wider address exposes
   an unauthenticated text generator to that network; do not do it without a proxy that adds both.
 - `--threads N` sets the engine's CPU pool; leave a core for a game. `--think` sets
