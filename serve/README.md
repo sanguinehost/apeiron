@@ -14,8 +14,10 @@ four or five coding-agent sessions, driven by `../intent`. The relevant acceptan
 
 The current 8B v3 pair is a comparison artifact, not the goal: it stores 4.05 GB at 3.13 b/w, keeps
 the classic f16 KV cache, and decodes at 0.09 tok/s on the laptop (`../bench/cpu/1794690665-nq8b-laptop-serve.md`).
-It does not meet Q1, M1, T1 or C1. A pack, a row or a speedup is an artifact of the goal, not the
-goal.
+It does not meet Q1, M1, T1 or C1. The serving default is now an I8 cache
+(`--kv-carrier i8`); the published ~1.12 b/w packs' 1B and 8B turns are in
+`../bench/cpu/1796338118-kv-i8-gameplay.md`. A pack, a row or a speedup is an artifact of the goal,
+not the goal.
 
 This crate is a sibling workspace, not a member of the apeiron workspace: `cargo test --workspace`
 at the repository root does not build it, and it has its own `Cargo.lock` and `target/`.
@@ -50,6 +52,18 @@ checkpoint's declared `*.context_length` is refused at startup, and a request wh
 prompt plus output exceeds the declaration gets HTTP 400. The state is allocated per
 request and released when the turn ends, so this is the dial for measuring a turn
 with the full context resident, not a persistent server-side cache.
+
+`--kv-carrier i8` is the serving default: one signed code per component and one
+binary32 scale per row, about 3.8× smaller than `f32` and 1.9× smaller than `f16`
+(the scale is 4 B per row, so the ratio is not exactly 4×). The startup line prints
+the carrier's bytes per position and its size at 2,048 positions. The prefix cache's
+2,048-position snapshot must fit `--prefix-mb`; for the 8B geometry that is
+155,713,536 B (148.5 MiB) with `i8` and 603,979,776 B (576 MiB) with `f32`, so the
+default keeps the 2,048-position pin that `f32` cannot fit in 512 MiB. `f16` is the
+half-width, unquantised alternative. `--kv-file` implements only `q32`/`f32` today
+and refuses `i8`/`f16`; use the owned cache for gameplay. The flag sets
+`APEIRON_KV_CARRIER` before the first allocation and overrides the environment,
+default `i8`.
 
 A published NanoQuant GGUF (`arelath/*-nanoquant-GGUF`) stores its factors inline and
 has no dense projection tensors. Import it once, then serve the GGUF/pack pair:
