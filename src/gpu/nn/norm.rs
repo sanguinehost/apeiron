@@ -838,7 +838,37 @@ pub fn gemv_norm_module_ks(
     kb.finish(WG)
 }
 
+/// **`DEC_TLI=1`: round the two-level scale product through the f32 mantissa** instead of
+/// `OpQuantizeToF16`. A host-side switch read at emission; `std::env` rather than
+/// `crate::gpu::decode::envu` because this module compiles without the `gpu` feature.
+pub(crate) fn dec_tli() -> bool {
+    std::env::var_os("DEC_TLI").is_some_and(|v| v == "1")
+}
+
 impl Kb {
+    /// Round an f32 to f16 precision and back, bit-for-bit with `OpQuantizeToF16` over the f16
+    /// normal range: add the round-to-nearest-even bias to the mantissa and clear the 13 dropped
+    /// bits. f16 and f32 share the exponent *value* (only the bias differs), so the f32 exponent
+    /// field is left untouched. `DEC_TLI` selects this for the two-level scale product: with
+    /// `DEC_TL=1` the 7B reads 166.8 tok/s against 141.4 through `OpQuantizeToF16` and 161.2 on
+    /// the single-level face (`tli-*.log`), and the 0.5B pays ~2% for it, so both dials stay off
+    /// by default.
+    pub(crate) fn f16_round(&mut self, x: u32) -> u32 {
+        let u = self.uint;
+        let bits = self.e(OP_BITCAST, u, &[x]);
+        let c13 = self.cu(13);
+        let sh = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[bits, c13]);
+        let c1 = self.cu(1);
+        let odd = self.e(OP_BITWISE_AND, u, &[sh, c1]);
+        let bias = self.cu(0x0fff);
+        let a1 = self.iadd(bits, bias);
+        let a2 = self.iadd(a1, odd);
+        let mask = self.cu(0xffff_e000);
+        let rounded = self.e(OP_BITWISE_AND, u, &[a2, mask]);
+        let f = self.float;
+        self.e(OP_BITCAST, f, &[rounded])
+    }
+
     /// One block's term of [`Kb::dp4a_chart_fold`], `(d·float(Σqx))·sx + m·xs`, for the
     /// Q8/Q4/Q2/Q5 chart with the activation chart in shared (unwindowed): the same loads and the
     /// same arithmetic instructions in the same order, so the f32 value is the one the looped fold
@@ -869,11 +899,6 @@ impl Kb {
 low bits of every weight"
         );
         let two_level = scale.sup_off != 0;
-        assert!(
-            !(q6 && two_level),
-            "Carrier::Q6 stores its block scales (sc_a, sc_b) in the single-level dm word; the \
-two-level face has no such word"
-        );
         self.dp4a = true;
         let sint = self.sint_ty();
         let u = self.uint;
@@ -898,12 +923,7 @@ two-level face has no such word"
             let sidx = self.iadd(bm, rhalf);
             let word = self.load_u(dm, sidx);
             let half = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[word, csh]);
-            let cff = self.cu(0xff);
-            let dc = self.e(OP_BITWISE_AND, u, &[half, cff]);
-            let c8 = self.cu(8);
-            let hi = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
-            let mc = self.e(OP_BITWISE_AND, u, &[hi, cff]);
-            // the super-block's f16 (d, dmin), one load per eight blocks
+            // the super-block's f16 pair, one load per eight blocks
             let c3 = self.cu(3);
             let sb = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[b, c3]);
             let sbm = self.imul(sb, cm);
@@ -914,18 +934,45 @@ two-level face has no such word"
             let v2 = self.vec2f;
             let g = self.glsl;
             let unp = self.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, supw]);
-            let ds = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
-            let dms = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
-            let dcf = self.e(OP_CONVERT_U_TO_F, f, &[dc]);
-            let mcf = self.e(OP_CONVERT_U_TO_F, f, &[mc]);
-            // `dm` holds `f16(d·code)` and `-f16(dmin·code)`; quantise the same product so the
-            // compressed face reproduces the single-level one bit for bit.
-            let dprod = self.fmul(ds, dcf);
-            let dv = self.e(OP_QUANTIZE_TO_F16, f, &[dprod]);
-            let mprod = self.fmul(dms, mcf);
-            let mq = self.e(OP_QUANTIZE_TO_F16, f, &[mprod]);
-            let mv = self.e(OP_FNEG, f, &[mq]);
-            (dv, mv)
+            if q6 {
+                // `Carrier::Q6`: the pair is `(sc_a, sc_b)` (folded into the integer dot by the
+                // inner loop) and sup's low half is the checkpoint's f16 `d` — no product is
+                // formed or rounded, so this face is exact by construction.
+                dmw_q6 = half;
+                (self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]), 0)
+            } else {
+                let cff = self.cu(0xff);
+                let dc = self.e(OP_BITWISE_AND, u, &[half, cff]);
+                let c8 = self.cu(8);
+                let hi = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
+                let mc = self.e(OP_BITWISE_AND, u, &[hi, cff]);
+                let ds = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
+                let dms = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
+                let dcf = self.e(OP_CONVERT_U_TO_F, f, &[dc]);
+                let mcf = self.e(OP_CONVERT_U_TO_F, f, &[mc]);
+                // `dm` holds `f16(d·code)` and `-f16(dmin·code)` on the single-level face;
+                // quantise the same product so the compressed face reproduces it bit for bit.
+                // `DEC_TLI=1` rounds through the f32 mantissa on the full-rate ALU pipe instead of
+                // `OpQuantizeToF16` on the quarter-rate F2F unit. The product `f16 d · code` is
+                // exact in f32 (11-bit mantissa, 6-bit integer) and lands in the f16 normal range
+                // for every scale the packer emits, so the two paths agree on every input the
+                // chart can hold.
+                let intq = dec_tli();
+                let dprod = self.fmul(ds, dcf);
+                let dv = if intq {
+                    self.f16_round(dprod)
+                } else {
+                    self.e(OP_QUANTIZE_TO_F16, f, &[dprod])
+                };
+                let mprod = self.fmul(dms, mcf);
+                let mq = if intq {
+                    self.f16_round(mprod)
+                } else {
+                    self.e(OP_QUANTIZE_TO_F16, f, &[mprod])
+                };
+                let mv = self.e(OP_FNEG, f, &[mq]);
+                (dv, mv)
+            }
         } else {
             let bm = self.imul(b, cm);
             let dmidx = self.iadd(bm, r);
@@ -983,8 +1030,9 @@ two-level face has no such word"
             let wword = kb.load_u(w, widx);
             // Q6: the block's two plane-B words sit at `plane_b_off + (2b + wi)·m + r`; chart
             // word `cj` reads `wi = cj >> 1`. The int8 sub-block scale for this `cj` is
-            // `sc_a` (dm bits 16..23, cj 0..1) or `sc_b` (bits 24..31, cj 2..3), sign-extended
-            // by `(x ^ 0x80) - 0x80`.
+            // `sc_a` (cj 0..1) or `sc_b` (cj 2..3), sign-extended by `(x ^ 0x80) - 0x80`. On the
+            // single-level face the pair is dm bits 16..31; on the two-level face it is the 16-bit
+            // sub half, so the shift starts at 0.
             let (bw6, sc6) = if q6 {
                 let u = kb.uint;
                 let c1 = kb.cu(1);
@@ -999,7 +1047,7 @@ two-level face has no such word"
                 let bw = kb.load_u(w, bi);
                 let c8 = kb.cu(8);
                 let sh8 = kb.imul(wi, c8);
-                let c16 = kb.cu(16);
+                let c16 = kb.cu(if two_level { 0 } else { 16 });
                 let shs = kb.iadd(sh8, c16);
                 let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[dmw_q6, shs]);
                 let cff = kb.cu(0xff);
@@ -1185,6 +1233,15 @@ pub fn gemv_actq_module(
 /// [`gemv_actq_module`] with the **scale face** chosen. Bindings are UNCHANGED — `sup` shares
 /// `dm`'s buffer at a compile-time offset, so a [`ActQ::FlashCombine`] pair stays at 4,5. See
 /// [`gemv_norm_module_sc`] and [`crate::gpu::nn::ChartScale`].
+/// **Rows per workgroup of the activation-fused chart gemv.**
+///
+/// One thread per output row; the grid is `m / WG` in `x` and the split-K segments in `y`. The
+/// 7B `qkv` grid is 18 × 4 = 72 workgroups on this device's 128 SMs, so the tile was swept on a
+/// temporary dial at 128 and 64 rows (`bench/gpu/1796282969-q6-scale-face.md` §6). The two rounds
+/// disagree — 167.7/166.4 at 256 against 167.7/167.9 at 128, and 64 is worse at 164.4/164.7 — so
+/// the tile stays at 256 and the dial is not shipped: a half-measured tile is not a result.
+pub const ACTQ_WG: u32 = 256;
+
 pub fn gemv_actq_module_sc(
     m: u32,
     k: u32,
@@ -1199,7 +1256,7 @@ pub fn gemv_actq_module_sc(
         "gemv_actq is the chart (DP4A) path — the f16 carrier has no activation chart"
     );
     assert!(k % 32 == 0, "chart carriers need k % 32 == 0");
-    const WG: u32 = 256;
+    let wg = ACTQ_WG;
     let n = k;
     let dpw = carrier.pack() / 4;
     let blocks = n / 32;
@@ -1249,7 +1306,7 @@ pub fn gemv_actq_module_sc(
 
     let tid = kb.local_index();
     let r = kb.gid_comp(0);
-    let cwg = kb.cu(WG);
+    let cwg = kb.cu(wg);
 
     // ── this workgroup's split-K window, in 32-blocks. Computed FIRST: it masks the activation it
     //    has to produce, so the fusion costs O(k/segments) per workgroup, not O(k). ──
@@ -1378,7 +1435,7 @@ pub fn gemv_actq_module_sc(
         xssp,
         dpw,
         tid,
-        WG,
+        wg,
         start,
         bound,
         (segments > 1).then_some(start),
@@ -1464,7 +1521,7 @@ pub fn gemv_actq_module_sc(
             pdl_producer(&mut kb, cnt, tid);
         }
     }
-    kb.finish(WG)
+    kb.finish(wg)
 }
 
 /// [`gemv_actq_module`] as bytes.

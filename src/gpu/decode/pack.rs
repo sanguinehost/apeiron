@@ -60,8 +60,10 @@ pub struct Proj {
     pub qsub: Vec<u8>,
     pub qsup: Vec<u16>,
     /// The two-level GPU buffer (`[sub][sup]`) the decode kernel binds when [`tl_face`] holds. Empty
-    /// for every single-level chart. Decode reads this; prefill keeps reading `dm`, which stays the
-    /// single-level face so a batch kernel that has no two-level decode is never fed one.
+    /// when the packer built no face. Decode reads this; prefill keeps reading `dm`, which stays the
+    /// single-level face so a batch kernel that has no two-level decode is never fed one. `Q4_K`
+    /// puts `(scale, min)` codes and f16 `(d, dmin)` here; `Q6_K` puts `(sc_a, sc_b)` and the f16
+    /// `d` — the same layout, read by the carrier's branch in `dp4a_block_term`.
     pub tldm: Vec<u32>,
     pub m: usize,
     pub k: usize,
@@ -237,10 +239,18 @@ pub fn pack_q5_0_raw(
 /// chart reconstructs `w = f16(d)·sc_h·(u−32)` — `u−32` is the signed `q6_k_codes` value the kernel
 /// must recover with a subtract-32 and a SIGNED dot.
 ///
+/// The **decode face** is built by default (`DEC_Q6SUP=0` restores the single-level word for both
+/// worlds): the same `sc_a`/`sc_b` bytes and the same f16 `d` as [`q4_sub8_gpu_chart`]'s layout —
+/// 2 B per (block, row) plus 4 B per (super-block, row), 2.5 B per 32-block against `dm`'s 4. `dm`
+/// stays the single-level word for prefill; decode binds `tldm`. Nothing is rounded on this face
+/// (the scale pair multiplies the integer dot and `d` is the stored f16), so it decodes to the
+/// single-level word bit for bit.
+///
 /// Temporal cost: O(m·k) — one plane-A nibble write, one plane-B 2-bit write and one `dm` word per
-/// element. Spatial footprint: `Carrier::Q6.code_words_per_row(k)·m` u32 words (plane A plus the
-/// two-word plane B at `Carrier::Q6.plane_b_off(m, k)`; no constant restated here) plus `(k/32)·m`
-/// `dm` words.
+/// element, plus a second O(m·k/32) pass when the decode face is built. Spatial footprint:
+/// `Carrier::Q6.code_words_per_row(k)·m` u32 words (plane A plus the two-word plane B at
+/// `Carrier::Q6.plane_b_off(m, k)`; no constant restated here) plus `(k/32)·m` `dm` words and, on
+/// the decode face, `(k/32)·⌈m/2⌉ + (k/256)·m` words.
 ///
 /// `k` must be a whole number of 256-weight `Q6_K` super-blocks; a ragged `k` is refused with the
 /// crate's [`crate::format::quant::QuantError`], not truncated.
@@ -264,6 +274,22 @@ pub fn pack_q6_k_raw(
     let hi_off = Carrier::Q6.plane_b_off(m as u32, k as u32) as usize; // the high plane follows plane A
     let mut words = vec![0u32; Carrier::Q6.code_words_per_row(k as u32) as usize * m];
     let mut dm = vec![0u32; m * blocks];
+    // The decode face: the same `(sc_a, sc_b)` bytes and the same f16 `d`, re-laid as the Q4_K
+    // two-level chart — one code pair per (block, row) with two rows per word, one f16 `d` per
+    // (super-block, row). Unlike Q4_K nothing is multiplied or rounded: `d` is the checkpoint's
+    // f16 and the pair is folded into the integer dot, so decode reproduces `dm` bit for bit
+    // while reading 2.5 B per 32-block instead of 4. `DEC_Q6SUP=0` is the control arm.
+    let q6sup = !std::env::var_os("DEC_Q6SUP").is_some_and(|v| v == "0");
+    let mut qsub = if q6sup {
+        vec![0u8; m * blocks * 2]
+    } else {
+        Vec::new()
+    };
+    let mut qsup = if q6sup {
+        vec![0u16; m * super_blocks * 2]
+    } else {
+        Vec::new()
+    };
 
     for r in 0..m {
         let row = &raw[r * row_bytes..(r + 1) * row_bytes];
@@ -272,11 +298,18 @@ pub fn pack_q6_k_raw(
             let d = q6_k_d(blk)?;
             let scales = q6_k_scales(blk)?;
             let codes = q6_k_codes(blk)?;
+            if q6sup {
+                qsup[(r * super_blocks + sb) * 2] = d;
+            }
             for t in 0..8 {
                 let b = sb * 8 + t;
                 dm[b * m + r] = (d as u32)
                     | ((scales[2 * t] as u8 as u32) << 16)
                     | ((scales[2 * t + 1] as u8 as u32) << 24);
+                if q6sup {
+                    qsub[(r * blocks + b) * 2] = scales[2 * t] as u8;
+                    qsub[(r * blocks + b) * 2 + 1] = scales[2 * t + 1] as u8;
+                }
                 for j in 0..32 {
                     let u = (i32::from(codes[t * 32 + j]) + 32) as u32; // 0..63
                     let kk = b * 32 + j;
@@ -289,11 +322,18 @@ pub fn pack_q6_k_raw(
         }
     }
 
+    let tldm = if q6sup {
+        let (sub, sup) = crate::gpu::simt::q4_sub8_gpu_chart(&qsub, &qsup, m, blocks);
+        crate::gpu::nn::two_level_chart_buffer(&sub, &sup)
+    } else {
+        Vec::new()
+    };
+
     Ok(Proj {
         dmf: dmf_of(&dm),
-        qsub: Vec::new(),
-        qsup: Vec::new(),
-        tldm: Vec::new(),
+        qsub,
+        qsup,
+        tldm,
         words,
         dm,
         cpu: Vec::new(),
@@ -577,6 +617,19 @@ mod tests {
                     let d = f16_to_f32((dmw & 0xffff) as u16);
                     let sc_a = ((dmw >> 16) & 0xff) as u8 as i8;
                     let sc_b = ((dmw >> 24) & 0xff) as u8 as i8;
+                    // The decode face is a permutation of `dm`: the same f16 `d` per super-block
+                    // and the same `(sc_a, sc_b)` byte pair per block, at the Q4_K face's offsets.
+                    if !p.tldm.is_empty() {
+                        let blocks = k / 32;
+                        let mrow = m.div_ceil(2);
+                        let sub = (p.tldm[b * mrow + r / 2] >> (16 * (r & 1))) & 0xffff;
+                        assert_eq!(sub, (dmw >> 16) & 0xffff, "two-level sub pair r={r} b={b}");
+                        assert_eq!(
+                            p.tldm[blocks * mrow + sb * m + r] & 0xffff,
+                            dmw & 0xffff,
+                            "two-level d r={r} sb={sb}"
+                        );
+                    }
                     for j in 0..32 {
                         let kk = b * 32 + j;
                         let nib = (p.words[(kk / pack) * m + r] >> ((kk % pack) as u32 * 4)) & 0xF;

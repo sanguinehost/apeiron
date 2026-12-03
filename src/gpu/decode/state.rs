@@ -235,9 +235,10 @@ fn pack_group(
             // The face is a RATE lever, not a decode one: measured at the 7B on the 4090 it is
             // 122.4 tok/s against 142.9 on the single-level face (`DEC_TL=1` vs `0`, same binary,
             // `DEC_PDL=0`), because the per-block `sub`/`sup` unpack and the two
-            // `OpQuantizeToF16` products cost more than the 0.375 b/w they save. A pack that
-            // needs the bytes (the sub-1-bit product line) pays the ALU for them; the shipped
-            // 4-bit decode does not.
+            // `OpQuantizeToF16` products cost more than the 0.375 b/w they save. `DEC_TLI=1`
+            // replaces those two F2F ops with an integer round and the pair then reads 166.8
+            // against 161.2 (`tli-*.log`), but it costs the 0.5B ~2% (845.7/841.9/837.8 against
+            // 891.7/852.1/868.5, floor 840.72), so both dials stay off by default.
             //
             // One shape keeps `dm`: a norm-fused group whose single-level kernel takes the
             // k-slice (`gemv_norm_tile`). That tile is defined on `dm` alone — the slice's shared
@@ -277,7 +278,7 @@ fn pack_group(
 }
 
 /// The two-level buffer decode binds in place of the single-level `dm`, when the packer built that
-/// face (`DEC_TL`, raw Q4_K groups).
+/// face (raw Q4_K groups under `DEC_TL`, every raw Q6_K group).
 ///
 /// # Safety
 /// Vulkan buffer creation and upload.
