@@ -29,26 +29,40 @@ cargo build --release
 
 ## Run
 
-8B v3 pack:
+An instruct model for a game NPC. The prompt is the checkpoint's own chat
+template, read from the GGUF; three threads leave one core for the renderer, and
+`--prefix-mb 0` keeps the resident table off a 6.6 GiB laptop:
 
 ```sh
 ./target/release/nq-serve \
-  --model     /home/lucas/models/arelath/nq8b/skeleton.gguf \
-  --pack      /home/lucas/models/arelath/nq8b-v3s-r2/model.nqp \
-  --tokenizer /home/lucas/models/arelath/nq8b/tokenizer.json \
-  --bind 127.0.0.1:8080 --model-name nq-qwen3-8b \
-  --max-tokens 32 --kernel q8act \
-  --drop-system --system "You are a helpful assistant." --stop-at-sentence
+  --model     /home/lucas/models/qwen15b/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf \
+  --threads 3 \
+  --bind 127.0.0.1:8080 --model-name npc-qwen2.5-1.5b \
+  --max-tokens 128 --prefix-mb 0
 ```
 
-0.6B pack (for plumbing):
+The GGUF carries its own tokenizer (`tokenizer.ggml.*`) and chat template
+(`tokenizer.chat_template`); `--tokenizer` and `--chat-template` are overrides for
+a skeleton that carries neither.
+
+The 0.6B NanoQuant fixture (a base checkpoint, for engine plumbing). It is the
+same reader without a `--tokenizer`, because the skeleton has the tables:
 
 ```sh
 ./target/release/nq-serve \
-  --model     /home/lucas/models/arelath/nq06/skeleton.gguf \
-  --pack      /home/lucas/models/arelath/nq06/model.nqp \
-  --tokenizer /home/lucas/models/arelath/nq8b/tokenizer.json \
-  --bind 127.0.0.1:8080 --model-name nq-qwen3-0.6b \
+  --model     /home/lucas/models/qwen3-0.6b-base-nq/nq-pack/skeleton-q8head.gguf \
+  --pack      /home/lucas/models/nq-scratch/nq06-v3.nqp \
+  --bind 127.0.0.1:8080 --model-name qwen3-0.6b-nq \
+  --max-tokens 64 --prefix-mb 0 --threads 3
+```
+
+The 8B v3 comparison pack (0.09 tok/s on this CPU, so not a serving path):
+
+```sh
+./target/release/nq-serve \
+  --model     /home/lucas/models/arelath/nq8b-v4-s0/skeleton.gguf \
+  --pack      /home/lucas/models/arelath/nq8b-v4-s0/model.nqp \
+  --bind 127.0.0.1:8080 --model-name nq-qwen3-8b \
   --max-tokens 32 --kernel q8act \
   --drop-system --system "You are a helpful assistant." --stop-at-sentence
 ```
@@ -86,7 +100,61 @@ intent --model local/nq-qwen3-8b
 
 Drop both flags for a real coding turn and budget the prefill and KV.
 
-## Measured
+## A game NPC
+
+Penglai has no networking yet; this is the endpoint it calls when it does. The
+persona is a system message, the player's line is a user message, and the turn
+is one short line:
+
+```sh
+curl -s http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' -d '{
+    "model": "npc-qwen2.5-1.5b",
+    "messages": [
+      {"role": "system", "content": "You are Old Marek, a fisherman in the coastal village of Reedbank. Reply in one short sentence, in character, with no reasoning."},
+      {"role": "user", "content": "What is biting today?"}],
+    "max_tokens": 48, "stop": ["\n"]}'
+```
+
+`stop` is per request and is held out of both the JSON body and the SSE stream.
+The answer is the standard `chat.completion` object, so any OpenAI client points
+at `http://127.0.0.1:8080/v1` with a non-empty model id.
+
+Resident cost on the laptop (6.6 GiB, `--prefix-mb 0`; the game and each server were measured in
+separate runs, so the rows add for a budget but the fps and the rate are not a concurrent pair):
+
+| process | peak RSS | threads | decode |
+|---|---:|---:|---:|
+| Penglai, 900 frames | 70 MiB | — | 46–50 fps |
+| nq-serve + 0.6B instruct Q8_0 | 723 MiB | 4 | 21.5 tok/s |
+| nq-serve + 1.5B Q4_K_M | 1.02 GiB | 3 | 8.2 tok/s |
+
+The saved desktop snapshot (browser, editor, this session) leaves 1.58 GiB
+available; the 1.5B's 1.02 GiB fits with about 0.5 GiB spare and the 0.6B with
+0.9 GiB. A game-only session has about 5 GiB for the model, and both instruct
+rows fit with room for the OS. The practical choice is the **0.6B instruct
+Q8_0**: 723 MiB, 21.5 tok/s, and
+one-line NPC answers that stay in character. The 1.5B Q4_K_M is the quality
+step: 1.02 GiB, 8.2 tok/s, about 2.8–3.0 s for the first 13-token line and 4.3–4.4 s
+for the next.
+
+The 0.6B's `Q8_0` carrier runs the AVX2 row dot; the 1.5B's `Q4_K` carrier
+unpacks 4-bit superblocks and applies the per-block `Σxq` correction
+(`q8act_q4_k_row_fast`, with `block_xsums` once per call), and its tied head is
+`Q6_K` (`q8act_q6_k_row_fast`). The larger model
+moves 1.18 GB per token more slowly than the 0.6B moves 0.80 GB; the two carriers
+take different row kernels, and which share of the gap is the kernel is a
+hypothesis, not a phase split.
+
+A 3B Q4_K_M (≈1.9 GB, not measured here) fits memory; at the 1.5B's measured
+9.7 GB/s it is an estimated 4–5 tok/s, or 3–4 s for a one-line turn. A 7B
+Q4_K_M (4.37 GB plus KV) fits a game-only session at about 4.3 GiB resident but
+leaves about 1.2 GiB, below the 2 GiB headroom, and the same arithmetic puts it
+near 2 tok/s on this CPU — the `GOAL.md` 14–18 tok/s int4 figure is the
+AVX-VNNI box, not the laptop. The 8B NanoQuant pack fits memory but not the
+rate: 0.09 tok/s is 11 s per token.
+
+## Earlier 8B plumbing run
 
 Two turns through `intent agent`, same 25-token prompt, `finish_reason: "stop"`, Intent outcome
 `complete`; the full machine and commands are in `../bench/cpu/1794696786-nq8b-intent-loop.md`.
@@ -107,15 +175,26 @@ measured 84.918 s prefill, so cache state dominates the spread.
 |---|---|
 | `POST /v1/chat/completions` | greedy completion; `stream` selects SSE or one JSON body |
 | `GET /v1/models` | the served id |
+| `GET /v1/models/{id}` | the model object, or 404 |
 | `GET /health` | `ok` |
+| `OPTIONS *` | CORS preflight, 204 |
 
-- Greedy only. `temperature`, `top_p`, `stop` (client) and `tools` are accepted and ignored; the
-  server has no sampler and never emits tool calls.
+- The prompt is the checkpoint's own `tokenizer.chat_template`, read from the GGUF (or the
+  tokenizer JSON, or `--chat-template FILE`) and rendered with minijinja; the BOS and EOS strings
+  are the checkpoint's own tokens. There is no per-family template flag. The unit tests render
+  ChatML, Qwen3, Llama 3 and Mistral shapes; only Qwen2.5 and Qwen3 are served here.
+- Greedy only. `temperature` and `top_p` are accepted and ignored; `stop` is honoured and is held
+  out of both the JSON body and the SSE stream; `tools` are folded into a leading system message as
+  a text block (`--drop-system` skips it) and the server never emits a tool call. Message roles are
+  `system`, `developer`, `user`, `assistant` and `tool`; another role is a 400.
+- `n`, `seed`, `response_format`, `tool_choice`, the penalties, `logprobs` and `stream_options` are
+  ignored: the response is one choice, greedy, without log probabilities. `max_tokens: 0` is a 400,
+  and a request ceiling above `--max-tokens` is capped by the flag.
 - One request is decoded at a time, on the thread that accepted it.
 - The output ceiling is `min(request max_tokens, --max-tokens)` because the KV state is allocated
   for prompt + output up front. The default is 256.
 - Prompt + output must fit the engine's KV capacity; a refusal is HTTP 500 with the engine message.
 - No authentication and no TLS. The default bind is `127.0.0.1`. Binding a wider address exposes
   an unauthenticated text generator to that network; do not do it without a proxy that adds both.
-- ChatML follows the Qwen3 template, including the empty `<think>` block for
-  `enable_thinking=False`. `--think` leaves the block out and lets the model reason.
+- `--threads N` sets the engine's CPU pool; leave a core for a game. `--think` sets
+  `enable_thinking` in the template context for the checkpoints that read it.

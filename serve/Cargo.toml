@@ -13,6 +13,8 @@ description = "An OpenAI-compatible chat endpoint over the apeiron engine, for I
 
 [dependencies]
 apeiron = { path = ".." }
+minijinja = { version = "2", features = ["json"] }
+minijinja-contrib = { version = "2", features = ["pycompat"] }
 serde_json = "1"
 
 [profile.release]
