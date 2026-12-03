@@ -887,6 +887,46 @@ pub fn last_row_gather_bytes(qwords: u32, blocks: u32, qmask: u32, bmask: u32) -
     bytes(last_row_gather_module(qwords, blocks, qmask, bmask))
 }
 
+/// **Gather the chunk's LAST f32 row into row 0** — the prefill LM head's `ActQ` source.
+///
+/// A native `Q6` head is a fused [`ActQ::Copy`](crate::gpu::nn::ActQ::Copy) gemv: Q6's two-plane
+/// chart and its per-half `dm` scale pair are read only by the fused folds, and `ActQ` is the one
+/// that consumes a plain f32 activation. The prefill norm writes every row; this copies row `n−1`
+/// of that f32 vector to slot 0 so the head runs over one row instead of the whole batch tile.
+/// The chart row beside it is not copied: the fused head builds its own chart in the workgroup.
+///
+/// `kwords = hidden`, the row's f32 element count; every load is a mandala access against the
+/// source's power-of-two capacity in floats ([`Kb::mandala`]), so `n` from the host-written params
+/// buffer cannot form an address outside the region. Bindings: 0 = src (f32), 1 = dst (f32),
+/// 2 = params (u32, `params[1] = n`). Dispatch `(1, 1)` at LocalSize 256.
+/// Cost: `ceil(kwords/256)` masked loads and stores.
+pub fn last_row_gather_f32_module(kwords: u32, mask: u32) -> Vec<u32> {
+    const WG: u32 = 256;
+    let mut k = Kb::new();
+    let src = k.ssbo_f(0);
+    let dst = k.ssbo_f(1);
+    let params = k.ssbo_u(2);
+    let tid = k.gid_comp(0);
+    let c1 = k.cu(1);
+    let cwg = k.cu(WG);
+    let n = k.load_u(params, c1);
+    let r = k.e(OP_ISUB, k.uint, &[n, c1]);
+    let ck = k.cu(kwords);
+    let base = k.imul(r, ck);
+    k.loop_step(tid, ck, cwg, |k, j| {
+        let s0 = k.iadd(base, j);
+        let s = k.mandala(s0, mask);
+        let v = k.load_f(src, s);
+        k.store_f(dst, j, v);
+    });
+    k.finish(WG)
+}
+
+/// [`last_row_gather_f32_module`] as bytes.
+pub fn last_row_gather_f32_bytes(kwords: u32, mask: u32) -> Vec<u8> {
+    bytes(last_row_gather_f32_module(kwords, mask))
+}
+
 /// **Batched SwiGLU + activation-quantize, one workgroup per position** — `a[j] = silu(gate[j])·up[j]`
 /// staged in workgroup memory, then the DP4A chart of [`Kb::quantize_at`] built from it. Replaces
 /// the pair (SwiGLU to a global `acts` buffer, then [`quantize_batch_module`] over it): `a` is

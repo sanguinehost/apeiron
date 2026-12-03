@@ -139,7 +139,7 @@ impl GpuDecode {
                 } else {
                     None
                 };
-                let dpw_lm = c.head_carrier().pack() / 4;
+                let dpw_lm = c.lm.pack() / 4;
                 let final_rms = make_step_named(
                     &g,
                     &rmsnorm_add_q_seg_bytes(hidden, c.eps, dpw_lm, st.prev_ffn_segs),
@@ -148,22 +148,45 @@ impl GpuDecode {
                     1,
                     "rmsnorm_add_q_seg",
                 );
-                let final_rms_f32 = final_norm_step(&g, &c, &st, &sc, final_norm, hid_buf);
-                let lm_head = Node::Gemv(make_gemv(
-                    &g,
-                    c.head_carrier(),
-                    lm.0,
-                    lm.1,
-                    xq,
-                    (xs, sxb),
-                    logits,
-                    sc.partials,
-                    sc.ones,
-                    vocab,
-                    hidden,
-                    false,
-                    ScaleFace::Dm32,
-                ));
+                let final_rms_f32 = final_norm_step(&g, &c, &st, &sc, final_norm, hid_buf, None);
+                // A native Q6 head is a fused `ActQ::Copy` gemv on the final norm's f32 row:
+                // `GemvSpec::legalize` refuses `(Q6, Fusion::None)` because only the fused folds
+                // thread the two-plane code and the per-half `dm` scale. Every other carrier keeps
+                // the bare chart gemv, bit-identical to the path the 0.5B gate measures.
+                let lm_head = Node::Gemv(if c.lm == Carrier::Q6 {
+                    // One segment: the head is terminal, `logits` is one row, and no norm node
+                    // follows to fold split-K partials.
+                    super::layer::make_actq_gemv_segs(
+                        &g,
+                        c.lm,
+                        lm.0,
+                        lm.1,
+                        hid_buf,
+                        logits,
+                        vocab,
+                        hidden,
+                        ActQ::Copy,
+                        None,
+                        ScaleFace::Dm32,
+                        Some(1),
+                    )
+                } else {
+                    make_gemv(
+                        &g,
+                        c.lm,
+                        lm.0,
+                        lm.1,
+                        xq,
+                        (xs, sxb),
+                        logits,
+                        sc.partials,
+                        sc.ones,
+                        vocab,
+                        hidden,
+                        false,
+                        ScaleFace::Dm32,
+                    )
+                });
                 // `DEC_AMAXP` = the argmax partial count `P`. Default 2048 (P52/P55): `P` lanes
                 // scan the logits in `P / 256` workgroups and the ONE-workgroup tree finish
                 // reduces the `P` partials, so the stage-2 serial walk over `P` no longer grows

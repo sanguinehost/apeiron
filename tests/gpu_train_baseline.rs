@@ -128,6 +128,7 @@ fn small_shape(model: &str) {
         theta: ec.rope_theta.to_f64() as f32,
         rope_dims: ec.rot_dims as u32,
         carrier: Carrier::Q8,
+        lm: Carrier::Q8,
     };
     let (g, _stage) = GpuCtx::new(&vk).expect("GpuCtx::new");
     let sc = unsafe { Scratch::new(&g, &cfg) }.expect("scratch");
@@ -155,7 +156,17 @@ fn small_shape(model: &str) {
     let mut stream = Stream::new(&sc, &cfg);
     let emb_node = unsafe { embed_step(&g, &cfg, TOKENS.len() as u32, emb_w, emb_dm, &sc) };
     let nodes = unsafe { record_layer(&g, &cfg, &lw, &sc, 0, &mut stream) };
-    let fin = unsafe { final_norm_step(&g, &cfg, &stream, &sc, out_gain, hid_buf) };
+    let fin = unsafe {
+        final_norm_step(
+            &g,
+            &cfg,
+            &stream,
+            &sc,
+            out_gain,
+            hid_buf,
+            Some(stream.prev_ffn_segs),
+        )
+    };
     let live = stream.cur;
 
     let host = |n: usize| unsafe {
