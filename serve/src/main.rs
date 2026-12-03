@@ -7,7 +7,9 @@
 //!
 //! Run:
 //! `cargo run --release -- --model skeleton.gguf --pack model.nqp \
-//!    --tokenizer tokenizer.json --bind 127.0.0.1:8080`
+//!    --bind 127.0.0.1:8080`
+//! The chat template and the tokenizer are read from the model; `--tokenizer`
+//! and `--chat-template` override them for a skeleton that carries neither.
 //!
 //! Supported routes:
 //! - `POST /v1/chat/completions` — `messages` in, greedy completion out; `stream`
@@ -15,10 +17,13 @@
 //! - `GET /v1/models` — the served model id, for clients that probe it.
 //! - `GET /health` — `ok`.
 //!
-//! Domain: greedy sampling only (`temperature`, `top_p` and `tools` are
-//! accepted and ignored); a request's decoded output is capped by
-//! `--max-tokens` regardless of the ceiling the client sends, because the KV
-//! state is allocated up front. One request is decoded at a time.
+//! Domain: greedy sampling only (`temperature` and `top_p` are accepted and
+//! ignored; `tools` are folded into a leading system text block). `n`, `seed`,
+//! `response_format`, `tool_choice`, the penalties, `logprobs` and
+//! `stream_options` are ignored; `max_tokens: 0` is a 400. A request's decoded
+//! output is capped by `--max-tokens` regardless of the ceiling the client
+//! sends, because the KV state is allocated up front. One request is decoded at
+//! a time.
 
 use std::error::Error;
 use std::io::{Read, Write};
@@ -33,19 +38,27 @@ use apeiron::format::bpe::Bpe;
 use apeiron::format::nq;
 use serde_json::{json, Value};
 
+mod template;
+mod tokenizer;
+
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 struct Args {
     model: String,
     pack: Option<String>,
-    tokenizer: String,
+    tokenizer: Option<String>,
     bind: String,
     model_name: String,
     kernel: KernelMode,
     max_tokens: usize,
     think: bool,
+    /// A Jinja template file; `None` reads the model's own `tokenizer.chat_template`.
+    chat_template: Option<String>,
     warmup: bool,
+    /// Participants for the CPU pool; `None` leaves `APEIRON_THREADS`/the crate default. A game
+    /// co-tenant wants one core left for the renderer, so this is the flag a client sets.
+    threads: Option<usize>,
     /// Serve only the conversation, not Intent's assembled system prompt. The
     /// loop and its transport stay real; the prompt the model reads is the
     /// user's text alone. A demo for a small KV/memory budget, not the default.
@@ -81,13 +94,15 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     let mut a = Args {
         model: String::new(),
         pack: None,
-        tokenizer: String::new(),
+        tokenizer: None,
         bind: "127.0.0.1:8080".to_string(),
         model_name: "nq-qwen3".to_string(),
         kernel: KernelMode::Q8Act,
         max_tokens: 256,
         think: false,
+        chat_template: None,
         warmup: true,
+        threads: None,
         drop_system: false,
         stop_at_sentence: false,
         system: None,
@@ -102,7 +117,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         match flag.as_str() {
             "--model" => a.model = val()?,
             "--pack" => a.pack = Some(val()?),
-            "--tokenizer" => a.tokenizer = val()?,
+            "--tokenizer" => a.tokenizer = Some(val()?),
             "--bind" => a.bind = val()?,
             "--model-name" => a.model_name = val()?,
             "--max-tokens" => a.max_tokens = val()?.parse()?,
@@ -114,6 +129,8 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
                 }
             }
             "--think" => a.think = true,
+            "--chat-template" => a.chat_template = Some(val()?),
+            "--threads" => a.threads = Some(val()?.parse()?),
             "--no-warmup" => a.warmup = false,
             "--drop-system" => a.drop_system = true,
             "--stop-at-sentence" => a.stop_at_sentence = true,
@@ -124,9 +141,10 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--prefix-ctx" => a.prefix_ctx = val()?.parse()?,
             "-h" | "--help" => {
                 println!(
-                    "nq-serve --model <gguf> [--pack <nqp>] --tokenizer <json> \
+                    "nq-serve --model <gguf> [--pack <nqp>] [--tokenizer <json>] \
                      [--bind 127.0.0.1:8080] [--model-name nq-qwen3] \
                      [--max-tokens 256] [--kernel q8act|exact] [--think] [--no-warmup] \
+                     [--chat-template PATH] [--threads N] \
                      [--drop-system] [--stop-at-sentence] [--system TEXT] \
                      [--kv-file PATH] [--kv-block N] [--prefix-mb N] [--prefix-ctx N]"
                 );
@@ -135,11 +153,14 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             other => return Err(format!("unknown argument {other:?}").into()),
         }
     }
-    if a.model.is_empty() || a.tokenizer.is_empty() {
-        return Err("--model and --tokenizer are required".into());
+    if a.model.is_empty() {
+        return Err("--model is required".into());
     }
     if a.max_tokens == 0 {
         return Err("--max-tokens must be positive".into());
+    }
+    if a.threads == Some(0) {
+        return Err("--threads must be positive".into());
     }
     Ok(a)
 }
@@ -156,8 +177,19 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = parse_args()?;
+    // The pool reads this at first use, before the warmup. A literal env assignment is the one
+    // dial the engine already exposes, so the flag does not add a second threading path.
+    if let Some(n) = args.threads {
+        std::env::set_var("APEIRON_THREADS", n.to_string());
+    }
+    let chat = template::resolve(
+        &args.model,
+        args.tokenizer.as_deref(),
+        args.chat_template.as_deref(),
+    )?;
+    eprintln!("template      {} bytes", chat.source.len());
     let t0 = Instant::now();
-    let bpe = Bpe::from_tokenizer_json(&args.tokenizer)?;
+    let bpe = tokenizer::load(&args.model, args.tokenizer.as_deref())?;
     let engine = match &args.pack {
         Some(path) => {
             let pack = nq::open(path).map_err(|e| e.to_string())?;
@@ -209,7 +241,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         "listening     http://{}/v1  model={} kernel={:?} max_tokens={} think={}",
         args.bind, args.model_name, args.kernel, args.max_tokens, args.think
     );
-    let stop = stop_ids(&bpe);
+    let stop = stop_ids(&bpe, chat.eos_id);
+    let server = Serve {
+        engine: &engine,
+        bpe: &bpe,
+        args: &args,
+        chat: &chat,
+        stop: &stop,
+    };
     let mut prefix = PrefixCache::new(args.prefix_mb.saturating_mul(1024 * 1024));
     eprintln!(
         "prefix        {} MiB, block {} positions",
@@ -219,7 +258,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     for conn in listener.incoming() {
         match conn {
             Ok(mut stream) => {
-                if let Err(e) = serve_one(&engine, &bpe, &args, &stop, &mut prefix, &mut stream) {
+                if let Err(e) = serve_one(&server, &mut prefix, &mut stream) {
                     eprintln!("request       failed: {e}");
                 }
             }
@@ -252,9 +291,16 @@ fn warm(
 
 /// Every end-of-turn id this tokenizer declares. A model that emits any of them
 /// has finished the assistant turn, and the id is never streamed as text.
-fn stop_ids(bpe: &Bpe) -> Vec<u32> {
-    let mut ids = Vec::new();
-    for name in ["<|im_end|>", "<|endoftext|>", "<|end|>", "</s>"] {
+fn stop_ids(bpe: &Bpe, eos: Option<u32>) -> Vec<u32> {
+    let mut ids: Vec<u32> = eos.into_iter().collect();
+    for name in [
+        "<|im_end|>",
+        "<|eot_id|>",
+        "<|endoftext|>",
+        "<|end_of_text|>",
+        "<|end|>",
+        "</s>",
+    ] {
         if let Some(id) = bpe.special_id(name) {
             if !ids.contains(&id) {
                 ids.push(id);
@@ -270,11 +316,18 @@ struct Request {
     body: Vec<u8>,
 }
 
+/// The immutable serving context: one model, one tokenizer, one template, one stop set. Grouped
+/// so the request path passes one reference rather than five.
+struct Serve<'a> {
+    engine: &'a Engine,
+    bpe: &'a Bpe,
+    args: &'a Args,
+    chat: &'a template::Chat,
+    stop: &'a [u32],
+}
+
 fn serve_one(
-    engine: &Engine,
-    bpe: &Bpe,
-    args: &Args,
-    stop: &[u32],
+    server: &Serve,
     prefix: &mut PrefixCache,
     stream: &mut TcpStream,
 ) -> Result<(), Box<dyn Error>> {
@@ -282,35 +335,47 @@ fn serve_one(
         return Ok(());
     };
     match (req.method.as_str(), req.path.as_str()) {
+        // A browser client's preflight. The listener is unauthenticated and localhost-only, so a
+        // permissive origin is the documented contract, not a credential.
+        ("OPTIONS", _) => write_plain(stream, 204, ""),
         ("GET", "/health") => write_plain(stream, 200, "ok\n"),
         ("GET", "/v1/models") => {
-            let body = json!({
-                "object": "list",
-                "data": [{
-                    "id": args.model_name,
-                    "object": "model",
-                    "created": epoch_secs(),
-                    "owned_by": "local",
-                }]
-            });
+            let body = json!({"object": "list", "data": [model_json(server.args)]});
             write_json(stream, 200, &body)
         }
-        ("POST", "/v1/chat/completions") => {
-            chat(engine, bpe, args, stop, prefix, stream, &req.body)
+        ("GET", path) if path.starts_with("/v1/models/") => {
+            let id = &path["/v1/models/".len()..];
+            if id == server.args.model_name {
+                write_json(stream, 200, &model_json(server.args))
+            } else {
+                write_plain(stream, 404, "model not found\n")
+            }
         }
+        ("POST", "/v1/chat/completions") => chat(server, prefix, stream, &req.body),
         _ => write_plain(stream, 404, "not found\n"),
     }
 }
 
+fn model_json(args: &Args) -> Value {
+    json!({
+        "id": args.model_name,
+        "object": "model",
+        "created": epoch_secs(),
+        "owned_by": "local",
+    })
+}
+
 fn chat(
-    engine: &Engine,
-    bpe: &Bpe,
-    args: &Args,
-    stop: &[u32],
+    server: &Serve,
     prefix: &mut PrefixCache,
     stream: &mut TcpStream,
     body: &[u8],
 ) -> Result<(), Box<dyn Error>> {
+    let engine = server.engine;
+    let bpe = server.bpe;
+    let args = server.args;
+    let chat = server.chat;
+    let stop = server.stop;
     let v: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => return write_error(stream, 400, &format!("request body is not JSON: {e}")),
@@ -323,19 +388,22 @@ fn chat(
     let Some(messages) = v.get("messages").and_then(Value::as_array) else {
         return write_error(stream, 400, "messages must be an array");
     };
+    let messages = match normalize_messages(messages) {
+        Ok(messages) => messages,
+        Err(e) => return write_error(stream, 400, &e),
+    };
     let mut messages: Vec<Value> = if args.drop_system {
         messages
-            .iter()
+            .into_iter()
             .filter(|m| {
                 !matches!(
                     m.get("role").and_then(Value::as_str),
                     Some("system" | "developer")
                 )
             })
-            .cloned()
             .collect()
     } else {
-        messages.clone()
+        messages
     };
     if let Some(system) = &args.system {
         messages.retain(|m| {
@@ -360,13 +428,19 @@ fn chat(
         .and_then(Value::as_u64)
         .or_else(|| v.get("max_completion_tokens").and_then(Value::as_u64))
         .unwrap_or(args.max_tokens as u64);
-    let max_new = usize::try_from(requested)
-        .unwrap_or(args.max_tokens)
-        .min(args.max_tokens)
-        .max(1);
+    let max_new = match usize::try_from(requested) {
+        Ok(0) => return write_error(stream, 400, "max_tokens must be positive"),
+        Ok(n) => n.min(args.max_tokens),
+        Err(_) => args.max_tokens,
+    };
 
-    let prompt = match render_chatml(&messages, args.think) {
-        Ok(p) => p,
+    let stops = match stop_strings(&v) {
+        Ok(stops) => stops,
+        Err(e) => return write_error(stream, 400, &e),
+    };
+    let max_stop = stops.iter().map(|s| s.len()).max().unwrap_or(0);
+    let prompt = match template::render(chat, &messages, args.think) {
+        Ok(prompt) => prompt,
         Err(e) => return write_error(stream, 400, &e),
     };
     let ids = match bpe.encode(&prompt) {
@@ -486,37 +560,73 @@ fn chat(
     }
 
     let mut text = String::new();
+    // Bytes already streamed. The tail is held back by the longest stop string so a stop is never
+    // emitted, and the final flush releases it on `length`/EOS turns.
+    let mut emitted = 0usize;
     let mut pending: Vec<u32> = Vec::new();
     let mut produced = 0usize;
     let mut finish = "length";
     // The first token came out of prefill; later ones each take a full step.
     let mut current = Some(next);
-    while let Some(token) = current.take() {
+    'decode: while let Some(token) = current.take() {
         if stop.contains(&token) {
             finish = "stop";
             break;
         }
         pending.push(token);
         produced += 1;
-        let piece = bpe.decode(&pending)?;
-        // A token can end mid-character; hold ids until the bytes decode.
-        if !piece.ends_with('\u{FFFD}') {
-            let mut emit = piece.as_str();
-            let mut stop_here = false;
-            if args.stop_at_sentence {
-                if let Some(i) = piece.find(['.', '!', '?', '\n']) {
-                    emit = &piece[..=i];
-                    stop_here = true;
-                }
-            }
-            if want_stream {
-                write_sse(stream, &delta_chunk(&id, created, &model, emit, None))?;
-            }
-            text.push_str(emit);
-            pending.clear();
-            if stop_here {
+        let piece = match bpe.decode(&pending) {
+            Ok(piece) => piece,
+            Err(e) => {
+                // The model emitted an id this tokenizer cannot map (a padding or special id, or
+                // a mismatched tokenizer). End the turn rather than fail a streamed response.
+                eprintln!("request       decode: {e}");
                 finish = "stop";
                 break;
+            }
+        };
+        // A token can end mid-character; hold ids until the bytes decode.
+        if !piece.ends_with('\u{FFFD}') {
+            text.push_str(&piece);
+            pending.clear();
+            if let Some(at) = first_stop(&text, emitted, &stops) {
+                text.truncate(at);
+                if want_stream && emitted < at {
+                    write_sse(
+                        stream,
+                        &delta_chunk(&id, created, &model, &text[emitted..at], None),
+                    )?;
+                }
+                emitted = at;
+                finish = "stop";
+                break;
+            }
+            if args.stop_at_sentence {
+                if let Some(i) = text[emitted..].find(['.', '!', '?', '\n']) {
+                    let at = emitted + i + 1;
+                    text.truncate(at);
+                    if want_stream && emitted < at {
+                        write_sse(
+                            stream,
+                            &delta_chunk(&id, created, &model, &text[emitted..at], None),
+                        )?;
+                    }
+                    emitted = at;
+                    finish = "stop";
+                    break 'decode;
+                }
+            }
+            let safe = if max_stop > 0 {
+                floor_char_boundary(&text, text.len().saturating_sub(max_stop - 1))
+            } else {
+                text.len()
+            };
+            if want_stream && safe > emitted {
+                write_sse(
+                    stream,
+                    &delta_chunk(&id, created, &model, &text[emitted..safe], None),
+                )?;
+                emitted = safe;
             }
         }
         if produced >= max_new {
@@ -539,11 +649,23 @@ fn chat(
         current = Some(next);
     }
     if !pending.is_empty() {
-        let piece = bpe.decode(&pending)?;
-        if want_stream {
-            write_sse(stream, &delta_chunk(&id, created, &model, &piece, None))?;
+        // A final held byte sequence, if it completes a character. An incomplete one is dropped
+        // with the turn rather than emitted as U+FFFD, and a stop that spans the flush is cut here.
+        if let Ok(piece) = bpe.decode(&pending) {
+            if !piece.ends_with('\u{FFFD}') {
+                text.push_str(&piece);
+            }
         }
-        text.push_str(&piece);
+        if let Some(at) = first_stop(&text, emitted, &stops) {
+            text.truncate(at);
+            finish = "stop";
+        }
+    }
+    if want_stream && emitted < text.len() {
+        write_sse(
+            stream,
+            &delta_chunk(&id, created, &model, &text[emitted..], None),
+        )?;
     }
     let decode = t1.elapsed().as_secs_f64();
 
@@ -626,30 +748,73 @@ fn with_tool_definitions(messages: &[Value], tools: &[Value]) -> Result<Vec<Valu
     Ok(out)
 }
 
-/// ChatML for the Qwen3 template. With thinking off, the generation prompt ends
-/// in the empty think block the template uses for `enable_thinking=False`, so
-/// the answer starts immediately.
-fn render_chatml(messages: &[Value], think: bool) -> Result<String, String> {
-    let mut out = String::new();
-    for m in messages {
-        let role = m.get("role").and_then(Value::as_str).unwrap_or("user");
-        let role = match role {
-            "developer" => "system",
-            "system" | "user" | "assistant" | "tool" => role,
-            _ => "user",
-        };
-        let content = message_text(m.get("content"))?;
-        out.push_str("<|im_start|>");
-        out.push_str(role);
-        out.push('\n');
-        out.push_str(&content);
-        out.push_str("<|im_end|>\n");
-    }
-    out.push_str("<|im_start|>assistant\n");
-    if !think {
-        out.push_str("<think>\n\n</think>\n\n");
+/// Flatten content parts to text and map OpenAI's `developer` role to `system`, which is what the
+/// checkpoint templates know. Other fields (`name`, `tool_calls`) pass through untouched.
+fn normalize_messages(messages: &[Value]) -> Result<Vec<Value>, String> {
+    let mut out = Vec::with_capacity(messages.len());
+    for message in messages {
+        if !message.is_object() {
+            return Err("each message must be an object".into());
+        }
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .ok_or("each message needs a string role")?;
+        if !matches!(role, "system" | "developer" | "user" | "assistant" | "tool") {
+            // A template branches on these names; an unknown role would be dropped from the
+            // prompt without the client seeing why.
+            return Err(format!("unsupported message role {role:?}"));
+        }
+        let mut message = message.clone();
+        if let Some(content) = message.get("content") {
+            message["content"] = Value::String(message_text(Some(content))?);
+        }
+        if role == "developer" {
+            message["role"] = Value::String("system".into());
+        }
+        out.push(message);
     }
     Ok(out)
+}
+
+/// The request's `stop` field: absent/null, one string, or an array of strings.
+/// Empty strings are dropped because every string contains them.
+fn stop_strings(v: &Value) -> Result<Vec<String>, String> {
+    let value = match v.get("stop") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(value) => value,
+    };
+    let one = |x: &Value| {
+        x.as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "stop must be a string or an array of strings".to_string())
+    };
+    let mut out = match value {
+        Value::String(s) => vec![s.clone()],
+        Value::Array(a) => a.iter().map(one).collect::<Result<Vec<_>, _>>()?,
+        _ => return Err("stop must be a string or an array of strings".into()),
+    };
+    out.retain(|s| !s.is_empty());
+    Ok(out)
+}
+
+/// Earliest byte offset at or after `from` where any stop string begins.
+fn first_stop(text: &str, from: usize, stops: &[String]) -> Option<usize> {
+    stops
+        .iter()
+        .filter_map(|s| text[from..].find(s).map(|i| from + i))
+        .min()
+}
+
+/// Largest char boundary at or below `i`; `String::truncate` and slicing need one.
+fn floor_char_boundary(text: &str, mut i: usize) -> usize {
+    if i >= text.len() {
+        return text.len();
+    }
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 /// A message `content` is a string, or an array of content parts whose text
@@ -660,9 +825,13 @@ fn message_text(content: Option<&Value>) -> Result<String, String> {
         Some(Value::Array(parts)) => {
             let mut out = String::new();
             for p in parts {
-                if let Some(t) = p.get("text").and_then(Value::as_str) {
-                    out.push_str(t);
-                }
+                // A non-text part (image, audio) has no rendering in this listener; dropping it
+                // would hand the model a prompt the client did not write.
+                let text = p
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or("only text content parts are supported")?;
+                out.push_str(text);
             }
             Ok(out)
         }
@@ -745,6 +914,9 @@ fn read_request(stream: &mut TcpStream) -> Result<Option<Request>, Box<dyn Error
 fn write_plain(stream: &mut TcpStream, status: u16, body: &str) -> Result<(), Box<dyn Error>> {
     let response = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: text/plain; charset=utf-8\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         status_text(status),
         body.len()
@@ -758,6 +930,9 @@ fn write_json(stream: &mut TcpStream, status: u16, body: &Value) -> Result<(), B
     let body = serde_json::to_vec(body)?;
     let response = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",
         status_text(status),
         body.len()
@@ -779,7 +954,11 @@ fn write_error(stream: &mut TcpStream, status: u16, message: &str) -> Result<(),
 fn write_stream_headers(stream: &mut TcpStream) -> Result<(), Box<dyn Error>> {
     stream.write_all(
         b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-          Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+          Cache-Control: no-cache\r\n\
+          Access-Control-Allow-Origin: *\r\n\
+          Access-Control-Allow-Headers: Content-Type, Authorization\r\n\
+          Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+          Connection: close\r\n\r\n",
     )?;
     stream.flush()?;
     Ok(())
@@ -796,6 +975,7 @@ fn write_sse(stream: &mut TcpStream, value: &Value) -> Result<(), Box<dyn Error>
 fn status_text(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         400 => "Bad Request",
         404 => "Not Found",
         411 => "Length Required",
@@ -815,39 +995,69 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chatml_ends_in_the_empty_think_block() {
-        let messages = vec![json!({"role": "user", "content": "Hi"})];
-        let prompt = render_chatml(&messages, false).unwrap();
-        assert_eq!(
-            prompt,
-            "<|im_start|>user\nHi<|im_end|>\n\
-             <|im_start|>assistant\n<think>\n\n</think>\n\n"
-        );
-    }
-
-    #[test]
-    fn chatml_leaves_the_think_block_out_when_thinking() {
-        let messages = vec![json!({"role": "user", "content": "Hi"})];
-        let prompt = render_chatml(&messages, true).unwrap();
-        assert!(prompt.ends_with("<|im_start|>assistant\n"));
-        assert!(!prompt.contains("<think>"));
-    }
-
-    #[test]
     fn a_content_part_array_is_its_text_parts() {
-        let messages = vec![json!({
-            "role": "user",
-            "content": [{"type": "text", "text": "Hello "}, {"type": "text", "text": "World"}]
-        })];
-        let prompt = render_chatml(&messages, false).unwrap();
-        assert!(prompt.starts_with("<|im_start|>user\nHello World<|im_end|>\n"));
+        let content = json!([
+            {"type": "text", "text": "Hello "},
+            {"type": "text", "text": "World"}
+        ]);
+        assert_eq!(message_text(Some(&content)).unwrap(), "Hello World");
     }
 
     #[test]
-    fn developer_is_rendered_as_system() {
+    fn a_non_text_content_part_is_refused() {
+        let content = json!([
+            {"type": "text", "text": "look"},
+            {"type": "image_url", "image_url": {"url": "file:///x.png"}}
+        ]);
+        let error = message_text(Some(&content)).unwrap_err();
+        assert!(error.contains("text content parts"), "{error}");
+    }
+
+    #[test]
+    fn a_message_without_a_string_role_is_refused() {
+        assert!(normalize_messages(&[json!({"content": "hi"})]).is_err());
+        assert!(normalize_messages(&[json!("hi")]).is_err());
+    }
+
+    #[test]
+    fn an_unknown_role_is_refused() {
+        let error =
+            normalize_messages(&[json!({"role": "function", "content": "hi"})]).unwrap_err();
+        assert!(error.contains("unsupported message role"), "{error}");
+    }
+
+    #[test]
+    fn tool_definitions_follow_a_normalized_developer_message() {
+        let messages =
+            normalize_messages(&[json!({"role": "developer", "content": "be brief"})]).unwrap();
+        let out = with_tool_definitions(&messages, &[json!({"type": "function"})]).unwrap();
+        assert_eq!(out[0]["role"], "system");
+        assert_eq!(out[0]["content"], "be brief");
+        assert!(out[1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Tool definitions"));
+    }
+
+    #[test]
+    fn the_stop_set_includes_the_llama_eot() {
+        let doc = json!({
+            "pre_tokenizer": {"type": "Split", "pattern": {"Regex": r"\p{N}"}},
+            "model": {"type": "BPE", "vocab": {"a": 0, "<|eot_id|>": 1}, "merges": []},
+            "added_tokens": [{"content": "<|eot_id|>", "id": 1}]
+        });
+        let bpe = Bpe::from_tokenizer_bytes(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        assert_eq!(stop_ids(&bpe, None), vec![1]);
+        assert_eq!(stop_ids(&bpe, Some(1)), vec![1]);
+        assert_eq!(stop_ids(&bpe, Some(0)), vec![0, 1]);
+    }
+
+    #[test]
+    fn developer_becomes_system_before_the_template() {
         let messages = vec![json!({"role": "developer", "content": "be brief"})];
-        let prompt = render_chatml(&messages, false).unwrap();
-        assert!(prompt.starts_with("<|im_start|>system\nbe brief<|im_end|>\n"));
+        let out = normalize_messages(&messages).unwrap();
+        assert_eq!(out[0]["role"], "system");
+        assert_eq!(out[0]["content"], "be brief");
     }
 
     #[test]
@@ -869,13 +1079,48 @@ mod tests {
             .unwrap()
             .contains("\"name\":\"read\""));
         assert_eq!(out[2]["content"], "add median");
-        let prompt = render_chatml(&out, true).unwrap();
-        assert!(prompt.contains("<|im_start|>system\nTool definitions"));
     }
 
     #[test]
     fn no_tools_leaves_the_messages_alone() {
         let messages = vec![json!({"role": "user", "content": "Hi"})];
         assert_eq!(with_tool_definitions(&messages, &[]).unwrap(), messages);
+    }
+
+    #[test]
+    fn stop_accepts_a_string_or_an_array() {
+        assert_eq!(
+            stop_strings(&json!({"stop": "\n"})).unwrap(),
+            vec!["\n".to_string()]
+        );
+        assert_eq!(
+            stop_strings(&json!({"stop": ["END", ""]})).unwrap(),
+            vec!["END".to_string()]
+        );
+        assert!(stop_strings(&json!({})).unwrap().is_empty());
+        assert!(stop_strings(&json!({"stop": null})).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stop_rejects_a_non_string() {
+        assert!(stop_strings(&json!({"stop": 7})).is_err());
+        assert!(stop_strings(&json!({"stop": ["ok", 7]})).is_err());
+    }
+
+    #[test]
+    fn first_stop_is_the_earliest_match_after_from() {
+        let stops = vec!["END".to_string(), "\n".to_string()];
+        assert_eq!(first_stop("abc\nEND", 0, &stops), Some(3));
+        assert_eq!(first_stop("abc\nEND", 4, &stops), Some(4));
+        assert_eq!(first_stop("abc\nEND", 5, &stops), None);
+        assert_eq!(first_stop("abc", 0, &stops), None);
+    }
+
+    #[test]
+    fn a_held_back_prefix_never_splits_a_character() {
+        let text = "aé"; // 'é' is two bytes at 1..3
+        assert_eq!(floor_char_boundary(text, 2), 1);
+        assert_eq!(floor_char_boundary(text, 3), 3);
+        assert_eq!(floor_char_boundary(text, 99), 3);
     }
 }
