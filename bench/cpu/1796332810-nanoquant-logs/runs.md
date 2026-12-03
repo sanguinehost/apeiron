@@ -45,8 +45,9 @@ samples, the two-request peak is the whole file.
 ## I8 gameplay runs
 
 All servers used `/tmp/opencode/nq-serve-i8`
-(`b1a2bb5404a8d8f0b87bf6633665d7df0127015ce59bea05678b2a93e346fc2b`, `binaries.log`), three
-threads on CPUs 0–2, `nice 10`, `--prefix-mb 64 --prefix-ctx 512 --context 512`:
+(`b1a2bb5404a8d8f0b87bf6633665d7df0127015ce59bea05678b2a93e346fc2b`, `binaries.log`) with three
+threads and `--prefix-mb 64 --prefix-ctx 512 --context 512`. The three `i8-warm-round` servers ran
+at `nice 10`; the single-pair servers ran without `nice` or CPU pinning.
 
 | log | model | carrier | request | port |
 | --- | --- | --- | --- | ---: |
@@ -67,8 +68,9 @@ The 8B server ran
 ```
 
 so its 19.624 s prefill also paid the first `f16_tiles` build and cold page faults. The 1B turn 2
-requests embed the turn-1 assistant text from the matching `*-turn1.stream.json`; the 8B request is
-the Lin turn with `max_tokens: 1`. Every streamed request used
+requests embed the turn-1 assistant text from the matching `*-turn1.stream.json`;
+`warm-llama1b-fresh-turn1.stream.json` is the `lin-llama1b.json` turn from the port-8178 server.
+The 8B request is the Lin turn with `max_tokens: 1`. Every streamed request used
 `python3 stream_turn.py 127.0.0.1 <port> <request>.json`, including `i8-nq8b-1tok.json`; the 1B
 system warm used the non-streaming `http.client` snippet in the receipt. `skeleton-start.log` is
 the startup-only run of the 8B skeleton pair on port 8176 with `--prefix-mb 0 --max-tokens 1

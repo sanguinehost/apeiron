@@ -1,3 +1,4 @@
+$ cargo clippy --release --locked -- -D warnings
 warning: struct `Inline` is never constructed
    --> /home/ubuntu/Workspace/apeiron-nq/src/engine/chart/pool.rs:831:19
     |
@@ -25,5 +26,5 @@ warning: function `beside_worker` is never used
    |    ^^^^^^^^^^^^^
 
 warning: `apeiron` (lib) generated 4 warnings
-    Checking nq-serve v0.1.0 (/home/ubuntu/Workspace/apeiron-nq/serve)
-    Finished `release` profile [optimized] target(s) in 0.19s
+    Finished `release` profile [optimized] target(s) in 0.04s
+exit=0

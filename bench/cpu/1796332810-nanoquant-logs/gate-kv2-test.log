@@ -1,3 +1,4 @@
+$ cargo test --release --locked
 warning: struct `Inline` is never constructed
    --> /home/ubuntu/Workspace/apeiron-nq/src/engine/chart/pool.rs:831:19
     |
@@ -25,8 +26,7 @@ warning: function `beside_worker` is never used
    |    ^^^^^^^^^^^^^
 
 warning: `apeiron` (lib) generated 4 warnings
-   Compiling nq-serve v0.1.0 (/home/ubuntu/Workspace/apeiron-nq/serve)
-    Finished `release` profile [optimized] target(s) in 0.84s
+    Finished `release` profile [optimized] target(s) in 0.01s
      Running unittests src/main.rs (target/release/build/nq-serve/87e523ad8e7512ce/out/nq_serve-87e523ad8e7512ce)
 
 running 31 tests
@@ -64,3 +64,4 @@ test tokenizer::tests::unused_tokens_are_not_added_tokens ... ok
 
 test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
+exit=0
