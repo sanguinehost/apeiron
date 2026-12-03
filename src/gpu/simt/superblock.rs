@@ -1872,39 +1872,38 @@ pub fn q2sb_gpu_chart(rowq2s: &[u8], dsb: &[u16], m: usize, k: usize) -> (Vec<u3
 }
 
 /// **The two-level scale face, transposed for the GPU** — `qsub`/`qsup` laid out the way a DP4A
-/// gemv reads them, at HALF the bytes of `dm`.
+/// gemv reads them, at HALF the bytes of `dm` for the codes and an eighth for the super-scales.
 ///
 /// `dm` is one u32 per `(block, row)`: two f16, the block's `(d, lo)`. That is **1.0 bits/weight**
-/// of scale metadata, and it is the reason the device face is 5.0 bpw at Q4 where the CPU row chart
-/// serves 4.5 — the CPU already reads `qsub`/`qsup` through `decode_scales_row`, and the device
-/// never learned to (`results/qwen38-27b-gpu.md`: 12.90 GB uploaded against an 11.47 GB CPU face).
-///
-/// The two-level face is one BYTE PAIR per `(block, row)` under one f16 pair per ROW. So:
+/// of scale metadata. The two-level face keeps the raw Q4_K scale stream instead — one BYTE PAIR
+/// per `(block, row)` holding the 6-bit sub-block `(scale, min)` codes, plus one f16 `(d, dmin)`
+/// pair per SUPER-BLOCK (eight 32-blocks). Decode forms `d = f16(d)·code` and `lo =
+/// -(f16(dmin)·code)` in f32, exactly llama.cpp's product, so no value changes.
 ///
 /// * `sub[b·(m/2) + r/2]` packs TWO rows into one u32 — row `r` in the low half, `r+1` in the high.
 ///   Lane `r` and lane `r+1` then read the SAME word, which is half the loads of `dm` and still one
 ///   coalesced request per warp. Rows are padded to even; a model with an odd row count pads by one.
-/// * `sup[r]` is the row's `(dsup, losup)` f16 pair, read ONCE before the block loop rather than per
-///   block — which is why this face is also *cheaper* per block than unpacking an f16 pair, not
-///   merely smaller.
+/// * `sup[sb·m + r]` is the super-block's `(d, dmin)` f16 pair, read once per eight blocks rather
+///   than once per block.
 ///
-/// No value changes. `d = d8·dsup`, `lo = l8·losup` is exactly what `decode_scales_row` computes on
-/// the CPU, from the same bytes.
+/// 2 bytes per 32-block plus 4 per 256 is **0.375 bits/weight**, against the single-level face's
+/// 1.0.
 pub fn q4_sub8_gpu_chart(
     qsub: &[u8],
     qsup: &[u16],
     m: usize,
     blocks: usize,
 ) -> (Vec<u32>, Vec<u32>) {
+    let sblocks = blocks.div_ceil(8);
     assert_eq!(
         qsub.len(),
         m * blocks * 2,
-        "qsub is one (d8, l8) pair per (row, block)"
+        "qsub is one (scale, min) code pair per (row, block)"
     );
     assert_eq!(
         qsup.len(),
-        m * 2,
-        "qsup is one (dsup, losup) f16 pair per row"
+        m * sblocks * 2,
+        "qsup is one (d, dmin) f16 pair per (row, super-block)"
     );
     let mrow = m.div_ceil(2);
     let mut sub = vec![0u32; blocks * mrow];
@@ -1917,9 +1916,13 @@ pub fn q4_sub8_gpu_chart(
             *w |= half << (16 * (r & 1));
         }
     }
-    let sup: Vec<u32> = (0..m)
-        .map(|r| u32::from(qsup[r * 2]) | (u32::from(qsup[r * 2 + 1]) << 16))
-        .collect();
+    let mut sup = vec![0u32; sblocks * m];
+    for r in 0..m {
+        for s in 0..sblocks {
+            sup[s * m + r] = u32::from(qsup[(r * sblocks + s) * 2])
+                | (u32::from(qsup[(r * sblocks + s) * 2 + 1]) << 16);
+        }
+    }
     (sub, sup)
 }
 
@@ -1931,88 +1934,98 @@ mod two_level_chart_tests {
     ///
     /// The whole claim of `q4_sub8_gpu_chart` is that it moves bytes and changes no value — so the
     /// test decodes the packed form the way a kernel must (`sub[b·mrow + r/2]` shifted by the row's
-    /// parity, `sup[r]` as two f16) and requires the SAME `(d8, l8, dsup, losup)` the CPU reads out
-    /// of `qsub`/`qsup`. A layout that loses a byte pair here would still produce plausible logits,
-    /// which is the failure mode this whole face already has a history of.
+    /// parity, `sup[sb·m + r]` as two f16) and requires the SAME `(scale code, min code, d, dmin)`
+    /// the CPU reads out of `qsub`/`qsup`. A layout that loses a byte pair here would still produce
+    /// plausible logits, which is the failure mode this whole face already has a history of.
     ///
     /// An ODD row count is included deliberately: rows pack two-to-a-word, so `m = 5` exercises the
     /// half-empty final word that an even-only test would never reach.
     #[test]
     fn two_level_gpu_chart_is_a_permutation_of_the_row_chart() {
         for &(m, blocks) in &[(4usize, 3usize), (5, 2), (8, 7), (1, 1)] {
+            let sblocks = blocks.div_ceil(8);
             let mut qsub = vec![0u8; m * blocks * 2];
             for (i, v) in qsub.iter_mut().enumerate() {
-                // d8 is UNSIGNED 0..255 and l8 is SIGNED — a packing that sign-extends the wrong
-                // lane is exactly what this catches, so the fixture spans both ranges.
+                // The scale and min codes are unsigned 6-bit; the fixture spans the full byte so a
+                // packing that drops a bit is caught rather than hidden by a small range.
                 *v = (i * 37 % 256) as u8;
             }
-            let qsup: Vec<u16> = (0..m * 2).map(|i| (0x3800 + i * 11) as u16).collect();
+            let qsup: Vec<u16> = (0..m * sblocks * 2)
+                .map(|i| (0x3800 + i * 11) as u16)
+                .collect();
 
             let (sub, sup) = q4_sub8_gpu_chart(&qsub, &qsup, m, blocks);
             let mrow = m.div_ceil(2);
             assert_eq!(sub.len(), blocks * mrow, "one u32 per (block, row PAIR)");
-            assert_eq!(sup.len(), m, "one u32 per row");
+            assert_eq!(sup.len(), sblocks * m, "one u32 per (super-block, row)");
 
             for r in 0..m {
-                // the row's super-pair, as the kernel would unpack it
-                assert_eq!(sup[r] & 0xffff, u32::from(qsup[r * 2]), "dsup row {r}");
-                assert_eq!(sup[r] >> 16, u32::from(qsup[r * 2 + 1]), "losup row {r}");
+                for s in 0..sblocks {
+                    // the super-block's (d, dmin), as the kernel would unpack it
+                    assert_eq!(
+                        sup[s * m + r] & 0xffff,
+                        u32::from(qsup[(r * sblocks + s) * 2]),
+                        "d at row {r} super-block {s}"
+                    );
+                    assert_eq!(
+                        sup[s * m + r] >> 16,
+                        u32::from(qsup[(r * sblocks + s) * 2 + 1]),
+                        "dmin at row {r} super-block {s}"
+                    );
+                }
                 for b in 0..blocks {
                     let word = sub[b * mrow + r / 2];
                     let half = (word >> (16 * (r & 1))) & 0xffff;
                     assert_eq!(
                         half & 0xff,
                         u32::from(qsub[r * blocks * 2 + b * 2]),
-                        "d8 at row {r} block {b} of {m}x{blocks}"
+                        "scale code at row {r} block {b} of {m}x{blocks}"
                     );
                     assert_eq!(
                         half >> 8,
                         u32::from(qsub[r * blocks * 2 + b * 2 + 1]),
-                        "l8 at row {r} block {b} of {m}x{blocks}"
+                        "min code at row {r} block {b} of {m}x{blocks}"
                     );
                 }
             }
         }
     }
 
-    /// The face is `dm`/2 **plus one word per row**, and the second term is not noise at every
-    /// shape — asserted as the exact formula rather than a threshold, because a threshold is a
-    /// guess about which shapes matter.
+    /// The face is **`dm` minus 1.5 bytes per 32-block**: `blocks·⌈m/2⌉` code words (2 bytes per
+    /// block-row) plus `⌈blocks/8⌉·m` super-block words (4 bytes per row per eight blocks).
+    /// Asserted as the exact formula rather than a threshold, because a threshold is a guess about
+    /// which shapes matter.
     ///
-    /// `dm` is `blocks·m` words. This is `blocks·⌈m/2⌉ + m`, so the ratio is `⌈m/2⌉/m + 1/blocks`
-    /// — **two** correction terms, and this test caught both by refusing the simpler claims I made
-    /// first. `1/blocks` is the per-ROW super-pair, which amortises over the row's blocks. `⌈m/2⌉/m`
-    /// is the row-pairing pad, which is 0.5 only for EVEN `m` and 0.571 at `m = 7`.
-    ///
-    /// At Qwen3.8-27B (`k = 5120` ⇒ 160 blocks, `m` in the thousands and even) the ratio is 0.506
-    /// and the 0.5 bits/weight is real. The degenerate shapes are here because the formula is the
-    /// claim; "about half" was the claim twice, and it was wrong at 16 blocks and again at `m = 7`.
+    /// At Qwen2.5-7B `k = 3584` (112 blocks, 14 super-blocks) and `m = 3584`, the ratio is
+    /// `0.5 + 1/8 = 0.625`, so the face saves 0.375 bits/weight of the 1.0 that `dm` spends.
     #[test]
-    fn two_level_gpu_chart_is_dm_over_two_plus_one_word_per_row() {
+    fn two_level_gpu_chart_is_dm_over_two_plus_one_word_per_eight_blocks() {
         for &(m, blocks) in &[(64usize, 160usize), (64, 16), (5120, 160), (7, 3)] {
+            let sblocks = blocks.div_ceil(8);
             let qsub = vec![0u8; m * blocks * 2];
-            let qsup = vec![0u16; m * 2];
+            let qsup = vec![0u16; m * sblocks * 2];
             let (sub, sup) = q4_sub8_gpu_chart(&qsub, &qsup, m, blocks);
-            let dm_words = m * blocks; // `dm` is one u32 per (block, row)
             let ours = sub.len() + sup.len();
-            assert_eq!(ours, blocks * m.div_ceil(2) + m, "at {m}x{blocks}");
-            let ratio = ours as f64 / dm_words as f64;
-            let want = m.div_ceil(2) as f64 / m as f64 + 1.0 / blocks as f64;
-            assert!(
-                (ratio - want).abs() < 0.02,
-                "at {m}x{blocks} the face is {ratio:.4} of `dm`, not the ceil(m/2)/m + 1/blocks = \
-{want:.4} its layout implies"
+            assert_eq!(
+                ours,
+                blocks * m.div_ceil(2) + sblocks * m,
+                "at {m}x{blocks}"
             );
         }
-        // and at a SERVED shape the saving must actually be the 0.5 bits/weight it is built for
-        let (m, blocks) = (5120usize, 160usize);
-        let (sub, sup) =
-            q4_sub8_gpu_chart(&vec![0u8; m * blocks * 2], &vec![0u16; m * 2], m, blocks);
+        // and at a SERVED shape the saving must be the 0.375 bits/weight it is built for
+        let (m, blocks) = (3584usize, 112usize);
+        let sblocks = blocks.div_ceil(8);
+        let (sub, sup) = q4_sub8_gpu_chart(
+            &vec![0u8; m * blocks * 2],
+            &vec![0u16; m * sblocks * 2],
+            m,
+            blocks,
+        );
         let saved_bits =
             32.0 * (m * blocks - (sub.len() + sup.len())) as f64 / (m * blocks * 32) as f64;
         assert!(
-            saved_bits > 0.49,
-            "saves {saved_bits:.4} bits/weight at a served shape, not the ~0.5 claimed"
+            (saved_bits - 0.375).abs() < 1e-9,
+            "saves {saved_bits:.4} bits/weight at a served shape, not the 0.375 claimed"
         );
     }
 }

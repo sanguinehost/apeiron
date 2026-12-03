@@ -223,27 +223,28 @@ fn pack_group(
         });
         if all_q4k {
             let (raw, m) = raw_rows(gguf, names)?;
-            // `DEC_TL` (default 1): build the two-level scale face as well, 0.5 b/w instead of 1.0.
+            // `DEC_TL` (default 0): build the two-level scale face as well, 0.375 b/w instead of
+            // 1.0, from the raw 6-bit codes and per-super-block f16 scales (exact).
             // `dm` stays the single-level face so the batch prefill kernel, which has no two-level
             // decode, reads exactly the chart it has always read; decode binds `tldm`.
             //
+            // The face is a RATE lever, not a decode one: measured at the 7B on the 4090 it is
+            // 122.4 tok/s against 142.9 on the single-level face (`DEC_TL=1` vs `0`, same binary,
+            // `DEC_PDL=0`), because the per-block `sub`/`sup` unpack and the two
+            // `OpQuantizeToF16` products cost more than the 0.375 b/w they save. A pack that
+            // needs the bytes (the sub-1-bit product line) pays the ALU for them; the shipped
+            // 4-bit decode does not.
+            //
             // One shape keeps `dm`: a norm-fused group whose single-level kernel takes the
-            // `(128, 2)` k-slice (`gemv_norm_tile`). That tile is defined on `dm` alone — the
-            // slice's shared partials are checked against the single-level fold — and it is how the
-            // 0.5B `gu` (m = 9728: 38 workgroups on 84 SMs) reaches 76. At the 7B `gu` (m = 37888)
-            // the unsliced grid is already 148 workgroups, the slice is refused, and the face is
-            // built. Reusing the tile policy instead of restating its thresholds keeps the two in
-            // step when `DEC_SPLITK` moves.
+            // k-slice (`gemv_norm_tile`). That tile is defined on `dm` alone — the slice's shared
+            // partials are checked against the single-level fold — and it is how the 0.5B `gu`
+            // (m = 9728: 38 workgroups on 84 SMs) reaches 76. Reusing the tile policy instead of
+            // restating its thresholds keeps the two in step when `DEC_SPLITK` moves. The slice
+            // already resolves `segs` to 1 (`resolve_decode`), so the tile is asked at
+            // `segments = 1` — the same question the dispatcher asks.
             let sliced = norm_fused
-                && crate::gpu::nn::gemv_norm_tile(
-                    m as u32,
-                    crate::gpu::decode::segs(m as u32, (k / 32) as u32),
-                    Carrier::Q4,
-                    Some(0),
-                    false,
-                )
-                .0 == 128;
-            let p = if envu("DEC_TL", 1) != 0 && !sliced {
+                && crate::gpu::nn::gemv_norm_tile(m as u32, 1, Carrier::Q4, Some(0), false).1 > 1;
+            let p = if envu("DEC_TL", 0) != 0 && !sliced {
                 pack_q4_k_raw_two_level(&raw, m, k)
             } else {
                 pack_q4_k_raw(&raw, m, k, false)

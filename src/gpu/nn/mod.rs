@@ -812,6 +812,11 @@ pub(crate) fn bytes(words: Vec<u32>) -> Vec<u8> {
 }
 const OP_IEQ: u32 = 170;
 const OP_FNEG: u32 = 127;
+/// `OpQuantizeToF16` — round an f32 to f16 precision and back. The two-level face reconstructs a
+/// block scale as `f16(d)·code`; `dm` stores that product already rounded to f16, so quantising
+/// here is what makes the compressed face bit-identical to the single-level one (and to the greedy
+/// text llama.cpp emits), not merely close.
+const OP_QUANTIZE_TO_F16: u32 = 116;
 
 const GLSL_FABS: u32 = 4;
 
@@ -1395,9 +1400,11 @@ const PACKED_VEC_4X8: u32 = 0;
 ///
 /// The bytes this decides are the subject of `results/where-the-27b-bits-go.md`: the single-level
 /// face spends **1.0 bits/weight** on scale metadata against llama.cpp IQ3_XXS's 0.1875, which is
-/// where the 27B's whole quality deficit came from. Two-level halves it to 0.5 at **zero** change
-/// to the codes — `q4_sub8_gpu_chart` is a permutation of `qsub`/`qsup`, not a re-quantisation,
-/// and `results/scale-ladder.md` measures the reconstruction RMS as identical to six decimals.
+/// where the 27B's whole quality deficit came from. Two-level spends **0.375** at **zero** change
+/// to the values — `q4_sub8_gpu_chart` is a permutation of the raw `(6-bit code, f16 super)`
+/// stream, not a re-quantisation, so decode reproduces llama.cpp's `f32` product exactly.
+/// (An earlier row-wide 8-bit quantiser also saved bytes but was lossy; it flipped the 7B greedy
+/// text at step 2 and was replaced.)
 ///
 /// **`sup` shares `dm`'s BINDING.** The per-row super-pairs are appended to the `sub` words in one
 /// buffer and reached at a compile-time element offset, because `m` and `k` are both known when the
@@ -1408,9 +1415,10 @@ const PACKED_VEC_4X8: u32 = 0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChartScale {
     /// Binding of the scale buffer — one f16 `(d, lo)` pair per (block, row) for the single-level
-    /// face, else `sub` (a `(d8, l8)` byte pair per row, two rows per word) followed by `sup`.
+    /// face, else `sub` (a `(scale code, min code)` byte pair per block-row, two rows per word)
+    /// followed by `sup` (one f16 `(d, dmin)` pair per super-block-row).
     pub dm: u32,
-    /// Element index of the per-row f16 `(dsup, losup)` array WITHIN `dm`, or **0 for the
+    /// Element index of the per-super-block f16 `(d, dmin)` array WITHIN `dm`, or **0 for the
     /// single-level face** — `sub` always starts at 0, so a real offset is never 0.
     pub sup_off: u32,
     /// `m.div_ceil(2)` — the `sub` row-pair stride. Ignored when [`Self::sup_off`] is 0.
@@ -1428,7 +1436,7 @@ impl ChartScale {
     }
 
     /// The two-level face at `m` rows over `blocks` 32-blocks, laid out as
-    /// `[sub; blocks·⌈m/2⌉][sup; m]` in the buffer at binding `dm` — exactly what
+    /// `[sub; blocks·⌈m/2⌉][sup; ⌈blocks/8⌉·m]` in the buffer at binding `dm` — exactly what
     /// [`two_level_chart_buffer`] builds.
     pub fn two_level(dm: u32, m: u32, blocks: u32) -> Self {
         let mrow = m.div_ceil(2);

@@ -448,22 +448,8 @@ pub unsafe fn record_layer(
     if li == 0 {
         let (qkv_dm, qkv_scale) = proj_scale(l.qkv_tl, l.qkv_dm);
         let mut gm = make_fused_gemv(
-            g,
-            l.qkv_c,
-            l.qkv_w,
-            qkv_dm,
-            l.ln1,
-            st.cur,
-            st.alt,
-            st.cur,
-            sc.qkvp,
-            sc.qkvp,
-            sc.ones,
-            qkv_m,
-            hidden,
-            c.eps,
-            None,
-            qkv_scale,
+            g, l.qkv_c, l.qkv_w, qkv_dm, l.ln1, st.cur, st.alt, st.cur, sc.qkvp, sc.qkvp, sc.ones,
+            qkv_m, hidden, c.eps, None, qkv_scale,
         );
         gm.stage2 = None;
         nodes.push(Node::Gemv(gm));

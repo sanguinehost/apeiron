@@ -392,6 +392,28 @@ pub fn resolve_decode(g: &GpuCtx, spec: GemvSpec, m: u32, k: u32, face: ScaleFac
         };
         return spec.with_segs(1);
     }
+    // A norm-fused tile that k-slices already spreads each row over the workgroup's lanes, so the
+    // grid is `m/rows`. Split-K is the same lever applied across workgroups, and it pays twice for
+    // it: every workgroup re-stages and re-quantizes the whole activation (the norm is over the
+    // full row whatever the k-window), and the partials add a stage-2 dispatch. So the slice takes
+    // the node and `segs` stays 1 — the tile and the split-K policy are one decision, resolved
+    // here once instead of at each caller.
+    let norm_residual = match spec.fusion {
+        Fusion::Norm { residual, .. } => residual,
+        _ => None,
+    };
+    if matches!(spec.fusion, Fusion::Norm { .. })
+        && crate::gpu::nn::gemv_norm_tile(
+            m,
+            1,
+            spec.carrier,
+            norm_residual,
+            spec.scale == ScaleFace::TwoLevel,
+        )
+        .1 > 1
+    {
+        return spec.with_segs(1);
+    }
     spec.with_segs(segs(m, span))
 }
 

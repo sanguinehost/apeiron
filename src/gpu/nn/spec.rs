@@ -652,10 +652,11 @@ impl GemvSpec {
                 // `code_words_per_row` and not `k / pack`: Carrier::Q3 is TWO planes and `pack()`
                 // only describes the first, so `pack()` here would undercount it by a third.
                 let codes = u64::from(self.carrier.code_words_per_row(k)) * m64 * 4;
-                // The two-level face stores a `(d8, l8)` BYTE pair per (block, row) packed two rows
-                // to a word, plus one f16 super-pair per row — half the per-32 scale stream.
+                // The two-level face stores a `(6-bit scale, 6-bit min)` BYTE pair per (block, row)
+                // packed two rows to a word, plus one f16 `(d, dmin)` pair per super-block-row —
+                // 2 bytes per 32-block and 4 per 256, against `dm`'s 4 per block.
                 let scales = if self.scale == ScaleFace::TwoLevel {
-                    (k64 / 32) * u64::from(m.div_ceil(2)) * 4 + m64 * 4
+                    (k64 / 32) * u64::from(m.div_ceil(2)) * 4 + u64::from(k.div_ceil(256)) * m64 * 4
                 } else {
                     (k64 / 32) * m64 * 4
                 };
@@ -1066,9 +1067,9 @@ mod tests {
                 5120,
                 [
                     111_411_200,
-                    100_409_344,
+                    103_055_360,
                     66_846_720,
-                    55_844_864,
+                    58_490_880,
                     89_128_960,
                     356_515_840,
                     47_349_760,
@@ -1079,7 +1080,7 @@ mod tests {
                 5120,
                 6144,
                 [
-                    19_660_800, 17_715_200, 11_796_480, 9_850_880, 15_728_640, 62_914_560,
+                    19_660_800, 18_186_240, 11_796_480, 10_321_920, 15_728_640, 62_914_560,
                     8_355_840,
                 ],
             ),
@@ -1089,9 +1090,9 @@ mod tests {
                 17408,
                 [
                     55_705_600,
-                    50_155_520,
+                    51_527_680,
                     33_423_360,
-                    27_873_280,
+                    29_245_440,
                     44_564_480,
                     178_257_920,
                     23_674_880,
@@ -1103,9 +1104,9 @@ mod tests {
                 896,
                 [
                     85_084_160,
-                    77_183_488,
+                    79_006_720,
                     51_050_496,
-                    43_149_824,
+                    44_973_056,
                     68_067_328,
                     272_269_312,
                     36_464_640,
