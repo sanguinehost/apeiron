@@ -232,6 +232,11 @@ impl Kb {
         // the high bit in from a second plane appended to the SAME buffer — see
         // `q3_planes_gpu_chart` for the layout and why plane B is bit-permuted.
         plane_b_off: u32,
+        // **Compile-time block count of `[start_blk, bound_blk)`**, or 0 when the caller cannot
+        // state one (the refuted `Mapping::Coop`, whose last lane's window is clamped at runtime).
+        // It exists only for `DEC_UNROLL`: an unrolled iteration computes `u` terms, so the loop
+        // must run a whole number of chunks and must not read past a clamped window.
+        span: u32,
     ) -> u32 {
         self.dp4a = true;
         let q3 = carrier == crate::gpu::simt::Carrier::Q3;
@@ -257,13 +262,13 @@ bits of every weight"
         // quality lever on the 27B: at a fixed budget it is 0.5 bits/weight that the CODES could
         // have had, worth ~2x MSE by the ladder in `results/quantiser-rung-ladder.md`.
         //
-        // TWO-LEVEL (`sup != 0`): `sup[r]` is the row's f16 `(dsup, losup)` super-pair and
-        // `sub[b·mrow + r/2]` packs TWO rows' `(d8, l8)` bytes per word — **0.5 bits/weight**. The
-        // decode must reproduce `fold_scales_two_level` exactly: `d = d8·dsup` with d8 UNSIGNED
-        // 0..255, `lo = i8(l8)·losup` with l8 SIGNED -127..127. Sign-extending the wrong lane
-        // still emits plausible logits, which is the failure mode this face already has a history
-        // of — `two_level_gpu_chart_is_a_permutation_of_the_row_chart` pins the layout and
-        // `gpu_proj_check` pins this arithmetic against the CPU row chart.
+        // TWO-LEVEL (`sup != 0`): `sup[sb·m + r]` is the super-block's f16 `(d, dmin)` and
+        // `sub[b·mrow + r/2]` packs TWO rows' `(scale code, min code)` bytes per word. Decode must
+        // reproduce llama.cpp exactly: `d = f16(d)·code`, `lo = -(f16(dmin)·code)`, both products
+        // in f32. The codes are the 6-bit Q4_K values, so no value changes; reading them as signed
+        // bytes or pairing the wrong row still emits plausible logits, which is why
+        // `two_level_face_reconstructs_llama_cpp_scales_exactly` decodes the real buffer and
+        // `two_level_gpu_chart_is_a_permutation_of_the_row_chart` pins the pairing.
         let two_level = scale.sup_off != 0;
         assert!(
             !(q6 && two_level),
@@ -271,27 +276,81 @@ bits of every weight"
 two-level face has no such word"
         );
         let dm = scale.dm;
-        let (dsup, losup, csh, rhalf, cmrow) = if two_level {
+        let (csh, rhalf, cmrow) = if two_level {
             let u = self.uint;
-            let coff = self.cu(scale.sup_off);
-            let sidx = self.iadd(coff, r);
-            let supw = self.load_u(dm, sidx);
-            let v2 = self.vec2f;
-            let g = self.glsl;
-            let unp = self.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, supw]);
-            let f = self.float;
-            let ds = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
-            let ls = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
             // `r & 1` selects the 16-bit half (shift = par·16), `r >> 1` the word.
             let c1 = self.cu(1);
             let par = self.e(OP_BITWISE_AND, u, &[r, c1]);
             let c4 = self.cu(4);
             let sh = self.e(OP_SHIFT_LEFT_LOGICAL, u, &[par, c4]);
             let rh = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[r, c1]);
-            (ds, ls, sh, rh, self.cu(scale.mrow))
+            (sh, rh, self.cu(scale.mrow))
         } else {
-            (0, 0, 0, 0, 0)
+            (0, 0, 0)
         };
+        let coff = if two_level { self.cu(scale.sup_off) } else { 0 };
+
+        // ── `DEC_UNROLL` (default 2): blocks per loop iteration ─────────────────────────────────
+        //
+        // The loop below is a dependent chain per block — load the code word, unpack, two OpSUDot,
+        // convert, one f32 add — and at 4-5 warps/SM (the 7B `o`/`qkv`/`dn` grids) one chain per
+        // thread leaves the HBM pipe idle. Computing `u` terms before adding them gives `u`
+        // independent load chains in flight and keeps the f32 sum in block order, so the value is
+        // the one the one-at-a-time loop produces. `span` is required for the chunk count and for
+        // not reading past a clamped window.
+        //
+        // Measured at the 7B on the 4090 (`DEC_PDL=0`, `DEC_TL=0`, 128 tokens): `u = 1` 144.0,
+        // `u = 2` 154.0, `u = 4` 153.4, `u = 8` 142.4 tok/s; `SEQHASH` is `283fd73ceaa84db5` at
+        // every arm, so the reassociation-free form is confirmed against the shipped token
+        // stream, not only against the unit tests. `u = 2` is the default because the win is the
+        // `dn`/`o` grids (2 007 → 1 660 µs and 447 → 381 µs) and `u = 8` spills.
+        // `crate::gpu::decode` is behind the `gpu` feature, and this file is compiled by the
+        // extraction crate with that feature off (`proof/extract` mounts `src/gpu` for the `Kb`
+        // port), so the dial is read with `std::env` here rather than through `decode::envu`.
+        let unroll = std::env::var_os("DEC_UNROLL")
+            .and_then(|v| v.to_str().and_then(|s| s.parse::<u32>().ok()))
+            .unwrap_or(2);
+        let u = if unroll > 1 && span > 0 && span % unroll == 0 {
+            unroll
+        } else {
+            1
+        };
+        if u > 1 {
+            let accf = self.fvar_f();
+            let z = self.cf(0.0);
+            self.store_var(accf, z);
+            let c0 = self.cu(0);
+            let cn = self.cu(span / u);
+            self.loop_u(c0, cn, |mut kb, ci| {
+                let ccu = kb.cu(u);
+                let base = kb.imul(ci, ccu);
+                let b0 = kb.iadd(start_blk, base);
+                let mut terms = Vec::with_capacity(u as usize);
+                for j in 0..u {
+                    let cj = kb.cu(j);
+                    let b = kb.iadd(b0, cj);
+                    terms.push(kb.dp4a_block_term(
+                        w,
+                        scale,
+                        r,
+                        cm,
+                        b,
+                        [xq, xqp, sx, sxp, xs, xsp],
+                        carrier,
+                        act_shared,
+                        xq_base_blk,
+                        plane_b_off,
+                    ));
+                }
+                let mut acc = kb.load_var_f(accf);
+                for t in terms {
+                    acc = kb.fadd(acc, t);
+                }
+                kb.store_var(accf, acc);
+                kb
+            });
+            return self.load_var_f(accf);
+        }
 
         let accf = self.fvar_f();
         let zf = self.cf(0.0);
@@ -306,21 +365,33 @@ two-level face has no such word"
                 let word = kb.load_u(dm, sidx);
                 let half = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[word, csh]);
                 let cff = kb.cu(0xff);
-                let d8 = kb.e(OP_BITWISE_AND, u, &[half, cff]);
+                let dc = kb.e(OP_BITWISE_AND, u, &[half, cff]);
                 let c8 = kb.cu(8);
                 let hi = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
-                let l8 = kb.e(OP_BITWISE_AND, u, &[hi, cff]);
-                // Sign-extend the byte without OpShiftRightArithmetic: `(x ^ 0x80) - 0x80` wraps in
-                // uint and bitcasts to exactly i8's value over the whole 0..255 range.
-                let c80 = kb.cu(0x80);
-                let xr = kb.e(OP_BITWISE_XOR, u, &[l8, c80]);
-                let sb = kb.e(OP_ISUB, u, &[xr, c80]);
-                let s = kb.sint_ty();
-                let si8 = kb.e(OP_BITCAST, s, &[sb]);
+                let mc = kb.e(OP_BITWISE_AND, u, &[hi, cff]);
+                // the super-block's f16 (d, dmin), one load per eight blocks
+                let c3 = kb.cu(3);
+                let sb = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[b, c3]);
+                let sbm = kb.imul(sb, cm);
+                let srr = kb.iadd(sbm, r);
+                let spi = kb.iadd(srr, coff);
+                let supw = kb.load_u(dm, spi);
+                let v2 = kb.vec2f;
+                let g = kb.glsl;
+                let unp = kb.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, supw]);
                 let f = kb.float;
-                let d8f = kb.e(OP_CONVERT_U_TO_F, f, &[d8]);
-                let l8f = kb.e(OP_CONVERT_S_TO_F, f, &[si8]);
-                (kb.fmul(d8f, dsup), kb.fmul(l8f, losup))
+                let ds = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
+                let dms = kb.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
+                let dcf = kb.e(OP_CONVERT_U_TO_F, f, &[dc]);
+                let mcf = kb.e(OP_CONVERT_U_TO_F, f, &[mc]);
+                // `dm` holds `f16(d·code)` and `-f16(dmin·code)`; quantise the same product so the
+                // compressed face reproduces the single-level one bit for bit.
+                let dprod = kb.fmul(ds, dcf);
+                let dv = kb.e(OP_QUANTIZE_TO_F16, f, &[dprod]);
+                let mprod = kb.fmul(dms, mcf);
+                let mq = kb.e(OP_QUANTIZE_TO_F16, f, &[mprod]);
+                let mv = kb.e(OP_FNEG, f, &[mq]);
+                (dv, mv)
             } else {
                 let bm = kb.imul(b, cm);
                 let dmidx = kb.iadd(bm, r);

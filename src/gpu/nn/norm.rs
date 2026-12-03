@@ -391,9 +391,9 @@ pub fn gemv_norm_module(
 }
 
 /// [`gemv_norm_module`] with the **scale face** chosen — `two_level` reads `sub`/`sup`
-/// (0.5 bits/weight) in place of `dm` (1.0). See [`crate::gpu::nn::ChartScale`],
-/// `results/where-the-27b-bits-go.md` and `results/scale-ladder.md`, which measures the
-/// reconstruction RMS as IDENTICAL to six decimals — so this is half the metadata for nothing.
+/// (0.375 bits/weight of `dm`'s 1.0) and reconstructs the raw Q4_K `(6-bit code, f16 super)`
+/// stream exactly, so no value changes. See [`crate::gpu::nn::ChartScale`] and
+/// `results/where-the-27b-bits-go.md`.
 ///
 /// **Every binding is unchanged.** `sup` shares `dm`'s buffer at a compile-time element offset
 /// (`ChartScale::two_level`), so binding 4 simply holds a different, smaller layout and the
@@ -432,18 +432,22 @@ pub fn gemv_norm_tile(
     residual: Option<u32>,
     two_level: bool,
 ) -> (u32, u32) {
+    let chart = matches!(
+        carrier,
+        crate::gpu::simt::Carrier::Q8
+            | crate::gpu::simt::Carrier::Q4
+            | crate::gpu::simt::Carrier::Q2
+            | crate::gpu::simt::Carrier::Q5
+    );
+    // A forced k-slice (`DEC_KS`) is refuted and removed: at the 7B `gu` it put 1 184 workgroups
+    // at `rows = 32` and cost 4.5 % (137.0 vs 142.9 tok/s) while changing `SEQHASH`, so it was
+    // neither a win nor bit-identical. The policy below is the only slice point.
     let sliceable = segments == 1
         && !two_level
         && residual.is_some()
         && m >= 8192
         && m.div_ceil(256) < 128
-        && matches!(
-            carrier,
-            crate::gpu::simt::Carrier::Q8
-                | crate::gpu::simt::Carrier::Q4
-                | crate::gpu::simt::Carrier::Q2
-                | crate::gpu::simt::Carrier::Q5
-        );
+        && chart;
     if !sliceable {
         return (256, 1);
     }
@@ -452,11 +456,11 @@ pub fn gemv_norm_tile(
 
 /// [`gemv_norm_module_sc`] with the row fold split over `ks` k-slices inside the workgroup.
 ///
-/// At `ks = 1` this is the unsliced kernel, byte-identical. At `ks > 1` (only `segments == 1`,
-/// Q8/Q4/Q2/Q5 chart, `dm` face) a workgroup owns `R = 256/ks` rows, lane `tid` takes row
-/// `wg·R + tid % R` and k-slice `t = tid / R` (a warp's 32 lanes share `t` and read 32 consecutive
-/// rows, so every weight load stays coalesced), and the grid is `m / R` workgroups instead of
-/// `m / 256`.
+/// At `ks = 1` this is the unsliced kernel, byte-identical. At `ks > 1` (only `segments == 1`
+/// on a Q8/Q4/Q2/Q5 chart, either scale face) a workgroup owns `R = 256/ks` rows, lane `tid`
+/// takes row `wg·R + tid % R` and k-slice `t = tid / R` (a warp's 32 lanes share `t` and read 32
+/// consecutive rows, so every weight load stays coalesced), and the grid is `m / R` workgroups
+/// instead of `m / 256`.
 ///
 /// Why: at `gu` (m = 9728, k = 896) the unsliced grid is 38 workgroups on this device's 84 SMs, so
 /// 38 SMs carry all 6.54 MB of Q5 codes and scales (24 B per 32-weight block). Measured
@@ -488,7 +492,6 @@ pub fn gemv_norm_module_ks(
     assert!(
         (rows == 256 && ks == 1)
             || (segments == 1
-                && !two_level
                 && matches!(
                     carrier,
                     crate::gpu::simt::Carrier::Q8
@@ -496,7 +499,7 @@ pub fn gemv_norm_module_ks(
                         | crate::gpu::simt::Carrier::Q2
                         | crate::gpu::simt::Carrier::Q5
                 )),
-        "k-slicing is defined for segments == 1 on a Q8/Q4/Q2/Q5 dm chart only"
+        "k-slicing is defined for segments == 1 on a Q8/Q4/Q2/Q5 chart only"
     );
     assert!(matches!(ks, 1 | 2 | 4 | 8), "ks must be 1, 2, 4 or 8");
     assert!(
@@ -701,6 +704,23 @@ pub fn gemv_norm_module_ks(
         let c0 = kb.cu(0);
         (c0, cspan, r)
     };
+    // The scale face is resolved ONCE: the sliced branch unrolls the block term, and every term
+    // must read the scale `dp4a_chart_fold` would have read for that block.
+    let sc = if two_level {
+        crate::gpu::nn::ChartScale::two_level(dm, m, blocks)
+    } else {
+        crate::gpu::nn::ChartScale::dm(dm)
+    };
+    let fold_span = if segments > 1 {
+        let sl = span.div_ceil(segments);
+        if span % sl == 0 {
+            sl
+        } else {
+            0
+        }
+    } else {
+        span
+    };
     if ks > 1 {
         // slice 0 keeps its running sum across the barrier in this variable
         let acc0 = kb.fvar_f();
@@ -726,12 +746,14 @@ pub fn gemv_norm_module_ks(
                 };
                 let s2 = kb.dp4a_block_term(
                     w,
-                    dm,
+                    sc,
                     r,
                     cm,
                     b,
                     [xqs, xqsp, sxs, sxsp, xss, xssp],
                     carrier,
+                    true,
+                    None,
                     carrier.plane_b_off(m, k),
                 );
                 terms.push((braw, s2));
@@ -775,11 +797,6 @@ pub fn gemv_norm_module_ks(
     } else {
         kb.iff(in_range, |mut kb| {
             let outv = if chart {
-                let sc = if two_level {
-                    crate::gpu::nn::ChartScale::two_level(dm, m, blocks)
-                } else {
-                    crate::gpu::nn::ChartScale::dm(dm)
-                };
                 kb.dp4a_chart_fold(
                     w,
                     sc,
@@ -797,6 +814,7 @@ pub fn gemv_norm_module_ks(
                     true,
                     None,
                     carrier.plane_b_off(m, k),
+                    fold_span,
                 )
             } else {
                 kb.direct_fold(w, r, start, bound, nrm, nrmp, m, carrier)
@@ -822,25 +840,39 @@ pub fn gemv_norm_module_ks(
 
 impl Kb {
     /// One block's term of [`Kb::dp4a_chart_fold`], `(d·float(Σqx))·sx + m·xs`, for the
-    /// Q8/Q4/Q2/Q5 single-level chart with the activation chart in shared (unwindowed): the same
-    /// loads and the same arithmetic instructions in the same order, so the f32 value is the one
-    /// the looped fold adds for block `b`. O(32/pack) loads and `32/4` OpSUDot.
+    /// Q8/Q4/Q2/Q5 chart with the activation chart in shared (unwindowed): the same loads and the
+    /// same arithmetic instructions in the same order, so the f32 value is the one the looped fold
+    /// adds for block `b`. `scale` is the same [`ChartScale`] the fold resolves once outside its
+    /// block loop, so the two-level face decodes identically when it is unrolled: the slice's
+    /// shared partials are summed in block order, and a term that read a different scale would
+    /// change the sum rather than only the speed. O(32/pack) loads and `32/4` OpSUDot.
     #[allow(clippy::too_many_arguments)]
-    fn dp4a_block_term(
+    pub(crate) fn dp4a_block_term(
         &mut self,
         w: u32,
-        dm: u32,
+        scale: crate::gpu::nn::ChartScale,
         r: u32,
         cm: u32,
         b: u32,
         [xq, xqp, sx, sxp, xs, xsp]: [u32; 6],
         carrier: crate::gpu::simt::Carrier,
+        act_shared: bool,
+        xq_base_blk: Option<u32>,
         plane_b_off: u32,
     ) -> u32 {
+        let q3 = carrier == crate::gpu::simt::Carrier::Q3;
         let q5 = carrier == crate::gpu::simt::Carrier::Q5;
+        let q6 = carrier == crate::gpu::simt::Carrier::Q6;
         assert!(
-            !q5 || plane_b_off != 0,
-            "Carrier::Q5 needs its plane-B offset"
+            (!q3 && !q5 && !q6) || plane_b_off != 0,
+            "a two-plane chart (Carrier::Q3/Q5/Q6) without a plane-B offset would decode only the \
+low bits of every weight"
+        );
+        let two_level = scale.sup_off != 0;
+        assert!(
+            !(q6 && two_level),
+            "Carrier::Q6 stores its block scales (sc_a, sc_b) in the single-level dm word; the \
+two-level face has no such word"
         );
         self.dp4a = true;
         let sint = self.sint_ty();
@@ -852,18 +884,82 @@ impl Kb {
         let wbits = 32 / codes_per_word;
         let byte_mask = 0x0101_0101u32 * ((1u32 << wbits) - 1);
         let split = dpw > 1;
-        let bm = self.imul(b, cm);
-        let dmidx = self.iadd(bm, r);
-        let dmw = self.load_u(dm, dmidx);
-        let v2 = self.vec2f;
-        let g = self.glsl;
-        let unp = self.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, dmw]);
-        let dval = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
-        let mval = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
-        let sxv = self.shared_load(sx, sxp, b);
-        let xsv = self.shared_load(xs, xsp, b);
-        // Q5: the block's fifth-bit plane word, `plane_b_off + b·cm + r` (see `dp4a_chart_fold`)
-        let bword = if q5 {
+        let dm = scale.dm;
+        let mut dmw_q6 = 0;
+        let (dval, mval) = if two_level {
+            // `r & 1` selects the 16-bit half (shift = par·16), `r >> 1` the word.
+            let c1 = self.cu(1);
+            let par = self.e(OP_BITWISE_AND, u, &[r, c1]);
+            let c4 = self.cu(4);
+            let csh = self.e(OP_SHIFT_LEFT_LOGICAL, u, &[par, c4]);
+            let rhalf = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[r, c1]);
+            let cmrow = self.cu(scale.mrow);
+            let bm = self.imul(b, cmrow);
+            let sidx = self.iadd(bm, rhalf);
+            let word = self.load_u(dm, sidx);
+            let half = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[word, csh]);
+            let cff = self.cu(0xff);
+            let dc = self.e(OP_BITWISE_AND, u, &[half, cff]);
+            let c8 = self.cu(8);
+            let hi = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[half, c8]);
+            let mc = self.e(OP_BITWISE_AND, u, &[hi, cff]);
+            // the super-block's f16 (d, dmin), one load per eight blocks
+            let c3 = self.cu(3);
+            let sb = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[b, c3]);
+            let sbm = self.imul(sb, cm);
+            let srr = self.iadd(sbm, r);
+            let coff = self.cu(scale.sup_off);
+            let spi = self.iadd(srr, coff);
+            let supw = self.load_u(dm, spi);
+            let v2 = self.vec2f;
+            let g = self.glsl;
+            let unp = self.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, supw]);
+            let ds = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]);
+            let dms = self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]);
+            let dcf = self.e(OP_CONVERT_U_TO_F, f, &[dc]);
+            let mcf = self.e(OP_CONVERT_U_TO_F, f, &[mc]);
+            // `dm` holds `f16(d·code)` and `-f16(dmin·code)`; quantise the same product so the
+            // compressed face reproduces the single-level one bit for bit.
+            let dprod = self.fmul(ds, dcf);
+            let dv = self.e(OP_QUANTIZE_TO_F16, f, &[dprod]);
+            let mprod = self.fmul(dms, mcf);
+            let mq = self.e(OP_QUANTIZE_TO_F16, f, &[mprod]);
+            let mv = self.e(OP_FNEG, f, &[mq]);
+            (dv, mv)
+        } else {
+            let bm = self.imul(b, cm);
+            let dmidx = self.iadd(bm, r);
+            let dmw = self.load_u(dm, dmidx);
+            dmw_q6 = dmw;
+            let v2 = self.vec2f;
+            let g = self.glsl;
+            let unp = self.e(OP_EXT_INST, v2, &[g, GLSL_UNPACK_HALF2X16, dmw]);
+            (
+                self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 0]),
+                self.e(OP_COMPOSITE_EXTRACT, f, &[unp, 1]),
+            )
+        };
+        let rb = match xq_base_blk {
+            Some(base) => {
+                let u = self.uint;
+                self.e(OP_ISUB, u, &[b, base])
+            }
+            None => b,
+        };
+        let sxv = if act_shared {
+            self.shared_load(sx, sxp, rb)
+        } else {
+            self.load_f(sx, b)
+        };
+        let xsv = if act_shared {
+            self.shared_load(xs, xsp, rb)
+        } else {
+            self.load_f(xs, b)
+        };
+        // Q3/Q5: the high-bit plane, ONE word per (32-block, row) — loop-invariant across `cj`
+        // and `l`, so it is fetched here rather than per phase. (Q6 has TWO words per block,
+        // selected by `cj >> 1`, fetched per `cj` below.)
+        let bword = if q3 || q5 {
             let coff = self.cu(plane_b_off);
             let bm2 = self.imul(b, cm);
             let bi1 = self.iadd(bm2, r);
@@ -872,66 +968,177 @@ impl Kb {
         } else {
             0
         };
-        let mut accq = self.sconst0();
-        for cj in 0..cpb {
-            let ccpb = self.cu(cpb);
-            let cbase = self.imul(b, ccpb);
-            let ccj = self.cu(cj);
-            let c = self.iadd(cbase, ccj);
-            let widx1 = self.imul(c, cm);
-            let widx = self.iadd(widx1, r);
-            let wword = self.load_u(w, widx);
+        // inner: cpb weight words, each 1 (Q8) / 2 (Q4) / 4 (Q2) phases of OpSUDot
+        let accq = self.fvar_s();
+        let s0 = self.sconst0();
+        self.store_var(accq, s0);
+        let ccpb = self.cu(cpb);
+        let c0b = self.cu(0);
+        self.loop_u(c0b, ccpb, |mut kb, cj| {
+            let ccpb2 = kb.cu(cpb);
+            let cbase = kb.imul(b, ccpb2);
+            let c = kb.iadd(cbase, cj);
+            let widx1 = kb.imul(c, cm);
+            let widx = kb.iadd(widx1, r);
+            let wword = kb.load_u(w, widx);
+            // Q6: the block's two plane-B words sit at `plane_b_off + (2b + wi)·m + r`; chart
+            // word `cj` reads `wi = cj >> 1`. The int8 sub-block scale for this `cj` is
+            // `sc_a` (dm bits 16..23, cj 0..1) or `sc_b` (bits 24..31, cj 2..3), sign-extended
+            // by `(x ^ 0x80) - 0x80`.
+            let (bw6, sc6) = if q6 {
+                let u = kb.uint;
+                let c1 = kb.cu(1);
+                let wi = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[cj, c1]);
+                let c2 = kb.cu(2);
+                let b2 = kb.imul(b, c2);
+                let row = kb.iadd(b2, wi);
+                let rm = kb.imul(row, cm);
+                let coff = kb.cu(plane_b_off);
+                let i1 = kb.iadd(rm, r);
+                let bi = kb.iadd(i1, coff);
+                let bw = kb.load_u(w, bi);
+                let c8 = kb.cu(8);
+                let sh8 = kb.imul(wi, c8);
+                let c16 = kb.cu(16);
+                let shs = kb.iadd(sh8, c16);
+                let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[dmw_q6, shs]);
+                let cff = kb.cu(0xff);
+                let byte = kb.e(OP_BITWISE_AND, u, &[shifted, cff]);
+                let c80 = kb.cu(0x80);
+                let xr = kb.e(OP_BITWISE_XOR, u, &[byte, c80]);
+                let sb = kb.e(OP_ISUB, u, &[xr, c80]);
+                let s = kb.sint_ty();
+                (bw, kb.e(OP_BITCAST, s, &[sb]))
+            } else {
+                (0, 0)
+            };
             let xbase = if split {
-                let cdp = self.cu(dpw);
-                self.imul(c, cdp)
+                let cdp = kb.cu(dpw);
+                kb.imul(c, cdp)
             } else {
                 c
             };
+            let u = kb.uint;
             for l in 0..dpw {
                 let src = if !split {
                     wword
                 } else if l == 0 {
-                    let mask = self.cu(byte_mask);
-                    self.e(OP_BITWISE_AND, u, &[wword, mask])
+                    let mask = kb.cu(byte_mask);
+                    kb.e(OP_BITWISE_AND, u, &[wword, mask])
                 } else {
-                    let csh = self.cu(wbits * l);
-                    let shd = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[wword, csh]);
-                    let mask = self.cu(byte_mask);
-                    self.e(OP_BITWISE_AND, u, &[shd, mask])
+                    let csh = kb.cu(wbits * l);
+                    let shd = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[wword, csh]);
+                    let mask = kb.cu(byte_mask);
+                    kb.e(OP_BITWISE_AND, u, &[shd, mask])
                 };
-                let src = if q5 {
-                    let ccj8 = self.cu(cj);
-                    let cjsh = self.cu(8);
-                    let sh1 = self.imul(ccj8, cjsh);
-                    let cl4 = self.cu(4 * l);
-                    let sh = self.iadd(sh1, cl4);
-                    let shifted = self.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[bword, sh]);
-                    let cf = self.cu(0xF);
-                    let nib = self.e(OP_BITWISE_AND, u, &[shifted, cf]);
-                    let spread = self.cu(0x0204_0810);
-                    let mul = self.e(OP_IMUL, u, &[nib, spread]);
-                    let hi_mask = self.cu(0x1010_1010);
-                    let hi = self.e(OP_BITWISE_AND, u, &[mul, hi_mask]);
-                    self.e(OP_BITWISE_OR, u, &[src, hi])
+                // Q3: four CONTIGUOUS high bits for this phase, expanded to one per byte at
+                // bit 2. `(x · 0x00204081) & 0x01010101` scatters nibble bit `i` to byte `i`;
+                // it is only valid because `q3_planes_gpu_chart` permuted plane B so a phase's
+                // bits are adjacent — at the natural stride of 4 the partial products collide.
+                let src = if q3 {
+                    let cjsh = kb.cu(16);
+                    let sh1 = kb.imul(cj, cjsh);
+                    let cl4 = kb.cu(4 * l);
+                    let sh = kb.iadd(sh1, cl4);
+                    let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[bword, sh]);
+                    let cf = kb.cu(0xF);
+                    let nib = kb.e(OP_BITWISE_AND, u, &[shifted, cf]);
+                    let spread = kb.cu(0x0020_4081);
+                    let mul = kb.e(OP_IMUL, u, &[nib, spread]);
+                    let one = kb.cu(0x0101_0101);
+                    let bits = kb.e(OP_BITWISE_AND, u, &[mul, one]);
+                    let c2 = kb.cu(2);
+                    let hi = kb.e(OP_SHIFT_LEFT_LOGICAL, u, &[bits, c2]);
+                    kb.e(OP_BITWISE_OR, u, &[src, hi])
+                } else if q5 {
+                    // Q5: the plane-B word holds, contiguously per phase, the fifth bit of this
+                    // phase's four codes (`pack_q5_0_raw` permutes them so they are adjacent —
+                    // at the natural nibble stride the `0x0204_0810` partial products collide).
+                    let cjsh = kb.cu(8);
+                    let sh1 = kb.imul(cj, cjsh);
+                    let cl4 = kb.cu(4 * l);
+                    let sh = kb.iadd(sh1, cl4);
+                    let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[bword, sh]);
+                    let cf = kb.cu(0xF);
+                    let nib = kb.e(OP_BITWISE_AND, u, &[shifted, cf]);
+                    let spread = kb.cu(0x0204_0810);
+                    let mul = kb.e(OP_IMUL, u, &[nib, spread]);
+                    let hi_mask = kb.cu(0x1010_1010);
+                    let hi = kb.e(OP_BITWISE_AND, u, &[mul, hi_mask]);
+                    kb.e(OP_BITWISE_OR, u, &[src, hi])
+                } else if q6 {
+                    // Q6: U = low nibbles | (two high bits << 4), bytes 0..63. The high bits of
+                    // this phase's four codes are bits `s..s+1` of each byte of the plane-B word,
+                    // `s = 2·(p & 3)`, `p = 2cj + l`, i.e. `4·(cj & 1) + 2l` (`pack_q6_k_raw`).
+                    // `(U + 0x60606060) ^ 0x80808080` is the signed byte `u - 32` per lane (no
+                    // inter-byte carry: `u + 0x60 <= 0x9F`).
+                    let c1 = kb.cu(1);
+                    let par = kb.e(OP_BITWISE_AND, u, &[cj, c1]);
+                    let c4 = kb.cu(4);
+                    let s1 = kb.imul(par, c4);
+                    let cl2 = kb.cu(2 * l);
+                    let sh = kb.iadd(s1, cl2);
+                    let shifted = kb.e(OP_SHIFT_RIGHT_LOGICAL2, u, &[bw6, sh]);
+                    let m3 = kb.cu(0x0303_0303);
+                    let two = kb.e(OP_BITWISE_AND, u, &[shifted, m3]);
+                    let c4b = kb.cu(4);
+                    let hi = kb.e(OP_SHIFT_LEFT_LOGICAL, u, &[two, c4b]);
+                    let uu = kb.e(OP_BITWISE_OR, u, &[src, hi]);
+                    let bias = kb.cu(0x6060_6060);
+                    let ub = kb.e(OP_IADD, u, &[uu, bias]);
+                    let flip = kb.cu(0x8080_8080);
+                    kb.e(OP_BITWISE_XOR, u, &[ub, flip])
                 } else {
                     src
                 };
                 let xqi = if l == 0 {
                     xbase
                 } else {
-                    let cl = self.cu(l);
-                    self.iadd(xbase, cl)
+                    let cl = kb.cu(l);
+                    kb.iadd(xbase, cl)
                 };
-                let xw = self.shared_load_u(xq, xqp, xqi);
-                let d4 = self.e(OP_SUDOT, sint, &[xw, src, PACKED_VEC_4X8]);
-                accq = self.e(OP_IADD, sint, &[accq, d4]);
+                let xw = if act_shared {
+                    // words are 8 per 32-block, so the element base is `8 * base_blk`
+                    let xqi = match xq_base_blk {
+                        Some(base) => {
+                            let c8 = kb.cu(8);
+                            let woff = kb.imul(base, c8);
+                            let u = kb.uint;
+                            kb.e(OP_ISUB, u, &[xqi, woff])
+                        }
+                        None => xqi,
+                    };
+                    kb.shared_load_u(xq, xqp, xqi)
+                } else {
+                    kb.load_u(xq, xqi)
+                };
+                let d4 = if q6 {
+                    // signed x signed; `sc6 · d4` summed over all eight phases equals
+                    // `sc_a · acc_a + sc_b · acc_b` exactly (|sum| < 2^24, so int32 is exact)
+                    let d = kb.e(OP_SDOT, sint, &[xw, src, PACKED_VEC_4X8]);
+                    kb.e(OP_IMUL, sint, &[d, sc6])
+                } else {
+                    kb.e(OP_SUDOT, sint, &[xw, src, PACKED_VEC_4X8])
+                };
+                let a0 = kb.load_var_s(accq);
+                let a1 = kb.e(OP_IADD, sint, &[a0, d4]);
+                kb.store_var(accq, a1);
             }
-        }
-        let accqf = self.e(OP_CONVERT_S_TO_F, f, &[accq]);
+            kb
+        });
+        // block epilogue: acc += (d·float(Σqx))·sx + m·Σx
+        let accqi = self.load_var_s(accq);
+        let f2 = self.float;
+        let accqf = self.e(OP_CONVERT_S_TO_F, f2, &[accqi]);
         let dq = self.fmul(dval, accqf);
         let dqs = self.fmul(dq, sxv);
-        let mxs = self.fmul(mval, xsv);
-        self.fadd(dqs, mxs)
+        // Q6 has no `lo` term: its dm word's upper half is (sc_a, sc_b), not an f16
+        if q6 {
+            dqs
+        } else {
+            let mxs = self.fmul(mval, xsv);
+            self.fadd(dqs, mxs)
+        }
     }
 }
 
@@ -1180,6 +1387,18 @@ pub fn gemv_actq_module_sc(
 
     // ── the gemv fold over that same window ──
     let in_range = kb.ult(r, cm);
+    // `DEC_UNROLL` needs the block count as a Rust value; a clamped last split-K window cannot be
+    // stated, so an uneven split falls back to the one-block loop.
+    let fold_span = if segments > 1 {
+        let sl = blocks.div_ceil(segments);
+        if blocks % sl == 0 {
+            sl
+        } else {
+            0
+        }
+    } else {
+        blocks
+    };
     kb.iff(in_range, |mut kb| {
         let sc = if two_level {
             crate::gpu::nn::ChartScale::two_level(dm, m, blocks)
@@ -1203,6 +1422,7 @@ pub fn gemv_actq_module_sc(
             true,
             (segments > 1).then_some(start),
             carrier.plane_b_off(m, k),
+            fold_span,
         );
         kb.store_f(out, out_idx, outv);
         kb
