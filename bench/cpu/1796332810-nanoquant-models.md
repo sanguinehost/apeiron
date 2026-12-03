@@ -1,4 +1,4 @@
-# Three published NanoQuant models on the laptop: the 8B at 1.124186 b/w needs 2.6–2.8 GB and swaps under load, the 0.6B is 411 MB and 38 tok/s, and Llama-1B serves after a Q/K row unpermute
+# Three published NanoQuant models on the laptop: the 8B at 1.124186 b/w needs 2.3–2.8 GB and swaps under load, the 0.6B is 411 MB and 38 tok/s, and Llama-1B serves after a Q/K row unpermute
 
 Criterion: **T1** (short-prompt decode is measured for the three served models; the 2k and 200k
 points are not) and **M1** (co-tenant RSS at a 112–130-token prompt; the 200k allocation is refused
@@ -14,13 +14,15 @@ b/w**, byte-identical to the upstream pack already measured
 **5.59 tok/s** (32 tokens, 112-token prompt) with **2,789,864 KB RSS**, **1,174,860 KB anonymous**,
 **1,615,004 KB file-backed**, zero swap and **2,483,620 KB** `MemAvailable` at the lowest sample;
 one loaded turn (the desktop and agent sessions resident) took the same prompt at **6.44 tok/s**,
-peaked at **2,629,940 KB RSS**, **629,860 KB swap**, and left **902,896 KB** available. The
+peaked at **2,314,840 KB RSS** (**1,062,596 KB anonymous**) with **629,860 KB swap**, and left
+**902,896 KB** available; the same server across the turn and its factual probe peaked at
+**2,629,940 KB**. The
 Qwen3-0.6B pack is **63,370,960 bytes** at **1.151033 b/w** and decodes at **38.1 tok/s** (three
 runs, 32.5–42.8) in **410,560–411,020 KB RSS**. Llama-3.2-1B-Instruct compiles to **135,917,472
 bytes** at **1.117393 b/w** and decodes at **24.4 tok/s** (three runs, 16.5–30.3) in
 **664,236–671,780 KB RSS** after the importer undoes llama.cpp's Q/K row permutation. All three are
 above the 1.5× BF16 quality line; none is at the product's 1.00 b/w point. The 8B answers “The
-capital of France is Paris.” and holds Lin's voice; the 0.6B does not.
+capital of France is **Paris**.” and holds Lin's voice; the 0.6B does not.
 
 ## Models and artifacts
 
@@ -121,15 +123,15 @@ Three rounds of the Lin turn for the 0.6B and Llama, interleaved by round; one r
 which swapped under the current desktop load. Each round is a fresh server with `--prefix-mb 0
 --no-warmup`; request JSON and responses are in the log directory. `end-to-end` is
 `tokens / (prefill + decode)`; `decode` is `tokens / decode`. The 8B's three-run mean is not taken:
-after the run set the laptop had **690 MB** available and **3.47 GB** swap in use, so a second and
-third identical 8B turn would measure the desktop, not the model.
+the loaded run already swaps 630 MB and the quiet run is from a different window, so two more
+identical turns would measure the desktop, not the model.
 
 | model | runs | prompt tok | prefill s | decode s | tok | end-to-end tok/s | decode tok/s | RSS KB | anon KB | file KB | swap KB | avail min KB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Qwen3-0.6B | 3 | 112 | 0.958 (0.915–1.010) | 1.121–1.477 | 48 | 21.58 (19.78–23.58) | 38.05 (32.50–42.82) | 410,560–411,020 | 167,040–167,044 | 240,836–240,888 | 0 | 1,373,032–2,476,016 |
 | Llama-1B | 3 | 130 | 1.879 (1.767–2.051) | 1.584–2.911 | 48 | 12.26 (10.26–14.10) | 24.44 (16.49–30.30) | 664,236–671,780 | 251,048–251,052 | 410,520–417,680 | 0 | 1,300,628–2,262,948 |
 | Qwen3-8B, quiet | 1 | 112 | 13.526 | 5.724 | 32 | 1.66 | 5.59 | 2,789,864 | 1,174,860 | 1,615,004 | 0 | 2,483,620 |
-| Qwen3-8B, loaded | 1 | 112 | 9.760 | 4.966 | 32 | 2.17 | 6.44 | 2,629,940 | 1,067,608 | 1,559,772 | 629,860 | 902,896 |
+| Qwen3-8B, loaded | 1 | 112 | 9.760 | 4.966 | 32 | 2.17 | 6.44 | 2,314,840 | 1,062,596 | 1,391,424 | 629,860 | 902,896 |
 | Qwen3-8B turn 2, quiet | 1 | 160 | 23.520 | 11.306 | 56 | 1.61 | 4.95 | — | — | — | — | — |
 
 The RSS and availability columns are each counter's extreme over the run, not necessarily one
@@ -138,14 +140,14 @@ desktop (the first 0.6B round ran before the 8B round, the other two after), so 
 observation, not a model constant.
 
 The 8B's `MemAvailable` floor is **2.48 GB** in the quiet run and **0.90 GB** in the loaded one; the
-anonymous set is **1.07–1.17 GB**, under M1's 2 GiB anonymous cap. The loaded run's RSS is lower
+anonymous set is **1.06–1.17 GB**, under M1's 2 GiB anonymous cap. The loaded turn's RSS is lower
 than the quiet one because it **swapped 630 MB**, not because it used less; the quiet window is the
 memory number for an idle desktop. M1's gate is a 200k allocation with five sessions, not this
 112-token prompt, so neither row closes M1.
 
-The 0.6B's 38 tok/s is above T1's 20 tok/s, but at a 112-token prompt, not 2k. The 8B's 5.59–6.44
-tok/s and the prefill rates are far from the T1/T2 bars; their 2k, 32k, 128k and 200k points are
-not measured. The 8B's prefill of 9.8–13.5 s for 112 tokens projects to about 175–240 s for 2k
+The 0.6B's 38.05 tok/s is a sub-1B short-prompt measurement and does not enter T1, which requires
+20 tok/s on a 7B-class pack at 2k. The 8B's 5.59–6.44 tok/s and the prefill rates are far from the
+T1/T2 bars; their 2k, 32k, 128k and 200k points are not measured. The 8B's prefill of 9.8–13.5 s for 112 tokens projects to about 175–240 s for 2k
 tokens, above T2's 60 s for a 1,000-token incremental turn.
 
 ## Outputs
@@ -186,9 +188,10 @@ before allocating (`refuse-200k-*.log`):
 Llama:  nq-serve: --context 200000 is above the model's declared 131072 positions
 ```
 
-The engine's dense KV path also cannot meet M1 at 200k: the 8B F32 KV is about 28.8 GB. The
-hot-ring plus cold-store design (`src/engine/step/cold_store.rs`, PLAN S5) is the open half; a
-`--context` override would not make the dense plane fit.
+The engine's dense KV path also cannot meet M1 at 200k: the 8B F32 KV is about **59.0 GB**
+(54.9 GiB), twice the f16 estimate in `GOAL.md` (about 28.8 GB). The hot-ring plus cold-store
+design (`src/engine/step/cold_store.rs`, PLAN S5) is the open half; a `--context` override would
+not make the dense plane fit.
 
 ## Scope
 
@@ -200,8 +203,8 @@ hot-ring plus cold-store design (`src/engine/step/cold_store.rs`, PLAN S5) is th
   not the 2k gate, and the 8B has one run per window, not three.
 - **I1 is not run on these models.** The earlier 1.5B Intent turn (`bench/cpu/1796291652-…`) is a
   different artifact and is not carried here.
-- **The 8B is not the product pack.** 1.124186 b/w is above the ≤1.00 b/w point; its 2.6–2.8 GB
-  RSS is above the 2 GiB server cap in M1's wording, while its anonymous set is 1.07–1.17 GB.
+- **The 8B is not the product pack.** 1.124186 b/w is above the ≤1.00 b/w point; its 2.3–2.8 GB
+  RSS is above the 2 GiB server cap in M1's wording, while its anonymous set is 1.06–1.17 GB.
 - **Llama's unpermute is importer-side.** The engine still accepts only half-split RoPE, so a
   Llama-family GGUF must be imported to a pack before it can be served; the raw GGUF without a pack
   has no `blk.0.attn_q.weight` and refuses when the engine builds the attention tensors.
@@ -210,20 +213,30 @@ hot-ring plus cold-store design (`src/engine/step/cold_store.rs`, PLAN S5) is th
 
 ## Gates and review
 
-`serve`: **30 passed** (`gate-serve-test.log`), clippy clean (`gate-serve-clippy.log`), fmt clean
-(`gate-fmt.log`, `gate-fmt.code`). `examples/nq_import`: **2 passed**
-(`gate-import-test.log`), clippy clean with `-A dead_code` for the pre-existing library warnings
-(`gate-import-clippy.log`), and `cargo check --no-default-features --examples` still fails on the
-pre-existing `examples/count_accept.rs` missing `required-features`; `nq_import` no longer
-contributes a failure. The workspace-wide contributor gate and the book build are not run in this
-receipt; the changes touch `serve/`, `examples/` and `Cargo.toml`, not `proof/` or a Rust file the
-extraction includes. Logs are in `bench/cpu/1796332810-nanoquant-logs/`.
+The Cargo gates ran on the OVH box (`~/Workspace/apeiron-nq`, 8 vCPU EPYC Milan, 32 GiB), not on
+the laptop; `gates.md` carries each command and host. `serve`: **30 passed**
+(`gate-serve-test3.log`), clippy clean (`gate-serve-clippy3.log`), fmt clean (`gate-fmt3.log`).
+`examples/nq_import`: **2 passed** (`gate-import-test.log`), clippy clean with `-A dead_code` for
+the pre-existing library warnings (`gate-import-clippy.log`). `gate-no-default3.log` shows the
+explicit `--example nq_import` refused by its `required-features = ["engine"]` declaration and the
+`--examples` run failing only on the pre-existing `examples/count_accept.rs`; `nq_import` no longer
+contributes a source error. The workspace-wide contributor gate and the book build are not run in
+this receipt; the changes touch `serve/`, `examples/` and `Cargo.toml`, not `proof/` or a Rust file
+the extraction includes.
+
+Sizes, hashes and pack weights are reproduced in `hashes.log`; the three import runs and their
+sha256 pairs in `imports.log`; the binary hashes in `binaries.log`; the per-log server command,
+port and request in `runs.md`; the turn-2 request in `lin-nq8b-turn2.json`. All are in
+`bench/cpu/1796332810-nanoquant-logs/`.
 
 Reviewer: `agy --model gemini-4-hydrogen-xhigh` reviewed the first version and **refused it as
 unreproducible**, citing the missing in-repo gate/probe/import artifacts, the `finish_reason: stop`
 contradiction, the non-falsifying unpermute test at per-head 4, the `--no-default-features` example
-failure, and the SSE-500 path. This version archives those artifacts, fixes the test geometry and
-the importer's silent shape return, adds the example feature gate, and routes post-header failures
-through the SSE error frame. A second-opinion model (`gemini-4-argon-high`) is not configured in
-`agy`; the available Orchestrator (Argon) was not used, so the review is single-model and its
-claims are not independent evidence.
+failure, and the SSE-500 path. The second review closed the unpermute and template findings and
+found one remaining post-header `write_error` in the `next_token_state` arm, a stale HTTP-500 line
+in `serve/README.md`, the F16 28.8 GB figure used for the F32 KV, the two-request RSS attribution,
+and the missing no-default log. This version fixes each and adds `gate-no-default3.log`,
+`hashes.log`, `runs.md`, `gates.md` and `binaries.log`. The reviewer inspected artifacts and did
+not re-measure them; its claims are critique, not evidence. A second-opinion model
+(`gemini-4-argon-high`) is not configured in `agy`; the available Orchestrator (Argon) was not
+used, so the review is single-model and its claims are not independent evidence.
