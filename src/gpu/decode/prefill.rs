@@ -352,24 +352,31 @@ impl PrefillStack {
                 .ok_or("prefill device buffer alloc failed")?
                 .0)
         };
-        let hout = src_dev(bp * hidden_u * 4)?;
+        // `bp` rows of `hidden` f32, padded to the power-of-two capacity the tail's f32 gather masks
+        // against, so the masked source index is inside the allocation for any `params[1]`. The
+        // unit is floats, not chart words: the final norm's `hout` is the f32 row the fused head
+        // folds, so a `hidden/4`-word capacity would let the norm write 4× past the buffer.
+        let hcap = (bp * hidden_u).next_power_of_two();
+        let hout = src_dev(hcap * 4)?;
 
         // ── the LM-head tail's scratch ─────────────────────────────────────────────────────────
         // The head emits the FINAL position's logits only (fold's `LogitRows::Last`): `gather`
         // copies the last chunk row into slot 0, `argmax_partial` walks row 0 alone, and the
-        // readback copies `logits1` row 0. `prefill_tile(vocab, hidden, hc, lw)` is a 32-slot token
-        // tile on this chart (169 MB > 32 MB) and runs the `rt·bt` outer product for 31 slots whose
-        // activations are zero and whose logits are never read: the head's token tile is 1.
-        // `rt_lm = 2` keeps `ceil(vocab/(lw·2))` workgroups (594 at vocab 151936, lw 128) and two
-        // independent weight-word streams per lane for latency hiding; the measured lm-node time
-        // is 181 us against 383 us for the 32-token tile at the same GPU clock (see the receipt).
-        let (bt_lm, rt_lm) = (1u32, 2u32);
+        // readback copies `logits1` row 0. A native `Q6` head runs the fused `ActQ` gemv on one
+        // f32 row; every other carrier runs the batch GEMM on the chart's one-row tile. Either way
+        // the scratch is one activation row and one logit row; `bt_lm = 1` is the slot the gather
+        // writes.
+        let bt_lm = 1u32;
+        let rt_lm = 2u32;
         let qrow = hidden_u / 4;
         let brow = hidden_u / 32;
         let xq1 = z(bt_lm as usize * qrow);
         let xsc1 = z(bt_lm as usize * brow);
         let xsm1 = z(bt_lm as usize * brow);
         let logits1 = src_dev(bt_lm as usize * vocab as usize * 4)?;
+        // the fused Q6 head's f32 row (gathered from `hout` row `n-1`); the mandala mask closes
+        // the source index against `hout`'s capacity.
+        let hout1 = z(hidden_u);
         let amaxp = g.dev(2 * AMAX_P as usize * 4);
         let amax_out = src_dev(8)?;
 
@@ -730,7 +737,7 @@ impl PrefillStack {
             prev_ks = 1;
         }
         // final norm: folds the last down output, emits the head's activation chart and f32 hidden
-        let dh = dpw(hc);
+        let dh = dpw(c.lm);
         let ks = prev_ks;
         let (res, rb) = if ks > 1 {
             (spk, vec![params])
@@ -740,20 +747,67 @@ impl PrefillStack {
         let mut bufs = vec![x_dev, final_norm, res, xq, xsc, xsm, hout];
         bufs.extend(rb);
         plan.push(pl.node(
+            // `rmsh_` (the emitting module) is part of the key: a `Q6` head has `dpw = 2`, the same
+            // word width as the `Q4` intermediate norms, and the planner shares a pipeline by key.
+            // Without the prefix the final norm would run the intermediates' `_noh` module, which
+            // never writes binding 6 (`hout`): the chart stays right and the f32 row is whatever
+            // `src_dev` left there (device memory is not zeroed).
             if ks > 1 {
-                format!("rms_{dh}_ks{ks}")
+                format!("rmsh_{dh}_ks{ks}")
             } else {
-                format!("rms_{dh}")
+                format!("rmsh_{dh}")
             },
             move || rmsnorm_batch_q_bytes(hidden, c.eps, dh, true, ks),
             &bufs,
             1,
             Gy::Batch,
         ));
-        // tail: gather the last row, the same lm GEMM over one tile, argmax
-        let lm_gx = vocab.div_ceil(lw * rt_lm);
-        let tail = vec![
-            pl.node(
+        // tail: the last row, the LM head over one row, argmax
+        //
+        // A native `Q6` head is the fused `ActQ::Copy` gemv: the two-plane chart and its per-half
+        // `dm` scale are read only by a fused fold, and `ActQ` is the fold that takes a plain f32
+        // activation. The final norm above already writes that f32 row (`hout`), so the tail
+        // gathers row `n−1` of it and the head quantizes it in-workgroup, exactly as `o`/`dn` do.
+        // Every other carrier keeps the batch `rt` GEMM on the chart row, unchanged.
+        let mut tail = Vec::with_capacity(4);
+        let head = if c.lm == Carrier::Q6 {
+            let gm = super::layer::make_actq_gemv_segs(
+                g,
+                c.lm,
+                lm.0,
+                lm.1,
+                hout1,
+                logits1,
+                vocab,
+                hidden,
+                crate::gpu::nn::ActQ::Copy,
+                None,
+                crate::gpu::nn::ScaleFace::Dm32,
+                Some(1),
+            );
+            assert_eq!(
+                gm.segs, 1,
+                "the one-row LM tail has no stage-2 consumer and must be one segment"
+            );
+            tail.push(pl.node(
+                "gather_f32".to_string(),
+                || last_row_gather_f32_bytes(hidden_u as u32, (hcap - 1) as u32),
+                &[hout, hout1, params],
+                1,
+                Gy::One,
+            ));
+            PNode {
+                name: format!("lm_actq_{vocab}_{hidden}_{:?}", c.lm),
+                pipe: gm.pipe,
+                layout: gm.layout,
+                dset: gm.dset,
+                gx: gm.groups.0,
+                gy: Gy::One,
+                gz: 1,
+            }
+        } else {
+            let lm_gx = vocab.div_ceil(lw * rt_lm);
+            tail.push(pl.node(
                 "gather".to_string(),
                 || {
                     last_row_gather_bytes(
@@ -766,29 +820,30 @@ impl PrefillStack {
                 &[xq, xsc, xsm, xq1, xsc1, xsm1, params],
                 1,
                 Gy::One,
-            ),
+            ));
             pl.node(
                 format!("gemm_{vocab}_{hidden}_{:?}_{bt_lm}_{rt_lm}", hc),
                 || gemv_dp4a_batch_rt_bytes(vocab, hidden, lw, hc, bt_lm, rt_lm),
                 &[lm.0, xq1, logits1, lm.1, xsm1, xsc1],
                 lm_gx,
                 Gy::One,
-            ),
-            pl.node(
-                "argmax_partial".to_string(),
-                || argmax_partial_bytes(vocab, AMAX_P, 256),
-                &[logits1, amaxp],
-                1,
-                Gy::One,
-            ),
-            pl.node(
-                "argmax_finish".to_string(),
-                || argmax_finish_bytes(AMAX_P),
-                &[amaxp, amax_out],
-                1,
-                Gy::One,
-            ),
-        ];
+            )
+        };
+        tail.push(head);
+        tail.push(pl.node(
+            "argmax_partial".to_string(),
+            || argmax_partial_bytes(vocab, AMAX_P, 256),
+            &[logits1, amaxp],
+            1,
+            Gy::One,
+        ));
+        tail.push(pl.node(
+            "argmax_finish".to_string(),
+            || argmax_finish_bytes(AMAX_P),
+            &[amaxp, amax_out],
+            1,
+            Gy::One,
+        ));
 
         // `[vocab logits row | hidden row | argmax]` in one HOST_CACHED window
         let rbytes = (vocab as usize + hidden_u + 1) as u64 * 4;

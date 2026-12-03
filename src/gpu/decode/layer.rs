@@ -323,18 +323,43 @@ pub unsafe fn make_actq_gemv(
     // f16 pairs: finite logits, wrong model.
     scale: ScaleFace,
 ) -> Gemv {
+    make_actq_gemv_segs(g, carrier, w, dm, src, y, m, k, act, aux, scale, None)
+}
+
+/// [`make_actq_gemv`] with the split-K count forced. The terminal LM head has no stage-2
+/// consumer — `logits` is one row — so it must be one segment even when `DEC_SPLITK` would give a
+/// smaller `m` more; the internal gemvs keep the resolved count and let their norm consumer fold
+/// the partials.
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn make_actq_gemv_segs(
+    g: &GpuCtx,
+    carrier: Carrier,
+    w: Handle,
+    dm: Handle,
+    src: Handle,
+    y: Handle,
+    m: u32,
+    k: u32,
+    act: ActQ,
+    aux: Option<(Handle, Handle)>,
+    scale: ScaleFace,
+    force_segs: Option<u32>,
+) -> Gemv {
     const FWG: u32 = 256; // gemv_actq forces LocalSize 256 (the shared quantize tree)
                           // THE POINT OF THE SPEC: this sibling now resolves through the SAME policy `make_gemv` does.
                           // `results/shape-derived-gemv.md` found the coop rule wired into `make_gemv` alone while
                           // `actqfuse` routed `ffn_down` here — one policy, two dispatchers, and the shape the policy
                           // targeted flowed through the one without it.
-    let spec = resolve_decode(
+    let mut spec = resolve_decode(
         g,
         GemvSpec::decode(carrier, true).fused(Fusion::ActQ(act)),
         m,
         k,
         scale,
     );
+    if let Some(segs) = force_segs {
+        spec = spec.with_segs(segs);
+    }
     let s = spec.reduce.segs();
     let mut bufs = vec![w, src, y, dm];
     if let Some((a, b)) = aux {
@@ -712,8 +737,12 @@ pub unsafe fn embed_step(
     )
 }
 
-/// The final norm node (`gpu.rs:3213-3221`, `final_rms_f32`): folds the last layer's `d` partials
-/// into the stream in place and writes the normed f32 vector to `out`.
+/// The final norm node (`gpu.rs:3213-3221`, `final_rms_f32`): writes the normed f32 vector to
+/// `out`, optionally folding the last layer's split-K `d` partials through `residual = Some(segs)`.
+///
+/// The decode graph passes `None`: its `final_rms` chart norm runs immediately before this node and
+/// already adds `sc.d` into `st.cur` in place. A graph that records only the layer (the GPU tests)
+/// passes `Some(segs)` and lets this node do that add, exactly as the old signature did.
 ///
 /// # Safety
 /// Vulkan pipeline/descriptor creation over caller-owned handles.
@@ -724,6 +753,7 @@ pub unsafe fn final_norm_step(
     sc: &Scratch,
     gain: Handle,
     out: Handle,
+    residual: Option<u32>,
 ) -> Step {
     // `[DEC-PDL]` the tail reset: the last layer's `gu → dn` (and `dn → qkv`) counters are zeroed
     // here, behind the kept `dn → tail` barrier, so the next token's replay starts them at zero.
@@ -742,8 +772,18 @@ pub unsafe fn final_norm_step(
         role.r1 = lc3;
     }
     crate::gpu::nn::pdl_begin(role);
-    let bytes = rmsnorm_add_seg_bytes(c.hidden, c.eps, st.prev_ffn_segs);
-    let mut bufs = vec![st.cur, gain, sc.d, out];
+    // `Some(segs)` is the standalone graph's fold (the tests); `None` is the decode graph, whose
+    // `final_rms` already added `sc.d` into `st.cur` in place. Adding it twice would normalize
+    // `x + 2·res` and hand the fused Q6 head the wrong activation.
+    let bytes = match residual {
+        Some(segs) => crate::gpu::nn::rmsnorm_add_seg_bytes(c.hidden, c.eps, segs),
+        None => crate::gpu::nn::rmsnorm_fused_bytes(c.hidden, c.eps),
+    };
+    let mut bufs = vec![st.cur, gain];
+    if residual.is_some() {
+        bufs.push(sc.d);
+    }
+    bufs.push(out);
     if role.flags & crate::gpu::nn::PDL_RESET != 0 {
         bufs.push(lc2);
     }
@@ -751,7 +791,12 @@ pub unsafe fn final_norm_step(
         bufs.push(lc3);
     }
     crate::gpu::nn::pdl_clear();
-    make_step_named(g, &bytes, &bufs, 1, 1, "rmsnorm_add_seg")
+    let name = if residual.is_some() {
+        "rmsnorm_add_seg"
+    } else {
+        "rmsnorm_fused"
+    };
+    make_step_named(g, &bytes, &bufs, 1, 1, name)
 }
 
 /// Records every node of `nodes` into `cb`; returns the dispatch count.

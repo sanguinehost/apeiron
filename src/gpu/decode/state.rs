@@ -45,6 +45,10 @@ pub struct LayerCfg {
     /// every other projection and the embedding/head go to Q8. Any other carrier packs every
     /// projection at that carrier.
     pub carrier: Carrier,
+    /// The carrier of the LM head chart, distinct from [`Self::head_carrier`] (the embedding):
+    /// `Carrier::Q6` when an untied `output.weight` is Q6_K, so the head keeps its native blocks
+    /// at 0.875 B/w instead of the Q8 re-chart's 1.125, else [`Self::head_carrier`].
+    pub lm: Carrier,
 }
 
 impl LayerCfg {
