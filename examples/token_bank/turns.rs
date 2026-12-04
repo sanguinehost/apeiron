@@ -73,7 +73,7 @@ pub(crate) type GenRun = (
     f64,
     f64,
     Vec<(u32, f64)>,
-    Vec<Option<(u32, f64, u32, usize, f64)>>,
+    Vec<Option<(u32, f64, u32, f64, f64, f64)>>,
     Option<TurnProbe>,
     Option<(f64, f64)>,
     &'static str,

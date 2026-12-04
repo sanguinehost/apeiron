@@ -199,95 +199,119 @@ fn head_admission_needs_a_hundred_fires_and_precision() {
 }
 
 #[test]
-fn count_attention_reads_the_exact_row_not_a_one_hot() {
-    let mut unigram = vec![1u32; 8];
-    unigram[0] = 3;
-    let attn = CountAttn {
-        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
-        unigram,
-        bigram: std::collections::HashMap::new(),
-        total: 10,
-        alpha: 1.0,
-    };
-    // The key `0` occurs at 1, 4 and 6; the earlier two continuations are 3 and 4.
-    let doc = [9u32, 0, 3, 8, 0, 4, 0, 7];
+fn count_attention_reads_the_cut_as_a_distribution() {
+    let attn = CountAttn::fit(&[&[6u32, 0, 3, 5, 0, 4, 0, 7]], 8, 12, 0.25).expect("lattice");
+    let doc = [6u32, 0, 3, 5, 0, 4, 0, 7];
     let mut index = AttnDoc::default();
-    for position in 0..7 {
-        index.push(&doc, position);
+    for position in 0..=7 {
+        index.push(&doc, position, &attn.lattice);
     }
-    let read = attn.read(&index, &doc, 7).expect("the repeated key fires");
-    assert_eq!(read.candidates.len(), 2, "both continuations are named");
-    assert_eq!(read.total, 2, "the row is the exact count row");
-    let counts: u32 = read.candidates.iter().map(|&(_, count)| count).sum();
-    assert_eq!(counts, read.total);
-    assert!((read.agreement - 0.5).abs() < 1e-12);
+    let mut scratch = AttnScratch::new();
+    let read = attn
+        .read(&index, &doc, 7, &mut scratch)
+        .expect("the window reads");
+    assert!(read.total > 0.0);
+    let named: f64 = read.candidates.iter().map(|&(_, weight)| weight).sum();
+    assert!(named <= read.total + 1e-12, "the row keeps its total");
+    assert!(read.agreement > 0.0 && read.agreement <= 1.0);
     for pair in read.candidates.windows(2) {
-        assert!(pair[0].1 >= pair[1].1, "counts are descending");
+        assert!(pair[0].1 >= pair[1].1, "weights are descending");
     }
     let base = 0.125;
-    let total: f64 = (0u32..8)
+    let mass: f64 = (0u32..8)
         .map(|y| CountAttn::prob(Some(&read), y, base))
         .sum();
-    assert!(
-        (total - 1.0).abs() < 1e-12,
-        "the exact row plus one pseudo-count of base is a distribution"
-    );
+    assert!(mass <= 1.0 + 1e-12, "the row is a distribution");
+    assert!(mass > 0.0);
 }
 
 #[test]
-fn the_read_offset_is_one_token() {
-    // The key `0` at 1 is followed by `3`; at read offset two the row would name `8` and `5`.
-    let attn = CountAttn {
-        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
-        unigram: vec![1; 8],
-        bigram: std::collections::HashMap::new(),
-        total: 8,
-        alpha: 1.0,
-    };
-    let doc = [9u32, 0, 3, 8, 0, 5, 0, 7];
+fn the_generation_position_reads_the_fold_it_has_not_indexed() {
+    // Generation indexes `0..doc.len()` and then reads at `doc.len()`, where no token of its own
+    // exists. The query cell is the fold's current state, so the window must reach that position
+    // rather than refuse it.
+    let attn = CountAttn::fit(&[&[6u32, 0, 3, 5, 0, 4, 0, 7]], 8, 12, 0.25).expect("lattice");
+    let doc = [6u32, 0, 3, 5, 0, 4, 0, 7];
     let mut index = AttnDoc::default();
-    for position in 0..7 {
-        index.push(&doc, position);
+    for position in 0..doc.len() {
+        index.push(&doc, position, &attn.lattice);
     }
-    let read = attn.read(&index, &doc, 7).expect("the repeated key fires");
-    let mut named: Vec<u32> = read.candidates.iter().map(|&(token, _)| token).collect();
-    named.sort_unstable();
-    assert_eq!(
-        named,
-        vec![3, 5],
-        "the row is the next token, not the token after it"
+    let mut scratch = AttnScratch::new();
+    let mut profile = Vec::new();
+    let nearest = attn
+        .window(&index, &doc, doc.len(), &mut profile)
+        .expect("the next position reads");
+    assert_eq!(profile.len(), doc.len(), "the whole window is weighted");
+    assert!(nearest.is_finite());
+    let read = attn
+        .read_profile(&doc, doc.len(), &profile, nearest, &mut scratch)
+        .expect("the read exists");
+    assert!(read.total > 0.0);
+}
+
+#[test]
+fn the_pool_at_one_fold_is_the_row() {
+    let read = AttnRead {
+        candidates: vec![(3, 0.5), (4, 0.25)],
+        total: 1.0,
+        agreement: 0.5,
+        key_count: 2,
+        distance: 0.1,
+        alpha: 1.0,
+    };
+    let base = |token: u32| match token {
+        3 => 0.2,
+        4 => 0.1,
+        5 => 0.05,
+        _ => 0.02,
+    };
+    for y in 0u32..8 {
+        let row = CountAttn::prob(Some(&read), y, base(y));
+        let pooled = CountAttn::pool(&read, y, 1, base(y), base);
+        assert!(
+            (row - pooled).abs() < 1e-12,
+            "candidate y {y}: row {row} vs pool {pooled}"
+        );
+    }
+}
+
+#[test]
+fn the_pool_sharpens_the_correction() {
+    let read = AttnRead {
+        candidates: vec![(3, 0.5), (4, 0.25)],
+        total: 1.0,
+        agreement: 0.5,
+        key_count: 2,
+        distance: 0.1,
+        alpha: 1.0,
+    };
+    let base = |token: u32| match token {
+        3 => 0.2,
+        4 => 0.2,
+        _ => 0.02,
+    };
+    let ratio = |power: u32| {
+        CountAttn::pool(&read, 3, power, base(3), base)
+            / CountAttn::pool(&read, 4, power, base(4), base)
+    };
+    assert!(
+        ratio(2) > ratio(1) * 1.5,
+        "the fold sharpens the named ratio: {} then {}",
+        ratio(1),
+        ratio(2)
     );
 }
 
 #[test]
-fn the_pseudo_count_sets_the_base_share() {
-    let read = AttnRead {
-        candidates: vec![(3, 2)],
-        total: 2,
-        agreement: 1.0,
-        key_count: 3,
-        cell: 0,
-        alpha: 8.0,
-    };
-    // The row supplies 2/10 of the mass and the base supplies 8/10.
-    assert!((CountAttn::prob(Some(&read), 3, 0.25) - (0.2 + 0.8 * 0.25)).abs() < 1e-12);
-    assert!((CountAttn::prob(Some(&read), 4, 0.25) - 0.8 * 0.25).abs() < 1e-12);
-}
-
-#[test]
-fn an_empty_fire_set_backs_off_to_the_base() {
-    let attn = CountAttn {
-        precision: vec![0.0; ATTN_CELLS * ATTN_BUCKETS.len()],
-        unigram: vec![0; 8],
-        bigram: std::collections::HashMap::new(),
-        total: 1,
-        alpha: 1.0,
-    };
+fn an_empty_window_backs_off_to_the_base() {
+    let attn = CountAttn::fit(&[&[0u32, 1, 2, 3]], 8, 12, 0.25).expect("lattice");
     let doc = [0u32, 1, 2, 3];
     let mut index = AttnDoc::default();
-    for position in 0..3 {
-        index.push(&doc, position);
+    for position in 0..=3 {
+        index.push(&doc, position, &attn.lattice);
     }
-    assert!(attn.read(&index, &doc, 3).is_none());
+    let mut scratch = AttnScratch::new();
+    assert!(attn.read(&index, &doc, 3, &mut scratch).is_some());
+    assert!(attn.read(&index, &doc, 0, &mut scratch).is_none());
     assert_eq!(CountAttn::prob(None, 2, 0.125), 0.125);
 }

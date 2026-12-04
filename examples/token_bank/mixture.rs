@@ -147,7 +147,9 @@ pub(crate) fn convex_chunk(
     plan: Option<&PlanRead>,
     tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
-    attn: Option<&CountAttn>,
+    // The count-attention experts, in name order. They share one lattice and one window profile,
+    // so each costs its own kernel evaluation and nothing else.
+    attn: &[CountAttn],
     low: Option<&LowRank>,
     long_candidates: Option<usize>,
     story: Option<&StoryView<'_>>,
@@ -175,13 +177,16 @@ pub(crate) fn convex_chunk(
         2 + decay.len() + patterns.len() + usize::from(phase.is_some()) + depth_experts;
     let reverse_index = class_index + usize::from(class.is_some());
     let attn_index = reverse_index + usize::from(reverse.is_some());
-    let low_index = attn_index + usize::from(attn.is_some());
+    let low_index = attn_index + attn.len();
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
     let story_index = tape_index + usize::from(tape.is_some());
     let mut long_head = long_candidates.map(LongHead::new);
     let mut attn_doc = AttnDoc::default();
+    let mut attn_scratch = AttnScratch::new();
+    let mut attn_profile: Vec<(u32, f64)> = Vec::new();
+    let mut attn_slots: Vec<Option<AttnRead>> = attn.iter().map(|_| None).collect();
     let mut low_logits = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
     let mut story_tilt = vec![0.0f64; kn.vocab() as usize];
@@ -239,14 +244,26 @@ pub(crate) fn convex_chunk(
                 // table can vouch for.
                 view.depth_max().min(buckets - 1)
             };
-            let attn_read = if let Some(attn) = attn {
-                if position > 0 {
-                    attn_doc.push(doc, position - 1);
+            // One distance profile per position; every count-attention expert reweights it with
+            // its own bandwidth, power and alpha, so K experts cost one window sweep and K kernel
+            // passes, not K sweeps.
+            let nearest = match attn.first() {
+                None => None,
+                Some(model) => {
+                    while attn_doc.cells.len() <= position {
+                        let pushed = attn_doc.cells.len();
+                        attn_doc.push(doc, pushed, &model.lattice);
+                    }
+                    model.window(&attn_doc, doc, position, &mut attn_profile)
                 }
-                attn.read(&attn_doc, doc, position)
-            } else {
-                None
             };
+            for (slot, model) in attn_slots.iter_mut().zip(attn) {
+                *slot = nearest.and_then(|nearest| {
+                    model.read_profile(doc, position, &attn_profile, nearest, &mut attn_scratch)
+                });
+            }
+            let attn_read = attn_slots.as_slice();
+            let attn0 = attn_read.first().and_then(Option::as_ref);
             let long_read = if let Some(head) = long_head.as_ref() {
                 if !collect || index.is_multiple_of(sample as u64) {
                     head.read(doc, position)
@@ -260,8 +277,8 @@ pub(crate) fn convex_chunk(
                 head.push(doc, position);
             }
             // The gate reads the prefix only: depth, document load, decay mass, the count-attention
-            // cell and the position. The target is not a feature, so generation and the val pass
-            // compute the same vector.
+            // read's agreement and weight, and the position. The target is not a feature, so
+            // generation and the val pass compute the same vector.
             let mut decay_mass = [0.0f64; 2];
             for (slot, cache) in decays.iter().take(2).enumerate() {
                 decay_mass[slot] = cache.mass();
@@ -276,12 +293,13 @@ pub(crate) fn convex_chunk(
                 doc_orders.len().max(1),
                 position,
                 seen_rate,
-                attn_read.as_ref().map(|read| {
+                attn0.map(|read| {
                     (
                         read.candidates[0].0,
                         read.agreement,
                         read.key_count,
-                        read.cell,
+                        read.distance,
+                        read.total,
                     )
                 }),
                 previous,
@@ -348,9 +366,16 @@ pub(crate) fn convex_chunk(
                 p[reverse_index] = kn.reverse_prob(p1, z, previous, y);
                 present[reverse_index] = previous != u32::MAX;
             }
-            if attn.is_some() {
-                p[attn_index] = CountAttn::prob(attn_read.as_ref(), y, p0);
-                present[attn_index] = attn_read.is_some();
+            for (slot, model) in attn.iter().enumerate() {
+                let read = attn_read[slot].as_ref();
+                p[attn_index + slot] = match read {
+                    None => p0,
+                    Some(read) => CountAttn::pool(read, y, model.power, p0, |token| {
+                        kn.reads_view(&view, token)
+                            .map_or(0.0, |reads| reads[view.depth_max()])
+                    }),
+                };
+                present[attn_index + slot] = read.is_some();
             }
             if let Some(model) = low {
                 // The tune pass only keeps one position in `sample`; the other reads are unused,
@@ -418,15 +443,17 @@ pub(crate) fn convex_chunk(
                 let w = &token_w;
                 let mix: f64 = (0..experts).map(|k| w[k] * p[k]).sum();
                 let mix = stall_gate(mix, p0, seen_rate, stall);
-                if attn.is_some() {
-                    let read_bucket = match attn_read.as_ref() {
+                // The read-agreement report is the first count-attention expert's: the per-expert
+                // sole b/B above is the quality line for every one of them.
+                if let Some(read0) = attn_read.first() {
+                    let read_bucket = match read0.as_ref() {
                         None => 0,
                         Some(read) => 1 + ((read.agreement * 4.0) as usize).min(3),
                     };
                     out.attn_tokens[read_bucket] += 1;
                     out.attn_head_bits[read_bucket] -= p[attn_index].log2();
                     out.attn_mix_bits[read_bucket] -= mix.log2();
-                    if let Some(read) = attn_read.as_ref() {
+                    if let Some(read) = read0.as_ref() {
                         out.attn_right[read_bucket] += u64::from(read.candidates[0].0 == y);
                     }
                 }
@@ -572,7 +599,8 @@ pub(crate) fn generate_chunk(
     plan: Option<&PlanRead>,
     tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
-    attn: Option<&CountAttn>,
+    // The count-attention experts; the first owns the copy path and the step probe.
+    attn: &[CountAttn],
     low: Option<&LowRank>,
     long_candidates: Option<usize>,
     session: Option<&[u32]>,
@@ -637,12 +665,15 @@ pub(crate) fn generate_chunk(
         2 + decay.len() + patterns.len() + usize::from(phase.is_some()) + depth_experts;
     let reverse_index = class_index + usize::from(class.is_some());
     let attn_index = reverse_index + usize::from(reverse.is_some());
-    let low_index = attn_index + usize::from(attn.is_some());
+    let low_index = attn_index + attn.len();
     let long_index = low_index + usize::from(low.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
     let story_index = tape_index + usize::from(tape.is_some());
     let mut attn_doc = AttnDoc::default();
+    let mut attn_scratch = AttnScratch::new();
+    let mut attn_profile: Vec<(u32, f64)> = Vec::new();
+    let mut attn_slots: Vec<Option<AttnRead>> = attn.iter().map(|_| None).collect();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
     let mut content_tilt = vec![0.0f64; vocab as usize];
@@ -790,15 +821,23 @@ pub(crate) fn generate_chunk(
     let turn_span = turn_probe.as_ref().map(|probe| probe.span.clone());
     let mut abstain: Option<(f64, f64)> = None;
     for _ in 0..steps {
-        let attn_read = if let Some(attn) = attn {
-            while pushed < doc.len() {
-                attn_doc.push(&doc, pushed);
-                pushed += 1;
+        let nearest = match attn.first() {
+            None => None,
+            Some(model) => {
+                while pushed < doc.len() {
+                    attn_doc.push(&doc, pushed, &model.lattice);
+                    pushed += 1;
+                }
+                model.window(&attn_doc, &doc, doc.len(), &mut attn_profile)
             }
-            attn.read(&attn_doc, &doc, doc.len())
-        } else {
-            None
         };
+        for (slot, model) in attn_slots.iter_mut().zip(attn) {
+            *slot = nearest.and_then(|nearest| {
+                model.read_profile(&doc, doc.len(), &attn_profile, nearest, &mut attn_scratch)
+            });
+        }
+        let attn_read = attn_slots.as_slice();
+        let attn0 = attn_read.first().and_then(Option::as_ref);
         // A declaration the corpus contradicts is refused before any stage reads: the session's
         // binding and the fitted relation disagree, and the cascade has no source to adjudicate.
         if contradiction && out.is_empty() && copy.is_none() {
@@ -807,9 +846,9 @@ pub(crate) fn generate_chunk(
         }
         if (attn_copy || session.is_some() || turns.is_some()) && out.is_empty() && copy.is_none() {
             if attn_copy {
-                if let Some(attn) = attn {
+                if let Some(model) = attn.first() {
                     if let Some((mut source, _)) =
-                        attn.span_source(&attn_doc, &doc, doc.len(), ATTN_COPY_MAX_COUNT)
+                        model.span_source(&attn_doc, &doc, doc.len(), ATTN_COPY_MAX_COUNT)
                     {
                         if cue.get(doc[source] as usize).copied().unwrap_or(false) {
                             source += 1;
@@ -1134,19 +1173,22 @@ pub(crate) fn generate_chunk(
             let reads = kn
                 .reads_view(&view, y)
                 .ok_or("generation read outside the alphabet")?;
-            let exact = if exact_base {
-                // The exact row at the deepest observed context, with context-level backoff.
-                // This is the generation read; `reads` stays the depth experts' and the
-                // document experts' smoothed prior.
-                kn.read_exact_view_at(&view, y, exact_depth)
-                    .ok_or("generation read outside the alphabet")?
-            } else {
-                reads[view.depth_max()]
+            // The base read: the exact row at the deepest observed context under `--exact-base`,
+            // else the depth read, then the suffix head's smoothing. One function of the token,
+            // because the pool's ratio is `row / base` and a second base would leave the
+            // numerator and the normaliser on different distributions.
+            let base_at = |token: u32| -> Option<f64> {
+                let exact = if exact_base {
+                    kn.read_exact_view_at(&view, token, exact_depth)?
+                } else {
+                    kn.reads_view(&view, token)?[view.depth_max()]
+                };
+                Some(match suffix_read.as_ref() {
+                    Some(read) => read.prob(token, exact, alpha),
+                    None => exact,
+                })
             };
-            let p0 = match suffix_read.as_ref() {
-                Some(read) => read.prob(y, exact, alpha),
-                None => exact,
-            };
+            let p0 = base_at(y).ok_or("generation read outside the alphabet")?;
             // The plan expert steers the exact cut its support was tested at, so its tilted
             // distribution is `row_at(content_depth) · tilt / Z`, a proper distribution. Using
             // the deeper base leaves the plan word at zero whenever the deeper row lacks it,
@@ -1200,8 +1242,13 @@ pub(crate) fn generate_chunk(
                     kn.reverse_prob(p1, z, previous, y)
                 };
             }
-            if attn.is_some() {
-                p[attn_index] = CountAttn::prob(attn_read.as_ref(), y, p0);
+            for (slot, model) in attn.iter().enumerate() {
+                p[attn_index + slot] = match attn_read[slot].as_ref() {
+                    None => p0,
+                    Some(read) => CountAttn::pool(read, y, model.power, p0, |token| {
+                        base_at(token).unwrap_or(0.0)
+                    }),
+                };
             }
             if low.is_some() {
                 p[low_index] = f64::from(low_probs[y as usize]);
@@ -1525,13 +1572,14 @@ pub(crate) fn generate_chunk(
         // record's bits must stay finite, so the floor stands in for the undefined log.
         model_bits -= (probs[chosen] / norm).max(1e-12).log2();
         model_steps += 1;
-        attn_steps.push(attn_read.as_ref().map(|read| {
+        attn_steps.push(attn0.map(|read| {
             let candidate = read.candidates[0].0;
             (
                 candidate,
                 read.agreement,
                 read.key_count,
-                read.cell,
+                read.distance,
+                read.total,
                 probs[candidate as usize] / norm,
             )
         }));
@@ -1601,7 +1649,7 @@ pub(crate) fn convex_pass(
     plan: Option<&PlanRead>,
     tape: Option<&TapeRead>,
     reverse: Option<(&[f64], &[f64])>,
-    attn: Option<&CountAttn>,
+    attn: &[CountAttn],
     low: Option<&LowRank>,
     long_candidates: Option<usize>,
     story: Option<&StoryView<'_>>,

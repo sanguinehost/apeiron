@@ -40,6 +40,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut kn_deep_min_total = 12u32;
     let mut kn_cuts: Vec<(usize, u32)> = Vec::new();
     let mut kn_stride = 1usize;
+    let mut kn_gain_pairs: Option<u64> = None;
+    let mut kn_deep_rank = apeiron::token_kn::DeepRank::Gain;
     let mut kn_local = 0.0f64;
     let mut ablate = false;
     let mut mle_unigram = false;
@@ -50,6 +52,13 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut extra: Vec<Vec<u8>> = Vec::new();
     let mut alpha = ALPHA;
     let mut attn_alpha = ATTN_ALPHA;
+    let mut attn_power = ATTN_POWER;
+    let mut attn_bandwidth = ATTN_BANDWIDTH;
+    let mut attn_bits = ATTN_BITS;
+    // A uniform dial stated on the command line beats the default spread, so an arm that says
+    // `--attn-bandwidth 0.3` gets 0.3 on every expert instead of the first of a sweep.
+    let mut attn_bandwidth_given = false;
+    let mut attn_power_given = false;
     let mut sample = 4usize;
     let mut threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut iters = 32usize;
@@ -73,7 +82,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut tape_min = 2u32;
     let mut tape_alpha = 0.5f64;
     let mut reverse = false;
-    let mut count_attn = false;
+    // One expert per occurrence of `--count-attn`. They share one lattice and one window profile
+    // and differ only in the dials that reweight it, so a second expert costs a kernel pass.
+    let mut count_attn = 0usize;
+    let mut attn_bandwidths: Vec<f64> = Vec::new();
+    let mut attn_powers: Vec<u32> = Vec::new();
     let mut token_gate_flag = false;
     let mut low_rank_flag = false;
     let mut low_probe = false;
@@ -190,6 +203,14 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             }
             "--kn-stride" => kn_stride = value()?.parse()?,
             "--kn-local" => kn_local = value()?.parse()?,
+            "--kn-gain-pairs" => kn_gain_pairs = Some(value()?.parse()?),
+            "--kn-deep-rank" => {
+                kn_deep_rank = match value()?.as_str() {
+                    "gain" => apeiron::token_kn::DeepRank::Gain,
+                    "count" => apeiron::token_kn::DeepRank::Count,
+                    _ => return Err("--kn-deep-rank wants gain or count".into()),
+                }
+            }
             "--ablate" => ablate = true,
             "--mle-unigram" => mle_unigram = true,
             "--oracle" => oracle = true,
@@ -245,8 +266,31 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--tape-min" => tape_min = value()?.parse()?,
             "--tape-alpha" => tape_alpha = value()?.parse()?,
             "--reverse" => reverse = true,
-            "--count-attn" => count_attn = true,
+            "--count-attn" => count_attn += 1,
+            "--attn-bandwidths" => {
+                attn_bandwidths = value()?
+                    .split(',')
+                    .filter(|part| !part.is_empty())
+                    .map(str::parse)
+                    .collect::<Result<Vec<f64>, _>>()?;
+            }
+            "--attn-powers" => {
+                attn_powers = value()?
+                    .split(',')
+                    .filter(|part| !part.is_empty())
+                    .map(str::parse)
+                    .collect::<Result<Vec<u32>, _>>()?;
+            }
             "--attn-alpha" => attn_alpha = value()?.parse()?,
+            "--attn-power" => {
+                attn_power = value()?.parse()?;
+                attn_power_given = true;
+            }
+            "--attn-bandwidth" => {
+                attn_bandwidth = value()?.parse()?;
+                attn_bandwidth_given = true;
+            }
+            "--attn-bits" => attn_bits = value()?.parse()?,
             "--token-gate" => token_gate_flag = true,
             "--low-rank" => low_rank_flag = true,
             "--low-probe" => low_probe = true,
@@ -392,6 +436,9 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     if kn_min_total == 0 || kn_deep_min_total == 0 {
         return Err("--kn-min-total and --kn-deep-min-total must be at least 1".into());
     }
+    if kn_gain_pairs == Some(0) {
+        return Err("--kn-gain-pairs must be at least 1".into());
+    }
     if gen_no_repeat == 1 {
         return Err("--no-repeat takes 0 or a window of at least 2".into());
     }
@@ -478,13 +525,53 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             return Err("--kn-cut wants 1 <= depth < kn order and cut >= 2".into());
         }
     }
+    if count_attn > ATTN_BANDWIDTH_SPREAD.len() {
+        return Err(format!("--count-attn above {} experts", ATTN_BANDWIDTH_SPREAD.len()).into());
+    }
+    if count_attn == 0 && !(attn_bandwidths.is_empty() && attn_powers.is_empty()) {
+        return Err("--attn-bandwidths/--attn-powers need --count-attn".into());
+    }
+    if attn_bandwidths.is_empty() {
+        attn_bandwidths = (0..count_attn)
+            .map(|slot| {
+                if attn_bandwidth_given || count_attn == 1 {
+                    attn_bandwidth
+                } else {
+                    ATTN_BANDWIDTH_SPREAD[slot]
+                }
+            })
+            .collect();
+    } else {
+        if attn_bandwidth_given {
+            return Err("--attn-bandwidth sets every expert; use --attn-bandwidths alone".into());
+        }
+        if attn_bandwidths.len() != count_attn {
+            return Err("--attn-bandwidths needs one value per --count-attn".into());
+        }
+        if attn_bandwidths
+            .iter()
+            .any(|band| !(band.is_finite() && *band > 0.0))
+        {
+            return Err("--attn-bandwidths must be finite and positive".into());
+        }
+    }
+    if attn_powers.is_empty() {
+        attn_powers = vec![attn_power; count_attn];
+    } else {
+        if attn_power_given {
+            return Err("--attn-power sets every expert; use --attn-powers alone".into());
+        }
+        if attn_powers.len() != count_attn {
+            return Err("--attn-powers needs one value per --count-attn".into());
+        }
+    }
     if 2 + decay.len()
         + patterns.len()
         + usize::from(phase_bits != 0)
         + depth_experts
         + usize::from(class_k != 0)
         + usize::from(reverse)
-        + usize::from(count_attn)
+        + count_attn
         + usize::from(plan_k != 0)
         + usize::from(tape_order != 0)
         + usize::from(gen_story)
@@ -529,7 +616,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     if buckets == 0 || buckets > 16 {
         return Err("--buckets outside 1..=16".into());
     }
-    if attn_copy && !count_attn {
+    if attn_copy && count_attn == 0 {
         return Err("--attn-copy needs --count-attn".into());
     }
     if gate_iters == 0 || !(gate_lr.is_finite() && gate_lr > 0.0) || !gate_l2.is_finite() {
@@ -751,7 +838,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + depth_experts
         + usize::from(class_k != 0)
         + usize::from(reverse)
-        + usize::from(count_attn)
+        + count_attn
         + usize::from(low_rank_flag)
         + usize::from(long_head_flag)
         + usize::from(plan_k != 0)
@@ -786,11 +873,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         } else {
             None
         })
-        .chain(if count_attn {
-            Some("count attn".to_string())
-        } else {
-            None
-        })
+        .chain((0..count_attn).map(|slot| format!("count attn {:.2}", attn_bandwidths[slot])))
         .chain(if low_rank_flag {
             Some("low rank".to_string())
         } else {
@@ -959,18 +1042,34 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     };
     let fit_docs: Vec<&[u32]> = fit_ranges.iter().map(|&(a, b)| &fit[a..b]).collect();
     let attn_started = Instant::now();
-    let count_attn_read = if count_attn {
-        let attn = CountAttn::fit(&fit_docs, vocab, threads, attn_alpha);
+    let count_attn_read: Vec<CountAttn> = if count_attn == 0 {
+        Vec::new()
+    } else {
+        // One corpus count and one lattice, then one instance per expert: the lattice is the
+        // corpus' and the dials are the expert's, so a second expert reuses every index the first
+        // built.
+        let read = CountAttn::fit(&fit_docs, vocab, attn_bits, attn_alpha)?;
+        let bigrams = read.bigram.len();
+        let experts: Vec<CountAttn> = (0..count_attn)
+            .map(|slot| {
+                let mut attn = read.clone();
+                attn.bandwidth = attn_bandwidths[slot];
+                attn.power = attn_powers[slot];
+                attn
+            })
+            .collect();
         println!(
-            "count attention: {} cells x {} rarity buckets, alpha {attn_alpha}, {} bigrams, {:.1}s",
-            ATTN_CELLS,
-            ATTN_BUCKETS.len(),
-            attn.bigram.len(),
+            "count attention: {} experts, {} bits x {} lags, shift {}, bandwidths {:?}, powers {:?}, \
+             alpha {attn_alpha}, {bigrams} bigrams, {:.1}s",
+            count_attn,
+            attn_bits,
+            ATTN_LAGS,
+            ATTN_SHIFT,
+            attn_bandwidths,
+            attn_powers,
             attn_started.elapsed().as_secs_f64()
         );
-        Some(attn)
-    } else {
-        None
+        experts
     };
     let turns_started = Instant::now();
     let turn_read = if turn_table {
@@ -1076,17 +1175,21 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     )
     .ok_or("KN order outside the packing domain")?;
     let phase = Instant::now();
-    if kn_cuts.is_empty() {
-        kn.fit_pruned_parallel(&fit_docs, threads, kn_deep_min_total)
-            .ok_or("KN fit token outside the alphabet")?;
-    } else {
+    kn.set_min_total(kn_min_total);
+    kn.set_local_discount(kn_local);
+    if !kn_cuts.is_empty() {
         println!("kn cuts {kn_cuts:?}, stride {kn_stride}");
         kn.fit_cut_parallel(&fit_docs, threads, &kn_cuts, kn_stride)
             .ok_or("KN cut fit outside its domain or a token outside the alphabet")?;
+    } else if let Some(pairs) = kn_gain_pairs {
+        println!("kn gain pairs {pairs} by {kn_deep_rank:?}");
+        kn.fit_rank_parallel(&fit_docs, threads, kn_deep_min_total, pairs, kn_deep_rank)
+            .ok_or("KN gain fit outside the alphabet or a count overflow")?;
+    } else {
+        kn.fit_pruned_parallel(&fit_docs, threads, kn_deep_min_total)
+            .ok_or("KN fit token outside the alphabet")?;
     }
     kn.derive_discounts();
-    kn.set_min_total(kn_min_total);
-    kn.set_local_discount(kn_local);
     let reverse_started = Instant::now();
     let reverse_read = if reverse {
         Some(kn.reverse_norms(threads))
@@ -1220,7 +1323,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
-        count_attn_read.as_ref(),
+        count_attn_read.as_slice(),
         factors.low_rank.as_ref(),
         long_candidates,
         story_view.as_ref(),
@@ -1376,7 +1479,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         reverse_read
             .as_ref()
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
-        count_attn_read.as_ref(),
+        count_attn_read.as_slice(),
         factors.low_rank.as_ref(),
         long_candidates,
         story_view.as_ref(),
@@ -1420,8 +1523,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             score.covered[k] as f64 / score.tokens as f64
         );
     }
-    if count_attn_read.is_some() {
-        println!("count attention by read agreement (bits per token):");
+    if !count_attn_read.is_empty() {
+        println!(
+            "count attention by read agreement (bits per token, expert 0, bandwidth {:.2}):",
+            attn_bandwidths[0]
+        );
         let labels = ["no fire", "q<.25", "q .25-.5", "q .5-.75", "q>=.75"];
         for bucket in 0..5 {
             let tokens = score.attn_tokens[bucket];
@@ -1549,7 +1655,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             reverse_read
                 .as_ref()
                 .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
-            count_attn_read.as_ref(),
+            count_attn_read.as_slice(),
             factors.low_rank.as_ref(),
             long_candidates,
             story_view.as_ref(),
@@ -1716,7 +1822,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 reverse_read
                     .as_ref()
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
-                count_attn_read.as_ref(),
+                count_attn_read.as_slice(),
                 factors.low_rank.as_ref(),
                 long_candidates,
                 None,
@@ -2011,7 +2117,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 reverse_read
                     .as_ref()
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
-                count_attn_read.as_ref(),
+                count_attn_read.as_slice(),
                 factors.low_rank.as_ref(),
                 long_candidates,
                 session_answer.as_deref(),
@@ -2158,15 +2264,13 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             );
         }
         for (step, probe) in attn_steps.iter().enumerate() {
-            let Some((id, agreement, key_count, cell, mix)) = probe else {
+            let Some((id, agreement, key_count, distance, total, mix)) = probe else {
                 continue;
             };
             let bytes = gen_bpe.decode_bytes(&[*id])?;
-            let key_len = cell / ATTN_RHO + 1;
-            let rho = cell % ATTN_RHO + 1;
             println!(
                 "  attn step {step}: mix {mix:.4}, agreement {agreement:.4}, key count \
-                 {key_count}, cell k{key_len} rho {rho}, {:?}",
+                 {key_count}, distance {distance:.4}, weight {total:.2}, {:?}",
                 String::from_utf8_lossy(&bytes)
             );
         }

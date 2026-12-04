@@ -2133,6 +2133,435 @@ impl TokenKn {
             }
         }
     }
+
+    /// [`TokenKn::fit_pruned_parallel`] followed by a gain-ranked cut of the deepest level.
+    ///
+    /// The count threshold picks the candidate set and bounds the fit's memory; the survivors are
+    /// ranked by their fit-time log-loss gain over the depth-`order-2` read,
+    /// `Σ_c n(h,c)·ln(p(c|h)/p_back(c|h))`, and whole contexts are kept until `keep_pairs`
+    /// deepest-level pairs remain. A frequent context whose successors the backoff already
+    /// predicts scores near zero; a rare context with a successor the backoff cannot predict
+    /// scores high. On the byte fold at order 5, a quarter of the deepest pairs costs 0.005 b/B by
+    /// gain against 0.065 by a whole-context count cut; a count cut that ranks pairs instead of
+    /// contexts costs 0.305 (`bench/notes/2026-12-04-count-pack.md`). On the 1.109B token table a
+    /// 231.2M-pair budget scores 1.3518 b/B by count and 1.3502 by gain.
+    ///
+    /// The gain is measured against the candidate table's read, so `min_total` and
+    /// `local_discount` must be set before the call; the discounts are re-derived on the pruned
+    /// table before it returns. A context the scoring read ignores (below `min_total`) is not
+    /// ranked and its pairs are not spent. `keep_pairs` at or above the fitted deepest pair count
+    /// is a no-op. Returns `None` when `keep_pairs` is zero, `order` is 1, a token is outside the
+    /// alphabet, or a count overflows.
+    ///
+    /// # Complexity
+    ///
+    /// The pruned fit's two walks, then one read per token for the gain and one deepest-level
+    /// fold per token for the rebuild: `O(tokens · order)` expected time over the shard workers
+    /// and `O(contexts · log contexts)` for the ranking, with `O(contexts)` space in the gains.
+    pub fn fit_gain_parallel(
+        &mut self,
+        docs: &[&[u32]],
+        threads: usize,
+        deep_min_total: u32,
+        keep_pairs: u64,
+    ) -> Option<()> {
+        self.fit_rank_parallel(docs, threads, deep_min_total, keep_pairs, DeepRank::Gain)
+    }
+
+    /// [`TokenKn::fit_gain_parallel`] with the ranking statistic named.
+    ///
+    /// [`DeepRank::Count`] is the control: the same candidate table, discounts and `cont`, with
+    /// the contexts ordered by total observations instead of gain, so the two arms differ only in
+    /// which contexts survive the budget.
+    ///
+    /// # Complexity
+    ///
+    /// As [`TokenKn::fit_gain_parallel`].
+    pub fn fit_rank_parallel(
+        &mut self,
+        docs: &[&[u32]],
+        threads: usize,
+        deep_min_total: u32,
+        keep_pairs: u64,
+        rank: DeepRank,
+    ) -> Option<()> {
+        // A unigram has no depth-`order-2` backoff to rank against, and `deepest - 1` would
+        // underflow in the gain walk.
+        if keep_pairs == 0 || self.order < 2 {
+            return None;
+        }
+        self.fit_pruned_parallel(docs, threads, deep_min_total)?;
+        // The gain must see the candidate table's estimated discounts, not the fit's constant.
+        self.derive_discounts();
+        self.prune_deep_by_rank(docs, keep_pairs, rank)
+    }
+
+    /// Rank the fitted deepest contexts and refold the survivors.
+    fn prune_deep_by_rank(
+        &mut self,
+        docs: &[&[u32]],
+        keep_pairs: u64,
+        rank: DeepRank,
+    ) -> Option<()> {
+        let deepest = self.order - 1;
+        let pairs: Vec<u64> = self
+            .shards
+            .iter()
+            .map(|shard| shard[deepest].counts.len() as u64)
+            .collect();
+        let fitted: u64 = pairs.iter().sum();
+        if fitted == 0 || keep_pairs >= fitted {
+            return Some(());
+        }
+
+        let started = std::time::Instant::now();
+        let mut gains: Vec<GainTable> = self
+            .shards
+            .iter()
+            .map(|shard| {
+                let contexts = shard[deepest].stats.len() as f64;
+                GainTable::with_slots(slots_for(contexts * 8.0 / 7.0 * 1.02))
+            })
+            .collect();
+        gain_deep_parallel(self, docs, &mut gains, rank)?;
+        eprintln!(
+            "deep prune: {} pairs in {} contexts by {rank:?}, walk {:.1}s",
+            fitted,
+            gains.iter().map(GainTable::len).sum::<usize>(),
+            started.elapsed().as_secs_f64()
+        );
+
+        let mut keep: Vec<(PairTable, u64)> = Vec::with_capacity(self.shards.len());
+        let mut kept = 0u64;
+        for (index, gain) in gains.into_iter().enumerate() {
+            let share = (keep_pairs * pairs[index]) / fitted;
+            let budget = share.min(keep_pairs.saturating_sub(kept));
+            let level = &self.shards[index][deepest];
+            // `f64` holds a `u32` total exactly; `f32` would tie totals above 2^24.
+            let mut ranked: Vec<(f64, u64)> = Vec::with_capacity(gain.len());
+            match rank {
+                DeepRank::Gain => gain.for_each_live(|context, value| {
+                    ranked.push((f64::from(value), context));
+                }),
+                DeepRank::Count => gain.for_each_live(|context, _| {
+                    let total = level
+                        .stats
+                        .get(&context)
+                        .map_or(0.0, |stat| f64::from(stat.total));
+                    ranked.push((total, context));
+                }),
+            }
+            ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            let mut filter =
+                PairTable::with_slots(slots_for(ranked.len() as f64 * 8.0 / 7.0 * 1.02));
+            let mut used = 0u64;
+            for (_, context) in ranked {
+                let stat = level.stats.get(&context).copied().unwrap_or_default();
+                let row = u64::from(stat.n1) + u64::from(stat.n2) + u64::from(stat.n3);
+                if used + row <= budget {
+                    filter.insert(context, 1);
+                    used += row;
+                }
+            }
+            kept += used;
+            keep.push((filter, used));
+        }
+
+        let contexts: usize = keep.iter().map(|(filter, _)| filter.len()).sum();
+        let refold = std::time::Instant::now();
+        self.refold_deep_kept(docs, &keep)?;
+        // The cut changes the count-of-counts the discounts are estimated from, so the returned
+        // table must not keep the candidate table's estimates.
+        self.derive_discounts();
+        eprintln!(
+            "deep prune: kept {kept} of {fitted} pairs in {contexts} contexts by {rank:?}, \
+             refold {:.1}s",
+            refold.elapsed().as_secs_f64()
+        );
+        Some(())
+    }
+
+    /// Rebuild the deepest level from `docs`, keeping only the contexts in `keep`.
+    fn refold_deep_kept(&mut self, docs: &[&[u32]], keep: &[(PairTable, u64)]) -> Option<()> {
+        let deepest = self.order - 1;
+        for (shard, (filter, used)) in self.shards.iter_mut().zip(keep) {
+            shard[deepest].counts =
+                PairTable::with_slots(slots_for(*used as f64 * 8.0 / 7.0 * 1.02));
+            shard[deepest].stats = FreqMap::with_capacity(filter.len());
+        }
+        refold_deep_parallel(
+            &mut self.shards,
+            keep,
+            self.shard_mask,
+            self.keying,
+            self.order,
+            self.vocab,
+            docs,
+        )
+    }
+}
+
+/// Which statistic orders the deepest contexts when a fit cuts to a pair budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeepRank {
+    /// Fit-time log-loss gain over the depth-`order-2` read.
+    Gain,
+    /// Total observations. The control for [`DeepRank::Gain`]: the same candidate table and
+    /// backoff, ordered by frequency instead of by what the backoff cannot predict.
+    Count,
+}
+
+/// An open-addressed `u64 → f32` accumulator for the deepest level's gain, 12 bytes per slot:
+/// the key, the gain, and `NaN` marking an empty slot.
+///
+/// The gain walk visits each token once and adds a finite logarithm, so an empty slot is the only
+/// non-finite value. `f32` keeps about seven significant digits; a tie at the cut boundary is
+/// broken arbitrarily and changes only which equal-gain contexts survive.
+#[derive(Clone, Debug)]
+struct GainTable {
+    keys: Vec<u64>,
+    values: Vec<f32>,
+    len: usize,
+}
+
+impl GainTable {
+    fn with_slots(slots: usize) -> Self {
+        let slots = slots.max(16);
+        Self {
+            keys: vec![0; slots],
+            values: vec![f32::NAN; slots],
+            len: 0,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The home slot of `key`, the same Lemire reduction [`PairTable`] uses.
+    #[inline]
+    fn index(&self, key: u64) -> usize {
+        let slots = self.keys.len() as u128;
+        ((u128::from(finalize(key)) * slots) >> 64) as usize
+    }
+
+    /// Add `delta` to `key`'s gain, inserting it at `delta` when absent.
+    fn add(&mut self, key: u64, delta: f32) {
+        if (self.len + 1) * 8 > self.keys.len() * 7 {
+            self.grow();
+        }
+        let slots = self.keys.len();
+        let mut index = self.index(key);
+        for _ in 0..slots {
+            if self.values[index].is_nan() {
+                self.keys[index] = key;
+                self.values[index] = delta;
+                self.len += 1;
+                return;
+            }
+            if self.keys[index] == key {
+                self.values[index] += delta;
+                return;
+            }
+            index += 1;
+            if index == slots {
+                index = 0;
+            }
+        }
+        panic!("gain table probe exhausted at 7/8 load");
+    }
+
+    fn grow(&mut self) {
+        let keys = std::mem::take(&mut self.keys);
+        let values = std::mem::take(&mut self.values);
+        let slots = keys.len() * 2 + 1;
+        self.keys = vec![0; slots];
+        self.values = vec![f32::NAN; slots];
+        self.len = 0;
+        for (index, &key) in keys.iter().enumerate() {
+            let value = values[index];
+            if !value.is_nan() {
+                self.add(key, value);
+            }
+        }
+    }
+
+    fn for_each_live(&self, mut visit: impl FnMut(u64, f32)) {
+        for (index, &value) in self.values.iter().enumerate() {
+            if !value.is_nan() {
+                visit(self.keys[index], value);
+            }
+        }
+    }
+}
+
+/// One worker per shard: each walks every document and updates only its shard's gain table.
+fn gain_deep_parallel(
+    kn: &TokenKn,
+    docs: &[&[u32]],
+    gains: &mut [GainTable],
+    rank: DeepRank,
+) -> Option<()> {
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for (index, gain) in gains.iter_mut().enumerate() {
+            let failed = &failed;
+            scope.spawn(move || {
+                if gain_deep_shard(kn, index, docs, std::slice::from_mut(gain), rank).is_none() {
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    if failed.load(std::sync::atomic::Ordering::Relaxed) {
+        None
+    } else {
+        Some(())
+    }
+}
+
+/// Add every token's statistic at the deepest level to `gains[0]`.
+///
+/// `only` is the shard this worker owns; the one-element `gains` slice is the worker's table.
+/// `DeepRank::Count` only needs the context key, so it skips the backoff read.
+fn gain_deep_shard(
+    kn: &TokenKn,
+    only: usize,
+    docs: &[&[u32]],
+    gains: &mut [GainTable],
+    rank: DeepRank,
+) -> Option<()> {
+    let deepest = kn.order - 1;
+    let mut ctx = KnContext::default();
+    for &doc in docs {
+        ctx.reset();
+        for &token in doc {
+            if token >= kn.vocab {
+                return None;
+            }
+            if ctx.filled == deepest {
+                let context = ctx.keys(deepest, kn.keying)[deepest];
+                if shard_of(context, kn.shard_mask) == only {
+                    let level = &kn.shards[only][deepest];
+                    if let Some(stat) = level.stats.get(&context).copied() {
+                        if stat.total >= kn.min_total {
+                            if rank == DeepRank::Count {
+                                gains[0].add(context, 1.0);
+                            } else {
+                                let count =
+                                    table_get(&level.counts, entry_key(context, token, kn.keying));
+                                let total = f64::from(stat.total);
+                                let discount = if kn.local_discount > 0.0 {
+                                    local_discounts(stat, level.discount, kn.local_discount)
+                                } else {
+                                    level.discount
+                                };
+                                let kept = (f64::from(count) - bucket_discount(discount, count))
+                                    .max(0.0)
+                                    / total;
+                                let backoff = (discount[0] * f64::from(stat.n1)
+                                    + discount[1] * f64::from(stat.n2)
+                                    + discount[2] * f64::from(stat.n3))
+                                    / total;
+                                let view = kn.view_to(&ctx, deepest - 1);
+                                let back = kn.reads_view(&view, token)?[deepest - 1];
+                                let probability = kept + backoff * back;
+                                if back > 0.0 && probability > 0.0 {
+                                    gains[0].add(context, (probability / back).ln() as f32);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ctx.advance(token, kn.order, kn.vocab);
+        }
+    }
+    Some(())
+}
+
+/// One worker per shard: each folds only its kept deepest contexts into its own table.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call per shard: the shard geometry, the keep set and the fold's options"
+)]
+fn refold_deep_parallel(
+    shards: &mut [Vec<Level>],
+    keep: &[(PairTable, u64)],
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for (index, (shard, (filter, _))) in shards.iter_mut().zip(keep).enumerate() {
+            let failed = &failed;
+            scope.spawn(move || {
+                if refold_deep_shard(
+                    std::slice::from_mut(shard),
+                    index,
+                    filter,
+                    mask,
+                    keying,
+                    order,
+                    vocab,
+                    docs,
+                )
+                .is_none()
+                {
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    if failed.load(std::sync::atomic::Ordering::Relaxed) {
+        None
+    } else {
+        Some(())
+    }
+}
+
+/// Fold the deepest level of one shard from `docs`, keeping only contexts in `filter`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call per shard: the shard geometry, the keep set and the fold's options"
+)]
+fn refold_deep_shard(
+    shards: &mut [Vec<Level>],
+    only: usize,
+    filter: &PairTable,
+    mask: usize,
+    keying: Keying,
+    order: usize,
+    vocab: u32,
+    docs: &[&[u32]],
+) -> Option<()> {
+    let deepest = order - 1;
+    let mut ctx = KnContext::default();
+    for &doc in docs {
+        ctx.reset();
+        for &token in doc {
+            if token >= vocab {
+                return None;
+            }
+            if ctx.filled == deepest {
+                let context = ctx.keys(deepest, keying)[deepest];
+                if shard_of(context, mask) == only && filter.get(context) != 0 {
+                    let level = &mut shards[0][deepest];
+                    let key = entry_key(context, token, keying);
+                    let held = table_get(&level.counts, key);
+                    let next = held.checked_add(1)?;
+                    level.counts.insert(key, next);
+                    let stat = level.stats.get(&context).copied().unwrap_or_default();
+                    level.stats.insert(&context, stat.increment(held)?);
+                }
+            }
+            ctx.advance(token, order, vocab);
+        }
+    }
+    Some(())
 }
 
 /// Fold one token into `shards`, skipping every entry whose shard is not `only`.
@@ -2713,6 +3142,65 @@ mod tests {
         let pruned_mid = pruned.level_stats(2).expect("level exists");
         assert_eq!(exact_mid.contexts, pruned_mid.contexts);
         assert_eq!(exact_mid.pairs, pruned_mid.pairs);
+    }
+
+    #[test]
+    fn a_gain_pruned_fit_keeps_the_context_the_backoff_cannot_predict() {
+        // One hundred distinct fillers precede 2 twice each, so the continuation unigram already
+        // predicts 2 at 0.87; 1 -> 2 (200 observations) adds almost nothing over that backoff.
+        // 3 -> 4 has half the observations but the unigram gives 4 at 0.0095, so its gain is an
+        // order larger. At a one-pair budget the gain keeps 3 -> 4; the count control keeps 1 -> 2.
+        // Each pair is its own document, so the successor never becomes a context in turn.
+        let mut docs: Vec<Vec<u32>> = Vec::new();
+        for filler in 0..100u32 {
+            docs.push(vec![10 + filler, 2]);
+            docs.push(vec![10 + filler, 2]);
+        }
+        for _ in 0..200 {
+            docs.push(vec![1, 2]);
+        }
+        for _ in 0..100 {
+            docs.push(vec![3, 4]);
+        }
+        let slices: Vec<&[u32]> = docs.iter().map(Vec::as_slice).collect();
+        let mut kn =
+            TokenKn::with_parameters(2, 128, DEFAULT_ALPHA, DEFAULT_DISCOUNT).expect("in range");
+        kn.fit_gain_parallel(&slices, 1, 2, 1).expect("gain fit");
+
+        let deep = kn.level_stats(1).expect("level exists");
+        assert_eq!((deep.contexts, deep.pairs), (1, 1));
+        let mut kept = Vec::new();
+        kn.for_each_count(1, |context, successor, count, total| {
+            kept.push((context[0], successor, count, total));
+        })
+        .expect("packed order 2");
+        assert_eq!(kept, vec![(3, 4, 100, 100)]);
+
+        let mut by_count =
+            TokenKn::with_parameters(2, 128, DEFAULT_ALPHA, DEFAULT_DISCOUNT).expect("in range");
+        by_count
+            .fit_rank_parallel(&slices, 1, 2, 1, DeepRank::Count)
+            .expect("count fit");
+        let mut counted = Vec::new();
+        by_count
+            .for_each_count(1, |context, successor, count, total| {
+                counted.push((context[0], successor, count, total));
+            })
+            .expect("packed order 2");
+        assert_eq!(counted, vec![(1, 2, 200, 200)]);
+
+        let mut ctx = KnContext::default();
+        ctx.advance(3, 2, 128);
+        let mass: f64 = (0..128).map(|token| kn.read_at(&ctx, token).unwrap()).sum();
+        assert!((mass - 1.0).abs() < 1e-12, "{mass}");
+        assert!(kn.read_at(&ctx, 4).unwrap() > 0.9);
+
+        // A unigram has no backoff to rank against; the fit refuses instead of underflowing
+        // `deepest - 1`.
+        let mut unigram = TokenKn::new(1, 8).expect("in range");
+        assert!(unigram
+            .fit_rank_parallel(&slices, 1, 1, 1, DeepRank::Gain)
+            .is_none());
     }
 
     #[test]
