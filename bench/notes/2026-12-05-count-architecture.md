@@ -229,8 +229,11 @@ is the list to read if you are looking for the placed-but-unused capacity:
 
 Nine of those ten are *count or retrieval* mechanisms; three (`low_rank`, `count_softmax`,
 `kn_residual`) are learned, and all three are fitted by alternating least squares or EM on the
-**count tensor**, never on the token stream, and none has a measured b/B row. That is the honest
-state of the learned side of this architecture: no learned expert has ever been scored.
+**count tensor**, never on the token stream, and none has a measured b/B row. The one learned member
+that was ever scored is not here: `tilt.rs` (Mamba-3, 1,215,024 parameters) reached 1.5089 alone
+against the base read's 1.5080 and moved the 13-expert mixture 0.0002 the wrong way, and it is
+removed (`2026-12-05-count-transformer-mamba.md`). So the learned side of this architecture has
+exactly one measurement, and it is a failure at 1/7000 of the corpus.
 
 ## 5. The mixture: the only learned object in the measured stack
 
@@ -417,11 +420,17 @@ before; the second by how surprised the model is.
 
 Two structural readings:
 
-1. **The novel slice is the bits and the mixture makes it worse there.** 7.9510 against the base's
-   7.8623: mixing nine document reads into a corpus read that has no document evidence *costs*
-   0.089 b/t on 41% of tokens. Every expert either helps on documents or is neutral; nothing in the
-   stack transfers to text it has not seen. The 0.9 target requires that slice to fall from 7.95 to
-   3.16 b/t — a **60% cut on unseen text** — with the doc side untouched.
+1. **The split is token repetition, not text novelty.** The predicate is
+   `present[1] = doc_cache.count(y) > 0` (`mixture.rs:323`): a token is "doc-covered" when **the
+   target token has already appeared in this document**, and "novel" when it has not. So 59.2% of
+   tokens are second-or-later occurrences and 40.8% are first occurrences in the document — not
+   unseen text, since a first-occurrence token can be perfectly predictable from context.
+
+   On that split the stack does exactly what a copy machine does: 4.4037 b/t on repeats, 7.9510 on
+   first occurrences, and *worse than base* (7.8623) on the latter, because nine of twelve reads
+   are silent there and only add mixture variance. The 0.9 target requires the novel slice to fall
+   from 7.951 to 3.16 b/t — a **60% cut on first-occurrence tokens** — with the repeat side frozen
+   at its 2.609 b/t of the 5.853 total, because it cannot contribute a negative share.
 2. **The stack has no `≥4 b/t` mechanism.** 56% of tokens sit above 4 b/t and carry 86% of the bits;
    29% sit above 8 b/t and carry 59%. Any lever that only sharpens the already-confident half is
    capped at 14% of the bits.
@@ -510,9 +519,66 @@ Two calibrations of that 0.896 b/t, because it is the only number that decides a
 ## 10. The bar, stated once
 
 The pre-registration for every arm above is **0.005 b/B against 1.3518 on the 1.109B `val40`
-split**. That is 0.0005 b/B per 0.1 of the 0.9 distance, i.e. **0.51% of the gap**, or 0.022 b/t.
-An arm that returns less than that has not been distinguished from the noise the stack already
-sits in: the gate's own 0.0024 is inside the 0.005 bar and is reported as such.
+split**. That is 1.1% of the 0.4518 gap, or 0.022 b/t. An arm that returns less than that has not
+been distinguished from the noise the stack already sits in: the gate's own 0.0024 is inside the
+0.005 bar and is reported as such.
+
+## 11. The floor of the current fold
+
+The claim "one fold under this constraint is the floor" is three claims with three different grades,
+and it is worth keeping them apart because only the first is a theorem.
+
+### 11.1 Where the collected gain came from
+
+In one coordinate: unigram → target is 2.5168 → 0.9, a possible reduction of 1.6168 b/B. The fold
+currently sits at 1.3518, so it has collected 1.1650 of that, which is **72.05% of the way to the
+target**. The collected part decomposes almost entirely into two objects:
+
+$$
+\underbrace{2.5168 - 1.3518}_{1.1650 \text{ collected}}
+\;=\; \underbrace{(2.5168 - 1.5080)}_{1.0088\ \text{corpus fold, } 86.6\%}
+\;+\; \underbrace{(1.5080 - 1.3518)}_{0.1562\ \text{document tier, } 13.4\%}
+$$
+
+say: two point five one six eight minus one point three five one eight, which is one point one six five zero collected, equals two point five one six eight minus one point five zero eight zero, which is one point zero zero eight eight and is the corpus fold at eighty six point six percent, plus one point five zero eight zero minus one point three five one eight, which is zero point one five six two and is the document tier at thirteen point four percent
+
+means: of the total improvement already banked over the unigram, 86.6% has a single source — the four-level corpus n-gram fold — and 13.4% has the nine document reads; nothing else in the measured stack contributes, so any new mechanism is not competing with a crowded field.
+
+### 11.2 The three claims
+
+| claim | evidence | grade |
+|---|---|---|
+| no row read passes 1.1070 | power mean ≤ maximum, §7.1 | proved |
+| the realized mixer is 0.0024 from optimal mixing of these twelve | `a4-gate.log` | measured |
+| no read in the count/pattern/reverse/suffix family passes a new floor | residual arguments below | conjecture, test specified |
+
+The third claim is the one that matters and the one that is *not* established. What backs it is not
+a proof but the pattern: eight arms from that family returned 0.0001–0.0155 b/B, and each failed for
+the same structural reason — a function of the same context identity cannot add information to a
+read of that context identity.
+
+### 11.3 The stated test
+
+The floor is falsifiable and cheap. Partition the 4,619,935 score tokens into confidence bins by the
+model's own predicted bits, and within each bin compare the realized residual
+$H_{\text{real}} = \frac{1}{N}\sum_t -\log_2 p(y_t \mid x_t)$ against the residual of the same rows
+with the target token permuted within bin, $H_{\text{shuffle}}$. If $H_{\text{real}} \approx
+H_{\text{shuffle}}$ at every bin, the context carries no information the fold has not spent, and no
+identity-keyed read can help. A single bin where the two separate on held-out data is an arm worth
+running.
+
+$$
+\Delta_{\text{res}}(b) \;=\; H_{\text{shuffle}}(b) - H_{\text{real}}(b)
+\;\ge\; 0.005 \cdot 4.33 \;\text{b/t} \;\Longrightarrow\; \text{run the arm}
+$$
+
+say: delta of the residual at bin b equals H shuffle at b minus H real at b, and if it is at least zero point zero zero five times four point three three bits per token, run the arm
+
+means: the headroom inside bin b is the gap between the model's actual code length and the code length it would get with the targets shuffled inside that bin, since after shuffling the context can no longer help; if that gap is worth as much in bits as the project's bar, the context is under-read there and a new read of the same family has somewhere to go.
+
+This test has never been run. It uses artifacts already on disk and needs no new fit, so it is the
+cheapest thing on this list, and it is the one that would settle "is 1.3518 the floor of this
+family" before another member is built against it.
 
 ## What this note does not cover
 
