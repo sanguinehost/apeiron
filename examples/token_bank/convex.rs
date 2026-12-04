@@ -99,6 +99,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut low_seed = 0x9E37_79B9_7F4A_7C15u64;
     let mut soft_flag = false;
     let mut soft_probe = false;
+    let mut count_softmax_flag = false;
     let mut soft_d = 48usize;
     let mut soft_iters = 4usize;
     let mut soft_cells = 8_000_000usize;
@@ -302,6 +303,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--low-budget" => low_budget = value()?.parse()?,
             "--low-seed" => low_seed = value()?.parse()?,
             "--soft" => soft_flag = true,
+            "--count-softmax" => count_softmax_flag = true,
             "--soft-probe" => soft_probe = true,
             "--soft-d" => soft_d = value()?.parse()?,
             "--soft-iters" => soft_iters = value()?.parse()?,
@@ -572,6 +574,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(class_k != 0)
         + usize::from(reverse)
         + count_attn
+        + usize::from(count_softmax_flag)
         + usize::from(plan_k != 0)
         + usize::from(tape_order != 0)
         + usize::from(gen_story)
@@ -840,6 +843,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         + usize::from(reverse)
         + count_attn
         + usize::from(low_rank_flag)
+        + usize::from(count_softmax_flag)
         + usize::from(long_head_flag)
         + usize::from(plan_k != 0)
         + usize::from(tape_order != 0)
@@ -876,6 +880,11 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         .chain((0..count_attn).map(|slot| format!("count attn {:.2}", attn_bandwidths[slot])))
         .chain(if low_rank_flag {
             Some("low rank".to_string())
+        } else {
+            None
+        })
+        .chain(if count_softmax_flag {
+            Some(format!("count softmax {soft_d}"))
         } else {
             None
         })
@@ -1284,7 +1293,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         low_cells,
         low_budget,
         low_seed,
-        soft_flag,
+        soft_flag: soft_flag || count_softmax_flag,
         soft_probe,
         soft_d,
         soft_iters,
@@ -1306,6 +1315,13 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     let started = Instant::now();
+    // The slot is the flag's, not the fit's: `--soft` alone reports the fit and its probe and
+    // leaves the mixture at the twelve it had, so a diagnostic flag never moves a score.
+    let soft_model = if count_softmax_flag {
+        factors.count_softmax.as_ref()
+    } else {
+        None
+    };
     let tune = convex_pass(
         &kn,
         &val,
@@ -1325,6 +1341,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
         count_attn_read.as_slice(),
         factors.low_rank.as_ref(),
+        soft_model,
         long_candidates,
         story_view.as_ref(),
         &[[0.0; MAX_EXPERTS]],
@@ -1481,6 +1498,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
         count_attn_read.as_slice(),
         factors.low_rank.as_ref(),
+        soft_model,
         long_candidates,
         story_view.as_ref(),
         &bucket_weights,
@@ -1657,6 +1675,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
             count_attn_read.as_slice(),
             factors.low_rank.as_ref(),
+            soft_model,
             long_candidates,
             story_view.as_ref(),
             w,
@@ -1824,6 +1843,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
                 count_attn_read.as_slice(),
                 factors.low_rank.as_ref(),
+                soft_model,
                 long_candidates,
                 None,
                 None,
@@ -2119,6 +2139,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                     .map(|(p1, z)| (p1.as_slice(), z.as_slice())),
                 count_attn_read.as_slice(),
                 factors.low_rank.as_ref(),
+                soft_model,
                 long_candidates,
                 session_answer.as_deref(),
                 turn_read.as_ref(),
