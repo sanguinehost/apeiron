@@ -1,0 +1,487 @@
+# The count stack as it stands: every read, every equation, every number
+
+The architecture in one sentence: **a convex mixture of twelve fixed count reads, each of which
+returns a proper distribution over the 151,646-token alphabet for one candidate token, weighted by
+twelve numbers fitted by EM (or by a 22-feature logistic gate), with no learned representation, no
+latent state, and no gradient anywhere.**
+
+Everything below resolves to a file and a line, or to a log under `bench/runs/bank/`. The measured
+rows are 1.109B ClimbMix tokens, Qwen3-0.6B tokenizer, `val40` scored on 4,619,935 tokens.
+The grade is `measured` for every b/B row; `model` where the note says so.
+
+## 1. The pipeline, once per candidate token
+
+```mermaid
+flowchart TD
+    T["token stream<br/>151,646 ids"] --> R["context ring<br/>last order-1 tokens"]
+    T --> D["document caches<br/>DocCache · DecayCache ×2 · DocOrders ×6"]
+    R --> KN["TokenKn fold<br/>4 levels + continuation unigram"]
+    KN -->|"reads_view: 4 backoff values"| E1["base"]
+    KN -->|"read_at depth 0,1"| E2["kn depth 0,1"]
+    D --> E3["doc · decay 64 · decay 512<br/>doc 0 · doc 0+1 · doc 0+1+2<br/>doc 0+2 · doc 0+3 · doc 0+1+3"]
+    E1 --> MIX
+    E2 --> MIX
+    E3 --> MIX
+    W["12 EM weights<br/>or TokenGate θ"] --> MIX["convex mixture<br/>mix(y) = Σ w_k p_k(y)"]
+    MIX --> G["stall gate<br/>optional"]
+    G --> B["bits = −log₂ mix(y)"]
+```
+
+The loop body is `convex_chunk` (`examples/token_bank/mixture.rs`). Per position it does exactly
+this, in order: build the context view, compute the gate feature vector, compute the weights, ask
+every expert for `p_k(y)` at the **observed** target `y`, mix, and accumulate `−log₂`. Nothing is
+computed over the vocabulary; there is no softmax and no normaliser at read time. Only the tune pass
+(not the score pass) evaluates full rows.
+
+That is the single most important structural fact: **the model is a pointwise scorer, not a
+distribution former.** Each expert is independently normalised, and the mixer is a convex
+combination of scalars, so the mixture is proper for free. It also means the model's cost per token
+is `O(experts)` scalar reads, and its reach is bounded by what the twelve distributions already
+contain.
+
+## 2. The twelve experts and what each one alone is worth
+
+Alone = that expert's own bits with every other weight at zero, on the same 4.62M score tokens.
+Coverage = the fraction of positions where it is not degenerate (document caches only fire once the
+document has seen something).
+
+| # | expert | what it conditions on | sole b/B | coverage | wins |
+|---|---|---|---:|---:|---:|
+| 0 | base | KN backoff over the last 3 tokens, 4 levels | 1.5080 | 1.000 | 2,193,921 |
+| 1 | doc | the document's own bag of tokens | 2.5465 | 0.592 | 181,128 |
+| 2 | decay 64 | that bag under `e^{−(t−last)/64}` | 2.3781 | 0.592 | 254,406 |
+| 3 | decay 512 | the same at `τ = 512` | 2.4892 | 0.592 | 79,804 |
+| 4 | doc 0 | document bigram | 1.4488 | 0.241 | 610,029 |
+| 5 | doc 0+1 | document trigram | 1.4450 | 0.125 | 186,619 |
+| 6 | doc 0+1+2 | document 4-gram | 1.4592 | 0.069 | 63,044 |
+| 7 | doc 0+2 | skip-gram `(t−2, t)` | 1.4626 | 0.089 | 45,837 |
+| 8 | doc 0+3 | skip-gram `(t−3, t)` | 1.4743 | 0.067 | 54,701 |
+| 9 | doc 0+1+3 | skip-gram `(t−3, t−1, t)` | 1.4693 | 0.049 | 9,477 |
+| 10 | kn depth 0 | the unigram level of the fold only | 2.8751 | 1.000 | 230,419 |
+| 11 | kn depth 1 | the bigram level of the fold only | 1.7604 | 1.000 | 710,548 |
+
+Source: `bench/runs/bank/2026-12-04-gain/cut4-count-231m.log` (rows 17–38). The corpus unigram is
+2.5168 b/B, so every expert except `kn depth 0` is genuinely reading context, and the three
+best-alone experts (doc 0, doc 0+1, doc 0+2) are all document-local and all cover under a quarter of
+positions.
+
+Two facts jump out of that table and they matter for what you design next:
+
+- **The best single expert covers 24% of tokens.** Its 1.4488 is on those 24%; a model that only
+  had the corpus table scores 1.5080 everywhere. The document is the strongest information source
+  in the stack, and it is the narrowest.
+- **Nine of the twelve are the same object.** `doc`, the two decays, and the six patterns are all
+  "a table keyed by something, smeared back to the base". Only experts 0, 10, 11 (the corpus fold)
+  and 4–9 (the document fold) are different *kinds* of conditional; the rest are smoothings of those
+  two kinds.
+
+## 3. The corpus fold: `TokenKn`
+
+Four levels (unigram, bigram, trigram, 4-gram) plus a continuation unigram at the base. Each level
+is a hash table of `(context, successor) → count` in one byte, with a `HeadTable` overflow, 9 B/slot
+(`src/token_kn.rs`). Discounts are Chen–Goodman count-of-counts per level, derived once after the
+fit.
+
+The read, one level at a time:
+
+$$
+p_d(y \mid x) \;=\; \frac{\max\bigl(n_d(x,y) - D_d(n_d(x,y)),\, 0\bigr)}{N_d(x)}
+\;+\; \frac{\delta_d(x)}{N_d(x)}\, p_{d-1}(y \mid x)
+$$
+
+say: p sub d of y given x equals the max of n sub d of x y minus D sub d of n sub d of x y and zero, all over N sub d of x, plus delta sub d of x over N sub d of x, times p sub d minus one of y given x
+
+means: the seen counts at level `d` keep their excess over the absolute discount and are renormalised by the level's own context total; the mass that the discounts removed, `δ_d`, is handed to the next-shorter level.
+
+With the backoff mass written out:
+
+$$
+\delta_d(x) \;=\; D_1 n_1(x) + D_2 n_2(x) + D_3 n_3(x),
+\qquad
+D_k \;=\; k - (k+1)\,Y\,\frac{n_{k+1}}{n_k},
+\qquad
+Y = \frac{n_1}{n_1 + 2 n_2}
+$$
+
+say: delta sub d of x equals D sub one n sub one plus D sub two n sub two plus D sub three n sub three; D sub k equals k minus k plus one times Y times n sub k plus one over n sub k; Y equals n sub one over n sub one plus two n sub two
+
+means: `n_j(x)` counts the successors of context `x` seen exactly `j` times; `Y` is the Chen–Goodman smoothing constant and `D_k` the discount applied to a successor seen `k` times, estimated from the level's own count-of-counts so that the mass removed equals the mass the type counts say was unseen.
+
+The base is the continuation unigram — the number of **distinct contexts** a token follows, not its
+raw frequency:
+
+$$
+p_0(y) \;=\; \frac{c_{\text{cont}}(y) + \alpha}{C_{\text{cont}} + \alpha V},
+\qquad \alpha = 0.5,\; V = 151{,}646
+$$
+
+say: p sub zero of y equals c sub cont of y plus alpha, over C sub cont plus alpha times V
+
+means: the unigram level is the Kneser–Ney type-count estimate — a token that follows many different words is likely after an unseen context — smoothed with `α = 0.5` over the vocabulary.
+
+`reads_view` returns all four partial probabilities at once, `[p_0, p_1, p_2, p_3]`, because each
+is a proper distribution on its own. That is what lets `kn depth 0` and `kn depth 1` be separate
+experts without a second table: they are entries of the same array.
+
+The exact read — no discount, no interpolation, the row itself — is
+`read_exact_view_at`, `n/total` at the deepest level reaching `min_total`. It is used for generation
+and as the domain of the copula, never for the score.
+
+## 4. The document tier: nine reads over one stream
+
+All nine document experts read tables that are **per-document and rebuilt at every document
+boundary** (`reset()` at the top of `convex_chunk`). There is no cross-document learning here at all;
+a document is a hard reset.
+
+### 4.1 The bag
+
+`DocCache` holds `count_d(t)` and `n_d` for the current document.
+
+$$
+p_{\text{doc}}(y) \;=\; \frac{c_d(y) + \alpha\, p_0(y)}{n_d + \alpha}
+$$
+
+say: p sub doc of y equals c sub d of y plus alpha times p sub zero of y, over n sub d plus alpha
+
+means: the document's own frequency of `y`, smoothed with `α` pseudo-observations of the corpus read — so a document that has said nothing yet returns the corpus read exactly, and the document takes over as it fills.
+
+`α = 0.5` here and in every other head (`ALPHA` in `examples/token_bank/main.rs:81`), so all twelve
+distributions are smoothed against the *same* base and the mixture cannot be pushed off-support by
+one head's zero.
+
+### 4.2 The two decays
+
+`DecayCache` replaces the bag with a kernel over time. A cell stores `(n, last)`; the mass is
+maintained incrementally as `M ← M e^{−1/τ} + 1`.
+
+$$
+p_\tau(y) \;=\; \frac{n_y\, e^{-(t - \ell_y)/\tau} + \alpha\, p_0(y)}{M_\tau + \alpha},
+\qquad M_\tau = \sum_{y'} n_{y'}\, e^{-(t - \ell_{y'})/\tau}
+$$
+
+say: p sub tau of y equals n sub y times e to the minus t minus ell sub y over tau, plus alpha times p sub zero of y, over M sub tau plus alpha
+
+means: each token contributes its count decayed by how long ago the document last said it; `τ = 64` is a phrase-scale memory and `τ = 512` a paragraph-scale one, and the pair are two different smoothing widths of the same evidence rather than two informations.
+
+`τ = 64` alone beats `τ = 512` alone (2.3781 against 2.4892) and both lose to the document bigram:
+recency of a *bag* is weaker than order.
+
+### 4.3 The six pattern counts
+
+`DocOrders` keys a table by an arbitrary set of offsets back from the next token. A pattern is the
+list of offsets; `[0,1]` is the bigram, `[0,2]` the skip-gram over one gap, `[0,1,3]` skips distance
+two. The read is absolute discounting against the same base:
+
+$$
+p_\pi(y) \;=\; \frac{\max(c_\pi(y) - D,\, 0)}{N_\pi} \;+\; \frac{D\, T_\pi}{N_\pi}\, p_0(y)
+$$
+
+say: p sub pi of y equals the max of c sub pi of y minus D and zero, over N sub pi, plus D times T sub pi over N sub pi times p sub zero of y
+
+means: the pattern's own successor counts, discounted by `D = 0.5` per seen type, with the removed mass `D·(types)` returned to the corpus read — exact on a document-local table because every stored count is at least one.
+
+Six patterns are live: `0`, `0+1`, `0+1+2`, `0+2`, `0+3`, `0+1+3`. The hash key is
+`mix(context ^ mix(token))` over a 64-bit finaliser, so a collision is bounded by the document's few
+thousand distinct contexts, not the corpus.
+
+Why only these six: `0+1` and `0+1+2` are the contiguous orders the corpus fold already has, and
+they win *on documents only because the corpus fold cannot carry a document-specific row*; `0+2`,
+`0+3`, `0+1+3` are the non-contiguous ones, which no n-gram table of any kind can index — the
+pattern table is the only place in the architecture where a skip-gram exists.
+
+### 4.4 The reverse read
+
+The one read in this section that is **not** document-local; it is here because it is the only other
+normalisation of the corpus pair counts. A second pass over the same bigram table, taken over the
+successor instead of the predecessor (`TokenKn::reverse_norms`, `reverse_prob`):
+
+$$
+p_{\text{rev}}(y \mid u) \;=\; \frac{p_1(y)\, p(u \mid [y])}{z_u},
+\qquad z_u \;=\; \sum_{y'} p_1(y')\, p(u \mid [y'])
+$$
+
+say: p sub rev of y given u equals p sub one of y times p of u given the context y, over z sub u; and z sub u is the sum over y prime of p sub one of y prime times p of u given y prime
+
+means: score a candidate `y` by how plausible `y` is as a word *and* how well `y` predicts the token that actually just occurred — a backward bigram, normalised exactly once per observed predecessor so the result is still a distribution over `y`.
+
+This is the only read that keys on `(candidate, successor)` in the reverse direction, and it costs
+`O(V²)` once at fit time and `O(1)` at read time. **No measured arm includes it**: it is a
+`--reverse` expert with zero b/B rows, so nothing here says whether the backward conditional carries
+what the forward one does not. It is the cheapest untested read in the tree.
+
+### 4.5 What is *not* in the 12 but is in the tree
+
+These exist, have arms, and are off by default. Each is a different *kind* of conditional, and this
+is the list to read if you are looking for the placed-but-unused capacity:
+
+| module | conditional | read | status |
+|---|---|---|---|
+| `phase.rs` + `attn.rs` | elliptic cell of the rotated sign bundle | `(n(cell,y)+αp₀)/(N+α)`, pooled over the window by a Poisson kernel | in tree, no arm |
+| `suffix.rs` | longest suffix present in the fit stream, to order 64 | exact count of the matched range | generation-only, no arm |
+| `long_head.rs` | document self-match over keys 4/8/12/16 | `(n(y)+αp₀)/(n+α)` | in tree, no arm |
+| `class_read.rs` | hard word class then word-in-class | `p(c_w\|c_u)·p(w\|c_w)` | in tree, no arm |
+| `tape.rs` | ordered subsequence of content words | Misra–Gries top-16 + residual | in tree, no arm |
+| `plan.rs` | HMM over sentence clusters, forward filter | `Σ_s q_s (emit+αp₀)/(N_s+α)` | in tree, no arm |
+| `low_rank.rs` | log-bilinear over last `k` embeddings | `softmax(b + Σ E_j[x_j]·V)` | `model`, no arm |
+| `count_softmax.rs` | mixture of `d` multinomials over count cells | `Σ_z a_z(x) v_z[y]` | `model`, no arm |
+| `kn_residual.rs` | log-linear correction on the KN row | `p_KN e^{s}/Z` | `model`, no arm |
+| `turns.rs`, `relation.rs`, `story.rs` | retrieved spans, copula answers, story plans | slot/span reads | generation-only |
+
+Nine of those ten are *count or retrieval* mechanisms; three (`low_rank`, `count_softmax`,
+`kn_residual`) are learned, and all three are fitted by alternating least squares or EM on the
+**count tensor**, never on the token stream, and none has a measured b/B row. That is the honest
+state of the learned side of this architecture: no learned expert has ever been scored.
+
+## 5. The mixture: the only learned object in the measured stack
+
+### 5.1 The convex read
+
+$$
+p(y \mid x) \;=\; \sum_{k=0}^{11} w_k\, p_k(y \mid x),
+\qquad \sum_k w_k = 1,\; w_k \ge 0
+$$
+
+say: p of y given x equals the sum over k from zero to eleven of w sub k times p sub k of y given x, with the weights non-negative and summing to one
+
+means: a per-token convex combination of twelve proper distributions, so the result is proper by construction; the model spends its parameters on how much to believe each expert, never on reshaping one.
+
+### 5.2 The EM step
+
+$$
+w_k \;\leftarrow\; \frac{1}{|\mathcal{T}|} \sum_{t \in \mathcal{T}} \frac{w_k\, p_k(y_t \mid x_t)}{\sum_j w_j\, p_j(y_t \mid x_t)}
+$$
+
+say: w sub k is set to one over the size of the tune set, times the sum over tune positions of w sub k times p sub k of y sub t given x sub t, over the sum over j of w sub j times p sub j
+
+means: the responsibility of expert k at each tune position — its share of the mixture's probability on the token that actually occurred — averaged over the tune half. It is a fixed point of the mixture likelihood, has no learning rate, and cannot leave the simplex.
+
+`rows_bits` is the objective, `−Σ log₂ mix` over sampled rows, and `convex` refuses a tune run whose
+EM raises it (`convex.rs:1374`, `EM raised the tune bits`). The bucket fit reuses the same step per
+bucket; `fit_stall` searches the stall gate on the same rows.
+
+### 5.3 The two conditioners on top of the weights
+
+**Buckets.** The tune rows are partitioned by one of three keys — `load` (how many caches are live),
+`pos` (`position/256`), or `kn` (the depth the context matched) — and one weight vector is fitted per
+bucket, up to 16. That is a piecewise-constant gate with `buckets × 12` parameters, fitted by the same
+EM. Under `--token-gate` the bucket weights are dead code: `convex_pass` reads
+`match gate { Some(gate) => gate.weights(..), None => weights[bucket] }`, so the two conditioners are
+exclusive by construction.
+
+**The token gate.** A 22-feature multinomial logistic over the experts, initialised at the EM weights
+so it can only improve on the tune half:
+
+$$
+w_k(x) \;=\; \frac{\exp\!\bigl(\theta_k^\top f(x)\bigr)}{\sum_j \exp\!\bigl(\theta_j^\top f(x)\bigr)}
+$$
+
+say: w sub k of x equals e to the theta sub k transpose f of x, over the sum over j of e to the theta sub j transpose f of x
+
+means: the twelve weights are a softmax over experts of a linear function of 22 causal features — depth, document load, decay mass, orders present, position, repeat rate, and the count-attention read's agreement and weight — fitted by Adam with L2 on held-out tune rows.
+
+The gate is the only place in the measured architecture where the mixture depends on the input, and
+its entire measured worth is **0.0024 b/B** (1.3518 → 1.3494): 1% of the available oracle gap.
+
+### 5.4 The stall gate
+
+A post-hoc convex blend toward the base, conditioned on how much more likely the previous token was
+under the document than under the corpus:
+
+$$
+\text{mix}' \;=\; (1-\beta)\,\text{mix} + \beta\, p_0
+\quad\text{when}\quad
+\log_2 \frac{p_{\text{doc}}(y_{t-1})}{p_0(y_{t-1})} \lessgtr \theta
+$$
+
+say: the mix prime equals one minus beta times the mix plus beta times p sub zero, when log base two of p sub doc of y sub t minus one over p sub zero of y sub t is less than or greater than theta
+
+means: when the previous token was far more (or far less) likely under the document than under the corpus, pull the read back toward the corpus by a fixed fraction; `β` and `θ` are searched on the tune rows. It is a two-parameter hedge, not a model.
+
+## 6. What costs what
+
+| stage | per position | per vocabulary row |
+|---|---|---|
+| context fold | `O(order)` = 4 hash probes | — |
+| `reads_view` | `O(order)` = 4 probes | — |
+| nine document reads | 9 hash probes, 1 `exp` per live decay cell | — |
+| twelve `p_k(y)` | `O(1)` each by token id | — |
+| gate | `O(experts · features)` = 264 multiply-adds | — |
+| mix | 12 multiply-adds | — |
+| **total** | **~40 probes, ~300 flops** | **0** |
+
+One vocabulary-wide softmax is 151,646 multiply-adds: 400× the entire measured stack's per-token
+arithmetic. That asymmetry is the architecture's selling point and the reason a neural member was
+such an odd fit — the removed `tilt.rs` carried 1.2M parameters whose readout alone was 8× the
+stack's per-token cost.
+
+Fit: two walks over 1.109B tokens (176 s on 8 vCPU EPYC), a discount derivation, EM on 1.16M tune
+rows, and the optional 231.2M-pair ranking walk. Command wall 3:44. Table 5.126 GB at 9 B/slot over
+231,203,669 pairs; fit RSS 11.3 GiB. No GPU, no gradient, no checkpoint, no float weights except 12.
+
+## 7. The numbers, and the shape of the gap
+
+### 7.1 The four boundaries of the whole system
+
+```mermaid
+flowchart LR
+    A["corpus unigram<br/>2.5168 b/B"] --> B["base expert alone<br/>1.5080"]
+    B --> C["12-expert mixture<br/>1.3518"]
+    C --> D["+ token gate<br/>1.3494"]
+    D --> E["per-token best of 12<br/>oracle 1.1070"]
+    E --> F["unmeasured: a 13th<br/>kind of conditional"]
+    F --> G["target 0.9<br/>33.4% below 1.3518"]
+```
+
+The distances, which are the only three numbers that matter for choosing a paradigm:
+
+| interval | b/B | share of the 1.3518 → 0.9 gap |
+|---|---:|---:|
+| mixture → gate | 0.0024 | 0.9% |
+| gate → oracle (best of 12) | 0.2425 | 87% |
+| oracle → 0.9 | 0.2070 | — beyond any convex weighting of these 12 |
+
+Read that table carefully: **87% of the distance to target is inside the convex hull of the experts
+you already have, and the remaining 13% needs information none of them carries.** Any new paradigm
+must be judged on which of those two it moves.
+
+### 7.2 The order ladder: the last lever that worked, now exhausted
+
+| depth reached | base alone | mixture | gain over base |
+|---|---:|---:|---:|
+| cap 0 (unigram) | 2.8751 | 2.2906 | +0.9388 |
+| cap 1 (bigram) | 1.7604 | 1.5716 | +0.2198 |
+| cap 2 (trigram) | 1.5422 | 1.3938 | +0.0420 |
+| cap 3 (4-gram) | 1.5080 | 1.3518 | 0.0000 |
+
+A fifth level buys 0.0155 unpruned (1.3363) or 0.0063 pruned (1.3455) at 13.2 GB. The ladder's
+fourth step bought 0.042; the fifth buys a third of that at 2.6× the table. The next order is
+smaller again, and the suffix array — the limit of this ladder, order 64 — has never been scored.
+
+### 7.3 Where the bits are
+
+Two cuts of the same 4.62M tokens. The first splits by whether the document has seen the context
+before; the second by how surprised the model is.
+
+| slice | tokens | base b/t | mix b/t | share of bits |
+|---|---:|---:|---:|---:|
+| doc-covered | 2,736,778 (59.2%) | 5.6053 | 4.4037 | 44.6% |
+| novel | 1,883,157 (40.8%) | 7.8623 | 7.9510 | 55.4% |
+
+| surprise threshold | tokens above | bits above |
+|---|---:|---:|
+| ≥ 1 b/t | 86.96% | 98.94% |
+| ≥ 2 | 75.81% | 96.09% |
+| ≥ 4 | 55.92% | 86.05% |
+| ≥ 8 | 29.26% | 59.48% |
+| ≥ 16 | 3.62% | 11.09% |
+
+Two structural readings:
+
+1. **The novel slice is the bits and the mixture makes it worse there.** 7.9510 against the base's
+   7.8623: mixing nine document reads into a corpus read that has no document evidence *costs*
+   0.089 b/t on 41% of tokens. Every expert either helps on documents or is neutral; nothing in the
+   stack transfers to text it has not seen. The 0.9 target requires that slice to fall from 7.95 to
+   3.16 b/t — a **60% cut on unseen text** — with the doc side untouched.
+2. **The stack has no `≥4 b/t` mechanism.** 56% of tokens sit above 4 b/t and carry 86% of the bits;
+   29% sit above 8 b/t and carry 59%. Any lever that only sharpens the already-confident half is
+   capped at 14% of the bits.
+
+## 8. The six things this architecture is, stated so you can attack them
+
+1. **Pointwise, not global.** Every expert is asked only `p(y)` for the token that occurred. There is
+   no joint distribution over tokens, so nothing can reason about a *sequence* under the model —
+   no beam, no lookahead, no consistency constraint.
+2. **Independent, not coupled.** Twelve distributions enter a single-layer convex mix. There is no
+   hierarchy, no inter-expert message passing, and no expert whose input is another expert's read.
+   The 1.1070 oracle is the ceiling of *that* fact, and 87% of the gap lives behind it.
+3. **Stateless across documents.** Nine of twelve experts reset at every boundary. Cross-document
+   information exists only in the corpus fold, which is why the novel slice is bad.
+4. **Identity-keyed, not similarity-keyed.** Every read is a hash probe on a token tuple. A context
+   one token different is a different row with no shared estimate. The only similarity mechanism in
+   the tree (`class_read`, `phase`, `low_rank`) has no arm.
+5. **Bounded by exact memory.** 231M pairs at 9 B/slot = 5.13 GB covers 42% of the uncut 4-gram
+   pairs. The pair budget is the model's one first-order capacity dial and it is worth 0.0141 b/B
+   between 100M pairs (1.3659, 3.75 GB) and 231.2M (1.3518, 5.13 GB) — 2.3× the table for 1% of the
+   score. The table is a lever on bytes, not on bits toward 0.9.
+6. **One learned scalar per expert.** Twelve numbers, or 264 for the gate. Nothing in the measured
+   stack is fitted against the loss except the mixing proportions, and the gate's 22 features move
+   0.0024 b/B — so the *information* the mixer sees is nearly exhausted, and what is left is not a
+   better mixer but a different conditional.
+
+## 9. What a paradigm for this problem has to satisfy
+
+The arithmetic, before any taste:
+
+$$
+\text{bits}_{0.9} = 0.9 \times 20.0\,\text{MB}
+\;\Rightarrow\;
+\frac{27.0 - 18.0}{27.0} = 33.4\%\ \text{cut}
+\qquad
+\text{bits}_{0.7}:\ 48.2\%\ \text{cut}
+$$
+
+say: the bits at the 0.9 target equal 0.9 times 20 megabytes, so the cut is twenty-seven minus eighteen over twenty-seven, which is thirty-three point four percent; the 0.7 target is a forty-eight point two percent cut
+
+means: at 4.33 bytes per token the score is 27.0M bits today and 18.0M is the target, so the model must lose a third of its remaining bits — not a few thousandths.
+
+Three routes exist and they are exhaustive:
+
+| route | what must be true | status |
+|---|---|---|
+| **collect the mixing gap** | an input-dependent mixer beats convex by >0.05 b/B | refuted: gate 0.0024, buckets dead under it, folds add headroom the gate cannot spend (oracle −0.0157, realized +0.0001) |
+| **add information no current expert carries** | a 13th *kind* of conditional, floor 0.207 b/B to reach 0.9 | untested in every case that has a module in the tree |
+| **replace the estimator, not add to it** | a learned model beats 1.3518 as a *model*, with its own fit budget | never attempted at this scale in this repo; the literature puts 0.94–1.11 on enwik8 with 135M–8B pretrained models |
+
+The refuted list is import: it is what makes the second and third routes the only ones left.
+
+- **Reweighting**: per-context discount monotone-worse (1.3526/1.3520/1.3518 for κ=1/4/16); the
+  gate 0.0024; 16 experts gain the *oracle* 0.0157 and the mixture 0.0001.
+- **Conditioning on retrieval/selection**: document partition signal 0.0063 b/B at 48.4M tokens,
+  router at chance (13.5% vs 12.5%), best-leaf oracle is winner's curse (eight content-free leaves
+  give +0.184 of the +0.190).
+- **A learned recurrent member at this budget**: Mamba-3-shaped, 1.2M params, 150K fit tokens →
+  1.5089 alone against the base's 1.5080, mixture +0.0002 the wrong way, ceiling −0.0001. Full-shard
+  fit is 156 h on the box (1,969 tok/s), so the subsample was the only affordable arm.
+- **More order**: 0.0155 for a fifth level, 0.0063 pruned, at 2.6× the table.
+
+And the constraint that produced most of the refutations: a source model that is *nearly a Markov
+chain* has already extracted the local conditional, so any add-on that is a function of the same
+local context is collinear with it. Every failed arm above was a function of the same prefix.
+
+### The untested surface, ranked by what it would tell you
+
+| mechanism | why it is a different kind of conditional | in tree? | bar |
+|---|---|---|---|
+| longest-suffix / ∞-gram | unbounded context, exact counts; the ladder's true limit | `suffix.rs`, generation-only | 0.005 b/B |
+| semantic smoothing over a neighbour index | the first read that pools *different* contexts by similarity | none | 0.005 b/B |
+| elliptic cell + Poisson pool (count attention) | pools the window by a metric, not by identity | `attn.rs`, no arm | 0.005 b/B |
+| ordered event tape | order over the content subsequence, not the surface | `tape.rs`, no arm | 0.005 b/B |
+| sentence-state HMM filter | a latent state that outlives the surface window | `plan.rs`, no arm | 0.005 b/B |
+| log-linear mixer (product, not sum) | sharpens instead of averaging; needs a candidate cut | `kn_residual.rs`, `model` | 0.005 b/B |
+| a fitted estimator on the token stream | replaces 1.3518 rather than adding to it | none; the three learned modules all fit the count tensor | must beat 1.3518 outright |
+
+The bar is the project's own pre-registration: **0.005 b/B against 1.3518 on the 1.109B val split**,
+which is 0.0005 of the 0.9 distance. Every arm above is cheap enough to run; none has run. If you
+want a new paradigm, that table is the inventory of what the architecture has not yet *asked*, and
+the six structural facts in §8 are the reasons each one would be a genuinely new question rather
+than a ninth smoothing of the same document bag.
+
+One caution from the literature screen (`2026-12-04-count-learners.md`): 1.35 is
+classical-compression territory and 0.9 is the pretrained-neural-compression frontier — 0.939 is
+SmolLM2-135M with context mixing, 1.11 is an RWKV-169M. No backbone-free count model in that screen
+reports below 1.35. If the target is 0.9, the fourth column above (a fitted estimator, ~135M
+parameters, GPU pretrain, phone inference) is the only row in the table with an existence proof
+behind it, and it is a different project from this one.
+
+## What this note does not cover
+
+- No new measurement. Every number is a citation to a log in `bench/runs/bank/`; the twelve-expert
+  rows are `2026-12-04-gain/cut4-count-231m.log`, the gate row `2026-12-05-tournament/a4-gate.log`,
+  the sixteen-expert row `a6-many-gate.log`, the removed member `c1-mamba3.log`.
+- The rough complexity table in §6 is `model`, counted from the source by eye; only the command wall
+  (3:44) and the table size (5.126 GB) are measured.
+- Nine of the ten "in the tree" modules in §4.5 have no b/B row, so nothing here says they would
+  help — only that they are compiled, tested in places, and never scored.
+- The 0.9 and 0.7 targets are `GOAL.md` research targets for this line, not product rows. This note
+  changes no GOAL number and claims no criterion.
+
