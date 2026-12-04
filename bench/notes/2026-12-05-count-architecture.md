@@ -344,12 +344,24 @@ The distances, which are the only three numbers that matter for choosing a parad
 The split is **54 / 46**, not the 87 that an earlier draft of this note printed. Two things follow,
 and the second is the one that matters:
 
-1. **The oracle bounds every row read, not only convex mixes.** Any predictor that sees the twelve
-   values `(p_1(y), …, p_12(y))` at one token and returns one scalar is a weighted power mean of
-   them, and a power mean is at most the maximum, so its bits are at least the oracle's. That covers
-   the convex mixture, the log-linear pool `p ∝ Π p_k^{w_k}/Z`, the gate, buckets, stacking, and any
-   net that eats the row. **No mixer design can pass 1.1070**; the only way below it is a number in
-   the row that is not a function of the other twelve.
+1. **The oracle bounds every row read, not only convex mixes.** Take any predictor that turns the
+   twelve values at one token into one number, write its output as a weighted power mean, and the
+   bound is immediate:
+
+$$
+\text{bits}_{\text{row}} \;=\; -\log_2 P_r\bigl(p_1(y), \dots, p_{12}(y)\bigr)
+\;\ge\; -\log_2 \max_k p_k(y),
+\qquad P_r = \Bigl(\sum_k w_k\, p_k(y)^{r}\Bigr)^{1/r}
+$$
+
+say: bits of the row equals minus log base two of P sub r applied to p sub one of y through p sub twelve of y, which is at least minus log base two of the maximum over k of p sub k of y, where P sub r is the sum over k of w sub k times p sub k of y to the r, all to one over r
+
+means: the code length of any predictor that reads the twelve expert values and returns one scalar is a weighted power mean of them at some exponent r, and a power mean never exceeds the largest input, so the predictor can never be shorter than the best single expert — the oracle is its floor.
+
+That covers the convex mixture (`r = 1`), the log-linear pool (`r → 0`, the geometric mean at
+`p ∝ Π p_k^{w_k}/Z`), the arithmetic-to-geometric interpolation on `β`, the gate, buckets, stacking,
+and any net that eats the row. **No mixer design can pass 1.1070**; the only way below it is a
+number in the row that is not a function of the other twelve.
 2. **The 0.2424 is an upper bound dominated by selection noise, not available capacity.** The oracle
    takes a maximum over twelve estimates, so it gains from noise alone. Two measurements say how
    much:
