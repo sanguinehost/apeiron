@@ -580,6 +580,80 @@ This test has never been run. It uses artifacts already on disk and needs no new
 cheapest thing on this list, and it is the one that would settle "is 1.3518 the floor of this
 family" before another member is built against it.
 
+## 12. Uncapping the mixer: two different acts, one of them bounded
+
+"Uncap the mixer" is two proposals with different ceilings, and conflating them is what makes the
+question look already answered by §7.1.
+
+### 12.1 Per-context weights (does not escape the bound)
+
+Make the mixture weights depend on the context instead of on 22 features:
+
+$$
+p(y \mid x) \;=\; \sum_{z=1}^{d} a_z(x)\, v_z[y],
+\qquad a(x) \;=\; \operatorname{softmax}_z\Bigl(\log \lambda_z + \sum_{j=0}^{k-1} \log u_j\bigl[z, x_{t-1-j}\bigr]\Bigr)
+$$
+
+say: p of y given x equals the sum over z from one to d of a sub z of x times v sub z of y, where a of x is the softmax over z of log lambda sub z plus the sum over j from zero to k minus one of log u sub j of z and x sub t minus one minus j
+
+means: each candidate token gets a mixture of `d` learned output distributions, and the mixing proportions are chosen by the context through one factor per history position; every factor is a probability vector, so the read is a distribution with no partition function to compute.
+
+This is the operator in `count_softmax.rs`, and it is **built, fitted, and thrown away**:
+`fit_factors` fits it behind `--soft`, prints the EM loss, and `factor.rs:369` returns
+`Factors { low_rank }` — the fitted model never reaches the mixture. There is no `--count-softmax`
+expert, so the operator has no b/B row. That is a missing wire, not a missing idea.
+
+Its size at the defaults (`soft_d = 48`, `kn_order = 4`):
+
+$$
+\text{params} \;=\; k V d + V d + d \;=\; 3 \cdot 151{,}646 \cdot 48 + 151{,}646 \cdot 48 + 48 \;=\; 29{,}116{,}080
+$$
+
+say: params equals k times V times d plus V times d plus d, which is three times one five one six four six times forty eight plus one five one six four six times forty eight plus forty eight, which is twenty nine million one hundred sixteen thousand and eighty
+
+means: the position factors, the output factor and the mixture weights together are 29.1M f32, 116.5 MB — six times smaller than the count table, fitted by EM in a 55 s budget over 8M cells, with no step size and no gradient.
+
+Feasibility check against the obvious naive reading: a mixture of multinomials with **one component
+per count cell** is `10.3M contexts × 151,646` = 1.56×10¹² entries and is ruled out by arithmetic, not
+taste. The rank-`d` factorisation is what makes the same operator 29M. Any "fully unconstrained
+mixer" proposal has to name its rank.
+
+As a **thirteenth expert** in the convex mix it is bounded by the same §7.1 rule as the other twelve.
+It is still worth fitting first, because it is the only member whose weights are a function of the
+*context* rather than of a single table row, and because it costs 55 s to find out.
+
+### 12.2 Per-candidate weights (the one that escapes the bound)
+
+The bound in §7.1 compares, at the target token, one number per expert. It says nothing about a
+predictor whose weights are a function of the candidate, because then the normaliser couples the
+candidates:
+
+$$
+p(y \mid x) \;=\; \frac{P_{r(y)}\bigl(p_1(y), \dots, p_m(y)\bigr)}{Z(x)},
+\qquad Z(x) \;=\; \sum_{y'} P_{r(y')}\bigl(p_1(y'), \dots, p_m(y')\bigr)
+$$
+
+say: p of y given x equals P sub r of y applied to p sub one of y through p sub m of y, over Z of x, where Z of x is the sum over y prime of P sub r of y prime applied to p sub one of y prime through p sub m of y prime
+
+means: if each candidate gets its own exponent and weights and the result is renormalised over candidates, the code length of the observed token can fall below the best single expert, because a sharpening that raises the target also raises the rest and the ratio is what survives — the coupling through Z is the whole difference between a mixture and a model.
+
+This is the only mixer change that §7.1 does not rule out, and **nothing in the tree does it**: every
+read in the stack is fitted on the target token alone, with no candidate set and no normaliser to
+train. The cheapest concrete form is a reranker over the top-`K` candidates of the KN row, with
+features of `(candidate, context)` and a log-linear weight, fitted by the same alternating scheme the
+tree already uses for `kn_residual`. Cost: `O(K · d)` per position against `O(V · d)` for a full
+row, with `K` in the tens.
+
+### 12.3 Order of work
+
+1. Wire the fitted `CountSoftmax` into `Factors` and give it an expert slot (`--count-softmax`), so
+   the operator finally has a b/B row. Five sites: `factor.rs`'s return, the `experts` count and the
+   `names` chain in `convex.rs`, and the read in `mixture.rs`'s two passes. Bar 0.005 b/B.
+2. If it clears, it is new information and it also lowers the oracle; if it does not, the operator is
+   refuted on measurement rather than on absence.
+3. Build the per-candidate reranker over the top-`K` cut, which is the only construction here that
+   can pass 1.1070 at all. It needs a candidate set the stack has never materialised.
+
 ## What this note does not cover
 
 - No new measurement. Every number is a citation to a log in `bench/runs/bank/`; the twelve-expert
@@ -591,4 +665,6 @@ family" before another member is built against it.
   help — only that they are compiled, tested in places, and never scored.
 - The 0.9 and 0.7 targets are `GOAL.md` research targets for this line, not product rows. This note
   changes no GOAL number and claims no criterion.
+- §12's parameter and memory counts are computed from `CountSoftmax::params` and the flag defaults;
+  no `--soft` fit has been run at these settings for this note.
 
