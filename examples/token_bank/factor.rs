@@ -122,41 +122,100 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
         let mut cells = Vec::with_capacity(capacity);
         let mut seen = 0usize;
         let mut read_ctx = KnContext::default();
-        kn.for_each_count(depth, |context, successor, count, total| {
-            let index = seen;
-            seen += 1;
-            if !index.is_multiple_of(stride) || (cell_budget != 0 && cells.len() >= cell_budget) {
-                return;
-            }
-            let mut packed = 0u64;
-            for &token in context {
-                packed = packed << bits | u64::from(token);
-            }
-            // The softmax fit reads the counts; only the ALS target needs the KN read.
-            let target = if low_rank_flag {
-                read_ctx.reset();
+        let decoded = kn
+            .for_each_count(depth, |context, successor, count, total| {
+                let index = seen;
+                seen += 1;
+                if !index.is_multiple_of(stride) || (cell_budget != 0 && cells.len() >= cell_budget)
+                {
+                    return;
+                }
+                let mut packed = 0u64;
                 for &token in context {
-                    read_ctx.advance(token, kn_order, vocab);
+                    packed = packed << bits | u64::from(token);
                 }
-                match kn.read_at(&read_ctx, successor) {
-                    Some(probability) => probability.ln() as f32,
-                    None => return,
-                }
+                // The softmax fit reads the counts; only the ALS target needs the KN read.
+                let target = if low_rank_flag {
+                    read_ctx.reset();
+                    for &token in context {
+                        read_ctx.advance(token, kn_order, vocab);
+                    }
+                    match kn.read_at(&read_ctx, successor) {
+                        Some(probability) => probability.ln() as f32,
+                        None => return,
+                    }
+                } else {
+                    0.0
+                };
+                cells.push(CountCell {
+                    context: packed,
+                    successor,
+                    count,
+                    total,
+                    target,
+                });
+            })
+            .is_some();
+        if decoded {
+            println!("factor cells: {} of {nnz} (stride {stride})", cells.len());
+        } else {
+            // An order whose packed width exceeds `u64` keys its levels by a rolling hash, and a hash
+            // cannot be inverted into the context the factorized models read. Re-enumerate the same
+            // quantity from the stream: the tensor is a count of `(context, successor)` over the fit
+            // shard, so a walk keeps the first `cell_budget` distinct pairs in a different sampling
+            // order than the table's.
+            //
+            // `O(fit tokens)` time, `O(cell_budget)` space. The kept rows are sorted, because a
+            // `HashMap` iteration order is not reproducible and the fit must be.
+            let cap = if cell_budget == 0 {
+                usize::MAX
             } else {
-                0.0
+                cell_budget
             };
-            cells.push(CountCell {
-                context: packed,
-                successor,
-                count,
-                total,
-                target,
-            });
-        })
-        .ok_or("the factorized expert needs an exact packed count table")?;
+            let mut rows: std::collections::HashMap<(u64, u32), u32> =
+                std::collections::HashMap::new();
+            for doc in fit_docs {
+                for position in depth..doc.len() {
+                    let mut packed = 0u64;
+                    for &token in &doc[position - depth..position] {
+                        packed = packed << bits | u64::from(token);
+                    }
+                    let key = (packed, doc[position]);
+                    if rows.len() >= cap && !rows.contains_key(&key) {
+                        continue;
+                    }
+                    let slot = rows.entry(key).or_insert(0);
+                    *slot = slot.saturating_add(1);
+                }
+            }
+            // A context's total is its kept mass, so `count / total` is the conditional of the kept
+            // set exactly: a truncated context is truncated on both sides of the ratio.
+            let mut totals: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
+            for (&(context, _), &count) in &rows {
+                let slot = totals.entry(context).or_insert(0);
+                *slot = slot.saturating_add(count);
+            }
+            let mut ordered: Vec<((u64, u32), u32)> = rows.into_iter().collect();
+            ordered.sort_unstable();
+            cells.clear();
+            cells.reserve(ordered.len());
+            for ((context, successor), count) in ordered {
+                cells.push(CountCell {
+                    context,
+                    successor,
+                    count,
+                    total: totals.get(&context).copied().unwrap_or(count),
+                    target: 0.0,
+                });
+            }
+            println!(
+                "factor cells: {} over {} contexts from the stream (hashed fold, depth {depth})",
+                cells.len(),
+                totals.len()
+            );
+        }
         println!(
-            "factor cells: {} of {nnz} (stride {stride}), {:.1}s",
-            cells.len(),
+            "factor cells: {:.1}s",
             cells_started.elapsed().as_secs_f64()
         );
         cells
