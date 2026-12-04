@@ -334,15 +334,43 @@ flowchart LR
 
 The distances, which are the only three numbers that matter for choosing a paradigm:
 
-| interval | b/B | share of the 1.3518 → 0.9 gap |
-|---|---:|---:|
-| mixture → gate | 0.0024 | 0.9% |
-| gate → oracle (best of 12) | 0.2425 | 87% |
-| oracle → 0.9 | 0.2070 | — beyond any convex weighting of these 12 |
+| interval | b/B | bits/token | share of the 1.3518 → 0.9 gap |
+|---|---:|---:|---:|
+| mixture → gate | 0.0024 | 0.010 | 0.5% |
+| gate → oracle (the row-read ceiling) | 0.2424 | 1.050 | 53.6% |
+| oracle → 0.9 | 0.2070 | 0.896 | 45.8% |
+| **total** | **0.4518** | **1.956** | **100%** |
 
-Read that table carefully: **87% of the distance to target is inside the convex hull of the experts
-you already have, and the remaining 13% needs information none of them carries.** Any new paradigm
-must be judged on which of those two it moves.
+The split is **54 / 46**, not the 87 that an earlier draft of this note printed. Two things follow,
+and the second is the one that matters:
+
+1. **The oracle bounds every row read, not only convex mixes.** Any predictor that sees the twelve
+   values `(p_1(y), …, p_12(y))` at one token and returns one scalar is a weighted power mean of
+   them, and a power mean is at most the maximum, so its bits are at least the oracle's. That covers
+   the convex mixture, the log-linear pool `p ∝ Π p_k^{w_k}/Z`, the gate, buckets, stacking, and any
+   net that eats the row. **No mixer design can pass 1.1070**; the only way below it is a number in
+   the row that is not a function of the other twelve.
+2. **The 0.2424 is an upper bound dominated by selection noise, not available capacity.** The oracle
+   takes a maximum over twelve estimates, so it gains from noise alone. Two measurements say how
+   much:
+
+| evidence | oracle movement | realized movement | collected |
+|---|---:|---:|---:|
+| 12 → 16 experts, same gate over both | −0.0157 | −0.0001 | 0.6% |
+| eight **content-free** leaves vs the best-leaf oracle | +0.1906 | +0.1842 reproducible without content | 96.6% |
+| 22-feature gate on 12 experts | — | 0.0024 | 20% |
+
+The `a6` row is the direct measurement on this architecture: four extra experts bought 0.0157 of
+oracle headroom and the fitted gate spent 0.0001 of it. At that collection rate the whole 0.2424 is
+worth 0.0015 b/B. The partition control says the same from another construction: 96.6% of a
+best-of-k oracle gain is reproduced by folds that contain no content at all. If ~95% of an oracle
+headroom is noise, the information inside the hull is **≤ 0.012 b/B (2.7% of the gap), and the gate
+already holds 0.0024 of it.**
+
+So the honest reading of "inside the experts" is not "54% of the target sits in the mixture you have
+not tuned yet". It is: **54% is the absolute ceiling of the entire row-read family, the measured rate
+of collecting it is 0.6-20% of a budget that is itself mostly noise, and 46% needs information that
+does not exist anywhere in the stack.**
 
 ### 7.2 The order ladder: the last lever that worked, now exhausted
 
@@ -393,7 +421,8 @@ Two structural readings:
    no beam, no lookahead, no consistency constraint.
 2. **Independent, not coupled.** Twelve distributions enter a single-layer convex mix. There is no
    hierarchy, no inter-expert message passing, and no expert whose input is another expert's read.
-   The 1.1070 oracle is the ceiling of *that* fact, and 87% of the gap lives behind it.
+   The 1.1070 oracle is the ceiling of that fact — and, since a power mean is bounded by a maximum,
+   of every other row read too.
 3. **Stateless across documents.** Nine of twelve experts reset at every boundary. Cross-document
    information exists only in the corpus fold, which is why the novel slice is bad.
 4. **Identity-keyed, not similarity-keyed.** Every read is a hash probe on a token tuple. A context
@@ -429,8 +458,8 @@ Three routes exist and they are exhaustive:
 | route | what must be true | status |
 |---|---|---|
 | **collect the mixing gap** | an input-dependent mixer beats convex by >0.05 b/B | refuted: gate 0.0024, buckets dead under it, folds add headroom the gate cannot spend (oracle −0.0157, realized +0.0001) |
-| **add information no current expert carries** | a 13th *kind* of conditional, floor 0.207 b/B to reach 0.9 | untested in every case that has a module in the tree |
-| **replace the estimator, not add to it** | a learned model beats 1.3518 as a *model*, with its own fit budget | never attempted at this scale in this repo; the literature puts 0.94–1.11 on enwik8 with 135M–8B pretrained models |
+| **add information no current expert carries** | a 13th *kind* of conditional worth ≥0.896 b/t, so the 13-expert oracle falls to 0.9 | untested in every case that has a module in the tree |
+| **replace the estimator, not add to it** | a model that beats 1.3518 outright, with its own fit budget | no learned expert in this repo has a b/B row at all |
 
 The refuted list is import: it is what makes the second and third routes the only ones left.
 
@@ -444,9 +473,15 @@ The refuted list is import: it is what makes the second and third routes the onl
   fit is 156 h on the box (1,969 tok/s), so the subsample was the only affordable arm.
 - **More order**: 0.0155 for a fifth level, 0.0063 pruned, at 2.6× the table.
 
-And the constraint that produced most of the refutations: a source model that is *nearly a Markov
-chain* has already extracted the local conditional, so any add-on that is a function of the same
-local context is collinear with it. Every failed arm above was a function of the same prefix.
+Two calibrations of that 0.896 b/t, because it is the only number that decides a candidate:
+
+- **It is 1.33× the entire document tier.** The nine document experts move the doc-covered slice
+  from 5.6053 to 4.4037 b/t on 59.24% of tokens, worth **0.712 b/t** gross, **0.676 b/t** net of the
+  0.036 they lose on the novel slice. The new information must beat everything a per-document table
+  can extract, and it has to do it where the document table is worth nothing.
+- **It has to land on the novel side.** With the doc slice frozen at 2.61 b/t of the 5.85 total, the
+  novel slice must fall from 7.951 to 3.16 b/t: a 60% cut on 41% of tokens, because the doc side
+  cannot contribute a negative share.
 
 ### The untested surface, ranked by what it would tell you
 
@@ -460,18 +495,12 @@ local context is collinear with it. Every failed arm above was a function of the
 | log-linear mixer (product, not sum) | sharpens instead of averaging; needs a candidate cut | `kn_residual.rs`, `model` | 0.005 b/B |
 | a fitted estimator on the token stream | replaces 1.3518 rather than adding to it | none; the three learned modules all fit the count tensor | must beat 1.3518 outright |
 
-The bar is the project's own pre-registration: **0.005 b/B against 1.3518 on the 1.109B val split**,
-which is 0.0005 of the 0.9 distance. Every arm above is cheap enough to run; none has run. If you
-want a new paradigm, that table is the inventory of what the architecture has not yet *asked*, and
-the six structural facts in §8 are the reasons each one would be a genuinely new question rather
-than a ninth smoothing of the same document bag.
+## 10. The bar, stated once
 
-One caution from the literature screen (`2026-12-04-count-learners.md`): 1.35 is
-classical-compression territory and 0.9 is the pretrained-neural-compression frontier — 0.939 is
-SmolLM2-135M with context mixing, 1.11 is an RWKV-169M. No backbone-free count model in that screen
-reports below 1.35. If the target is 0.9, the fourth column above (a fitted estimator, ~135M
-parameters, GPU pretrain, phone inference) is the only row in the table with an existence proof
-behind it, and it is a different project from this one.
+The pre-registration for every arm above is **0.005 b/B against 1.3518 on the 1.109B `val40`
+split**. That is 0.0005 b/B per 0.1 of the 0.9 distance, i.e. **0.51% of the gap**, or 0.022 b/t.
+An arm that returns less than that has not been distinguished from the noise the stack already
+sits in: the gate's own 0.0024 is inside the 0.005 bar and is reported as such.
 
 ## What this note does not cover
 
