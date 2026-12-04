@@ -56,6 +56,10 @@ pub(crate) struct FactorArgs<'a> {
 /// The fitted experts the mixture pass reads.
 pub(crate) struct Factors {
     pub(crate) low_rank: Option<LowRank>,
+    /// The count softmax is fitted from the order-`k` count tensor and is the only member whose
+    /// mixing proportions are a function of the *context*. It reaches the mixture when the caller
+    /// opens a slot for it; `--soft` alone is the fit and its probe.
+    pub(crate) count_softmax: Option<CountSoftmax>,
 }
 
 /// Run every requested factorized fit and its probe. Returns `None` when a probe fired and the
@@ -366,5 +370,8 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
         return Ok(None);
     }
 
-    Ok(Some(Factors { low_rank }))
+    Ok(Some(Factors {
+        low_rank,
+        count_softmax,
+    }))
 }

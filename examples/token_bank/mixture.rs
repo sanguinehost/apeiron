@@ -151,6 +151,9 @@ pub(crate) fn convex_chunk(
     // so each costs its own kernel evaluation and nothing else.
     attn: &[CountAttn],
     low: Option<&LowRank>,
+    // The count softmax: mixing proportions a function of the context, fitted on the count
+    // tensor. `O(k·d)` per read, because its components are already distributions.
+    soft: Option<&CountSoftmax>,
     long_candidates: Option<usize>,
     story: Option<&StoryView<'_>>,
     weights: &[[f64; MAX_EXPERTS]],
@@ -178,7 +181,8 @@ pub(crate) fn convex_chunk(
     let reverse_index = class_index + usize::from(class.is_some());
     let attn_index = reverse_index + usize::from(reverse.is_some());
     let low_index = attn_index + attn.len();
-    let long_index = low_index + usize::from(low.is_some());
+    let soft_index = low_index + usize::from(low.is_some());
+    let long_index = soft_index + usize::from(soft.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
     let story_index = tape_index + usize::from(tape.is_some());
@@ -189,6 +193,8 @@ pub(crate) fn convex_chunk(
     let mut attn_slots: Vec<Option<AttnRead>> = attn.iter().map(|_| None).collect();
     let mut low_logits = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    let mut soft_h = vec![0.0f32; soft.map_or(0, |model| model.d)];
+    let mut soft_a = vec![0.0f32; soft.map_or(0, |model| model.d)];
     let mut story_tilt = vec![0.0f64; kn.vocab() as usize];
     // The doc phase: which of the last eight tokens the document had already seen. `seen_rate`
     // carries the rate, so the gate reads a causal per-document state, not the token being read.
@@ -385,6 +391,15 @@ pub(crate) fn convex_chunk(
                         .prob_with(&doc[..position], y, &mut low_logits, &mut low_s)
                         .unwrap_or(p0);
                     present[low_index] = true;
+                }
+            }
+            if let Some(model) = soft {
+                match model.prob_with(&doc[..position], y, &mut soft_h, &mut soft_a) {
+                    Some(held) => {
+                        p[soft_index] = held;
+                        present[soft_index] = true;
+                    }
+                    None => p[soft_index] = p0,
                 }
             }
             if long_candidates.is_some() {
@@ -602,6 +617,9 @@ pub(crate) fn generate_chunk(
     // The count-attention experts; the first owns the copy path and the step probe.
     attn: &[CountAttn],
     low: Option<&LowRank>,
+    // The count softmax: mixing proportions a function of the context, fitted on the count
+    // tensor. `O(k·d)` per read, because its components are already distributions.
+    soft: Option<&CountSoftmax>,
     long_candidates: Option<usize>,
     session: Option<&[u32]>,
     turns: Option<&TurnTable>,
@@ -666,7 +684,8 @@ pub(crate) fn generate_chunk(
     let reverse_index = class_index + usize::from(class.is_some());
     let attn_index = reverse_index + usize::from(reverse.is_some());
     let low_index = attn_index + attn.len();
-    let long_index = low_index + usize::from(low.is_some());
+    let soft_index = low_index + usize::from(low.is_some());
+    let long_index = soft_index + usize::from(soft.is_some());
     let plan_index = long_index + usize::from(long_candidates.is_some());
     let tape_index = plan_index + usize::from(plan.is_some());
     let story_index = tape_index + usize::from(tape.is_some());
@@ -675,7 +694,10 @@ pub(crate) fn generate_chunk(
     let mut attn_profile: Vec<(u32, f64)> = Vec::new();
     let mut attn_slots: Vec<Option<AttnRead>> = attn.iter().map(|_| None).collect();
     let mut low_probs = vec![0.0f32; kn.vocab() as usize];
+    let mut soft_probs = vec![0.0f32; kn.vocab() as usize];
     let mut low_s = vec![0.0f32; low.map_or(0, |model| model.d)];
+    let mut soft_h = vec![0.0f32; soft.map_or(0, |model| model.d)];
+    let mut soft_a = vec![0.0f32; soft.map_or(0, |model| model.d)];
     let mut content_tilt = vec![0.0f64; vocab as usize];
     let mut long_head = long_candidates.map(LongHead::new);
     let mut doc = prompt.to_vec();
@@ -1031,6 +1053,9 @@ pub(crate) fn generate_chunk(
         if let Some(model) = low {
             model.distribution(&doc, &mut low_probs, &mut low_s);
         }
+        if let Some(model) = soft {
+            model.distribution(&doc, &mut soft_probs, &mut soft_h, &mut soft_a);
+        }
         let long_read = long_head
             .as_ref()
             .and_then(|head| head.read(&doc, doc.len()));
@@ -1252,6 +1277,9 @@ pub(crate) fn generate_chunk(
             }
             if low.is_some() {
                 p[low_index] = f64::from(low_probs[y as usize]);
+            }
+            if soft.is_some() {
+                p[soft_index] = f64::from(soft_probs[y as usize]);
             }
             if long_candidates.is_some() {
                 p[long_index] = match &long_read {
@@ -1651,6 +1679,9 @@ pub(crate) fn convex_pass(
     reverse: Option<(&[f64], &[f64])>,
     attn: &[CountAttn],
     low: Option<&LowRank>,
+    // The count softmax: mixing proportions a function of the context, fitted on the count
+    // tensor. `O(k·d)` per read, because its components are already distributions.
+    soft: Option<&CountSoftmax>,
     long_candidates: Option<usize>,
     story: Option<&StoryView<'_>>,
     weights: &[[f64; MAX_EXPERTS]],
@@ -1690,6 +1721,7 @@ pub(crate) fn convex_pass(
                         reverse,
                         attn,
                         low,
+                        soft,
                         long_candidates,
                         story,
                         weights,

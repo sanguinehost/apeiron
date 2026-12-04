@@ -626,6 +626,29 @@ mod tests {
     }
 
     #[test]
+    fn the_row_and_the_point_read_agree() {
+        // The mixture's two passes read one candidate at a time (`prob_with`) and generation reads
+        // the whole row (`distribution`). A disagreement between them is a score the generator
+        // cannot produce, so they are held to the same value.
+        let mut model = CountSoftmax::new(8, 2, 4, 42).unwrap();
+        let base: Vec<f32> = (0..8).map(|y| (y as f32 + 1.0) / 36.0).collect();
+        assert!(model.set_base(&base));
+        let context = [3, 1, 4, 1, 5, 7, 2, 6];
+        let mut row = vec![0.0f32; 8];
+        let mut h = vec![0.0f32; model.d];
+        let mut a = vec![0.0f32; model.d];
+        assert!(model.distribution(&context, &mut row, &mut h, &mut a));
+        for y in 0..8u32 {
+            let point = model.prob_with(&context, y, &mut h, &mut a).unwrap();
+            assert!(
+                (point - f64::from(row[y as usize])).abs() < 1e-6,
+                "y {y}: point {point} row {}",
+                row[y as usize]
+            );
+        }
+    }
+
+    #[test]
     fn parameter_count_matches_the_formula() {
         let model = CountSoftmax::new(17, 3, 5, 1).unwrap();
         assert_eq!(model.params(), 3 * 17 * 5 + 17 * 5 + 5 + 17);
