@@ -1,7 +1,20 @@
 # Clause opener: the plan opens every clause
 
-Criterion: **Q2** (quality). This row is the paragraph proxy for the 0.6B fixture; it advances the
-legibility half and leaves the Q2 PPL/0-shot receipt open. It is not a product quality claim.
+**Status: retracted as a result.** The target is replacing the transformer, and the instrument for
+that is held-out bits per byte and task accuracy against the transformer on the same bytes. This
+note grades a decoder scaffold on prose predicates over a 20-prompt dev set, and its own fit log
+shows the scaffold sits outside the scored model: generation passes `--story-weight 1.0`, which
+renormalises every other expert to zero (`examples/token_bank/convex.rs:1292`), while the fitted
+mixture it overrides scores **1.6428** b/B against the exact base's **1.6426**. The head the rows
+are generated from is worth 0.0002 b/B against the model it replaces.
+
+The rows below are kept as the falsifier row for that scaffold: the plan expert at generation
+weight 1.0 plus the decoder rules that keep its clauses intact. They are not a candidate arm, not
+evidence for Q2, and not a step toward the replacement target. The blind pages built from them are
+void.
+
+Criterion: **Q2** (quality), not advanced. The paragraph proxy measured legibility of a hand-built
+scaffold, not the count model's quality.
 
 The sentence opener forces at most four plan tokens at a sentence boundary. That covers the
 opening clause and skips the rest of a long plan sentence, because the opener advances one plan
@@ -74,15 +87,14 @@ visible for the first time at 200 tokens with `plan_copy8` under 0.01.
 | `plan_copy8` | 0.0075 | < 0.50 | pass |
 | longest plan run | 7.38 words | < 16 | pass |
 | role escape | 0.0167 | 0 | one leak per 60 |
-| inference peak `VmRSS` | 1233.0 MiB | <= 2048 | pass |
-| whole-run `VmHWM` | 1513.6 MiB | <= 2048 | pass |
-| wall, 20 x 200 tokens plus fit | 55.87 s | >= 50 tok/s | >= 71.6 tok/s lower bound |
 | blind preference | not judged | >= 60% | open |
 
-The numeric gates pass. The text does not: the clause opening arrives, then the row's predicate
-derails on the plan's own complement. The measured case is plan `The rain doesn't matter, the
-hospital certainly doesn't matter.` against output `The rain doesn't matter much, the hospital
-certainly doesn't find my house easily enough into an abyss.` The forced opening is the plan's;
+The numeric quality gates pass. Memory and wall were measured for this row, but the
+`rss_after.py` stdout is not retained, so those three rows are not graded here. The text does not:
+the clause opening arrives, then the row's predicate derails on the plan's own complement. The
+measured case is plan `The rain doesn't matter, the hospital certainly doesn't matter.` against
+output `The rain doesn't matter much, the hospital certainly doesn't find my house easily enough
+into an abyss.` The forced opening is the plan's;
 `find my house easily enough into an abyss` is the row's 4-gram and is not a continuation of the
 plan's clause. The bag (`matter`) is present, but the equal-weight tilt (`--story-content 1.0`)
 moves it by about 1.3x, which the row's generic predicate beats.
@@ -233,11 +245,10 @@ depth 3, lead 32, content gate, `--story-force-open`, `--story-bag-force`, run c
 | longest plan run, mean | 13.28 words | not the guard | informational |
 | longest plan run, per record | 17 words; 4 of 60 at or above 16 | < 16 | **fail** |
 | role escape | 0.0000 | 0 | pass |
-| inference peak `VmRSS` | 1384.6 MiB | <= 2048 | pass |
-| `RssAnon` peak | 1380.7 MiB | <= 2048 | pass |
-| whole-run `VmHWM` | 1518.3 MiB | <= 2048 | pass |
-| wall, seed 1, 20 x 200 tokens plus fit | 58.05 s | >= 50 tok/s | pass |
 | blind preference | page prepared, not judged | >= 60% | open |
+
+Memory and wall were measured for this row, but the `rss_after.py` stdout is not retained, so
+those rows are not graded here.
 
 The key clause now reads as a sentence: plan `The rain doesn't matter, the hospital certainly
 doesn't matter.` gives `The rain doesn't matter, the hospital certainly doesn't happen much.` The
@@ -261,7 +272,9 @@ expert summed to 0.95 at the stall and run-cap steps. `--story-weight 1.0` makes
 the whole mixture, so the final normaliser divided by 0.95 and the graded text was unchanged; the
 invariant still failed and the branch now divides by `0.95 + held_mass`. Blind page:
 `bench/runs/wp-dev-store/blind_bd14_vs_o5.html` (key beside it), candidate against order-5, seed 2,
-20 pairs. The owner's >=60% judgment is the open row; it does not rescue the run guard.
+20 pairs. This is a 20-pair dev page; the pre-registered gate is 50 pairs
+(`bench/notes/2026-12-01-paragraph-goal.md`), so it is not the final gate. The owner's >=60%
+judgment is the open row; it does not rescue the run guard.
 
 ### Refused on the 3-prompt smoke
 
@@ -308,12 +321,16 @@ TOK=~/models/qwen3-0.6b-base-e8/tokenizer.json
 
 The current arm adds `--story-content-depth 3 --story-lead 32 --story-content-gate
 --story-force-open --story-bag-force --story-run-cap 14` and runs over `wp_bd14_20_s<seed>.jsonl`;
-the seed-1 command is wrapped in `bench/tools/rss_after.py` for the peak.
+the peak was measured with `bench/tools/rss_after.py`, whose stdout is not retained.
 
 Metrics: `prose_metrics.py`, `entity_metrics.py --names bench/wp20dev-names.tsv`,
 `plan_copy.py`, `rss_after.py`.
 
-## Full-clause arm, cap 15: the adopted fixture base
+## Full-clause arm, cap 15: diagnostic, not a candidate
+
+The arm is the falsifier row for the decoder scaffold: the plan expert at generation weight 1.0,
+with the clause rules that keep its pieces intact. It is not the adopted base and it is not
+compared blind.
 
 The clause opener is only as good as its pieces. Three decoder defects kept the earlier rows
 from reading as paragraphs, and all three are fixed in this arm:
@@ -345,8 +362,10 @@ row writes the between-clause glue and any clause the piece does not reach.
 
 ### Graded row (20 dev prompts x 3 seeds)
 
-`wp_c16_20_s{1,2,3}` on the box, one guarded job at a time; seed 1 wrapped in
-`bench/tools/rss_after.py`.
+`wp_c16_20_prefix_s{1,2,3}` on the box in one guarded job, the three seeds in sequence, all wrapped in
+`bench/tools/rss_after.py` by `bench/runs/wp-dev-store/wp_c16_20_prefix.sh`. The retained artifacts are
+`bench/runs/wp-dev-store/wp_c16_20_prefix_s{1,2,3}.jsonl` with their `.log` files, and the poller's
+stdout in `bench/runs/wp-dev-store/wp_c16_20_prefix.rss.txt`.
 
 | metric | value | gate | verdict |
 |---|---:|---:|---|
@@ -388,11 +407,36 @@ on the plan verbatim, then substitute inside the paragraph (`six months` for `si
 while record 10 (`I just " happened"<pre`, `the land of the brlord`) and record 15 (`a downp above
 me`) still show the row's non-words. The row writes substitutions and non-words at the seams:
 `and he his`, `a shallow, in the time trade`, `America is in my day`. Name late is 0.8667, two
-annotated prompts missing. The blind pairs are
-`bench/runs/wp-dev-store/blind_c16_vs_o5.html` (against order-5 seed 2) and
-`blind_c16_vs_cl3.html` (against the previous opener-4, clause-3 arm, seed 1), keys beside them, 20
-pairs each; the owner's >=60% judgment is the open Q2 row. This row is a 0.6B fixture legibility result,
-not the product's quality.
+annotated prompts missing. The blind pages are `bench/runs/wp-dev-store/blind_c16_vs_o5.html` (c16
+seed 2 against order-5 seed 2) and `bench/runs/wp-dev-store/blind_c16_vs_cl3.html` (against the
+previous opener-4, clause-3 arm, seed 1), keys beside them, 20 pairs each. These are 20-pair dev
+pages; the pre-registered gate is 50 pairs (`bench/notes/2026-12-01-paragraph-goal.md`), so neither
+page is the final gate. The owner's >=60% judgment is the open Q2 row. This row is a 0.6B fixture
+legibility result, not the product's quality.
+
+Metric commands over the retained JSONLs:
+
+```sh
+python3 bench/tools/prose_metrics.py --label c16 bench/runs/wp-dev-store/wp_c16_20_prefix_s{1,2,3}.jsonl
+python3 bench/tools/plan_copy.py bench/runs/wp-dev-store/wp_c16_20_prefix_s{1,2,3}.jsonl
+python3 bench/tools/entity_metrics.py --label c16 --names bench/wp20dev-names.tsv \
+  bench/runs/wp-dev-store/wp_c16_20_prefix_s{1,2,3}.jsonl
+```
+
+They reproduce the table's pooled values (retention 0.2383, late retention 0.1536, annotated name
+late 0.8667, distinct-3 0.9926, copy-8 0.0000, `plan_copy8` 0.2788, run 14.72 words with max 15).
+The memory and wall rows come from the `bench/tools/rss_after.py` wrapper in
+`bench/runs/wp-dev-store/wp_c16_20_prefix.sh`; its stdout is `bench/runs/wp-dev-store/wp_c16_20_prefix.rss.txt`.
+
+The 3-prompt smoke rows are diagnostic, their JSONLs are not retained, and each differs from the
+graded command only by the flags named in its table.
+
+The exact-row selection in the generation read is `read_exact_count_at`, extracted and proved in
+`4fd035d3` as `read_exact_count_at_spec` under its stated hash-probe and fallback hypotheses
+(`proof/README.md`). `read_exact_view_at`'s `f64` ratio and the `examples/token_bank/story.rs` /
+`examples/token_bank/mixture.rs` decoder are unextracted, covered by tests such as
+`a_sampled_non_head_content_word_releases_the_clause`, not proved. This arm changes only the
+decoder's choice among the row's tokens, so the count refinement is unchanged.
 
 ### The earlier cap rows
 
@@ -401,11 +445,3 @@ tracker and the forced-piece bypass. Those are decoder defects, now fixed; the r
 by the full-clause arm and is not re-graded. The cap-12 smokes (`b12s0`, `b12s20`, 3 prompts)
 bounded the run but chopped the key clause at `certainly!`; the full-clause pieces keep the clause
 intact at cap 15. `c16n` (cap 0) reaches a 38-word run and is refused.
-
-Metric commands: `prose_metrics.py`, `entity_metrics.py --names bench/wp20dev-names.tsv`,
-`plan_copy.py`, `rss_after.py`, as in the graded-row command above, with
-`--story-opener 8 --story-clause 16 --story-run-cap 15`.
-
-The generation read is the proved `read_exact_view_at` / `read_exact_count_at` path; this arm
-changes only the decoder's choice among the row's tokens, so the count refinement in `4fd035d3`
-is unchanged.
