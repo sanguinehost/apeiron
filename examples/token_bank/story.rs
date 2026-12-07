@@ -52,12 +52,125 @@ pub(crate) fn determiner_bytes(bytes: &[u8]) -> bool {
     )
 }
 
-/// True when the token's bytes end a sentence.
+/// Words whose written period is part of the word, not a sentence end. Titles, name suffixes and
+/// the geographic abbreviations the corpus writes with a period; `U.S.` and `J.` are read
+/// structurally in [`abbreviation_stem`], so they are not listed. Reference and company
+/// abbreviations (`etc`, `inc`, `co`) are omitted: they end sentences too often to refuse the
+/// boundary.
+const ABBREVIATIONS: &[&[u8]] = &[
+    b"mr", b"mrs", b"ms", b"dr", b"prof", b"st", b"jr", b"sr", b"rev", b"hon", b"gen", b"col",
+    b"capt", b"lt", b"sgt", b"fr", b"mt", b"ave", b"blvd", b"rd", b"pres", b"supt", b"cmdr",
+    b"adm", b"maj", b"pvt", b"messrs", b"mme", b"mlle",
+];
+
+/// True when the stem before a written period is an abbreviation: a title from the fixed list, a
+/// dotted initialism (`U.S`, `Ph.D`, `e.g`) or a single capital initial (`J`).
 ///
 /// # Complexity
 ///
-/// `O(word)` time and `O(1)` space.
+/// `O(word · abbreviations)` time and `O(word)` space.
+fn abbreviation_stem(stem: &[u8]) -> bool {
+    let start = stem
+        .iter()
+        .rposition(|byte| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'' | b'('))
+        .map_or(0, |at| at + 1);
+    let word = &stem[start..];
+    if word.is_empty() {
+        return false;
+    }
+    if word.iter().any(u8::is_ascii_alphabetic) && word.contains(&b'.') {
+        // A dotted initialism: the period before the last one is inside the word.
+        return true;
+    }
+    if word.len() == 1 {
+        // A single capital initial (`J. Smith`); a lowercase one-letter word before a period is
+        // written to end a sentence, not to abbreviate.
+        return word[0].is_ascii_uppercase();
+    }
+    ABBREVIATIONS
+        .iter()
+        .any(|abbreviation| abbreviation.eq_ignore_ascii_case(word))
+}
+
+/// True when the token's bytes end with the period of an abbreviation, reading the word before
+/// the period. The tokenizer writes many abbreviations as `Mrs` + `.`, so the period alone is not
+/// enough to decide.
+///
+/// # Complexity
+///
+/// `O(word · abbreviations)` time and `O(word)` space.
+fn abbreviation_bytes(bytes: &[u8]) -> bool {
+    let mut end = bytes.len();
+    while end > 0
+        && (bytes[end - 1].is_ascii_whitespace() || matches!(bytes[end - 1], b'"' | b'\'' | b')'))
+    {
+        end -= 1;
+    }
+    if end == 0 || bytes[end - 1] != b'.' {
+        return false;
+    }
+    abbreviation_stem(&bytes[..end - 1])
+}
+
+/// True when the token at `at` is a period piece that belongs to the word before it: `Mrs` then
+/// `.`. The tokenizer splits this form, so a sentence test over one token cannot see it.
+///
+/// # Complexity
+///
+/// `O(word · abbreviations)` time and `O(word)` space.
+fn abbreviation_period(tokens: &[u32], at: usize, token_bytes: &[Vec<u8>]) -> bool {
+    let bytes = |token: u32| {
+        token_bytes
+            .get(token as usize)
+            .map_or([].as_slice(), Vec::as_slice)
+    };
+    let Some(&token) = tokens.get(at) else {
+        return false;
+    };
+    let raw = bytes(token);
+    // Only a bare period can belong to the previous word; `!` and `?` always end a sentence.
+    if !raw
+        .iter()
+        .all(|byte| byte.is_ascii_whitespace() || matches!(byte, b'.' | b'"' | b'\'' | b')'))
+    {
+        return false;
+    }
+    let Some(&previous) = at.checked_sub(1).and_then(|at| tokens.get(at)) else {
+        return false;
+    };
+    let mut joined = bytes(previous).to_vec();
+    joined.push(b'.');
+    abbreviation_bytes(&joined)
+}
+
+/// True when the token at `at` ends a sentence. An abbreviation's period is not a sentence end
+/// even when the tokenizer writes it as its own piece.
+///
+/// # Complexity
+///
+/// `O(word · abbreviations)` time and `O(word)` space.
+fn sentence_end_at(tokens: &[u32], at: usize, token_bytes: &[Vec<u8>]) -> bool {
+    let bytes = |token: u32| {
+        token_bytes
+            .get(token as usize)
+            .map_or([].as_slice(), Vec::as_slice)
+    };
+    let Some(&token) = tokens.get(at) else {
+        return false;
+    };
+    ends_sentence(bytes(token)) && !abbreviation_period(tokens, at, token_bytes)
+}
+
+/// True when the token's bytes end a sentence. An abbreviation's period is part of the word
+/// (`Mr.`, `Mrs.`, `Dr.`, `St.`), so it is not a sentence end.
+///
+/// # Complexity
+///
+/// `O(word · abbreviations)` time and `O(1)` space.
 pub(crate) fn ends_sentence(bytes: &[u8]) -> bool {
+    if abbreviation_bytes(bytes) {
+        return false;
+    }
     bytes
         .iter()
         .rev()
@@ -95,7 +208,7 @@ fn clause_end(sentence: &[u32], from: usize, token_bytes: &[Vec<u8>]) -> usize {
             .map_or([].as_slice(), Vec::as_slice)
     };
     (from..sentence.len())
-        .find(|&at| ends_clause(bytes(sentence[at])) || ends_sentence(bytes(sentence[at])))
+        .find(|&at| ends_clause(bytes(sentence[at])) || sentence_end_at(sentence, at, token_bytes))
         .unwrap_or(sentence.len().saturating_sub(1))
 }
 
@@ -213,6 +326,70 @@ pub(crate) fn token_words(bytes: &[u8]) -> Vec<Vec<u8>> {
         words.push(word);
     }
     words
+}
+
+/// The number of words a piece writes that are not function words.
+///
+/// # Complexity
+///
+/// `O(piece · word · abbreviations)` time and `O(word)` space.
+fn open_words(piece: &[u32], token_bytes: &[Vec<u8>]) -> usize {
+    piece
+        .iter()
+        .filter_map(|&token| token_bytes.get(token as usize))
+        .flat_map(|bytes| token_words(bytes))
+        .filter(|word| !crate::relation::function_word(word))
+        .count()
+}
+
+/// True when a forced piece is a clause the plan can hand over at a boundary.
+///
+/// The invariant is over the text the piece writes, not its token count: a piece that reaches its
+/// clause end must write at least two words that are not function words. One open-class word is a
+/// bare noun phrase (`Powers.`, `The world`) or a bare predicate; forcing it leaves the row to
+/// invent the rest of the clause around a fragment that is already closed. A piece cut before its
+/// clause end is a prefix the row completes, so the size test applies to complete pieces only.
+///
+/// # Complexity
+///
+/// `O(piece · word · abbreviations)` time and `O(word)` space.
+fn piece_is_clause(piece: &[u32], complete: bool, token_bytes: &[Vec<u8>]) -> bool {
+    !complete || open_words(piece, token_bytes) >= 2
+}
+
+/// True when a piece can follow a comma, semicolon or colon: its first word is lowercase or a
+/// coordinating conjunction, not a capitalized sentence opening. `I` and its contractions are
+/// capitalized in every position, so they are admitted with the coordinators.
+///
+/// # Complexity
+///
+/// `O(piece · word)` time and `O(word)` space.
+fn clause_case_ok(piece: &[u32], token_bytes: &[Vec<u8>]) -> bool {
+    let bytes = |token: u32| {
+        token_bytes
+            .get(token as usize)
+            .map_or([].as_slice(), Vec::as_slice)
+    };
+    let Some(first) = piece
+        .iter()
+        .find_map(|&token| bytes(token).iter().copied().find(u8::is_ascii_alphabetic))
+    else {
+        return false;
+    };
+    if first.is_ascii_lowercase() {
+        return true;
+    }
+    // The word is capitalized. A coordinator may open a clause, and `I` is not a sentence
+    // opening: the case carries no boundary information for either.
+    let word = piece
+        .iter()
+        .find_map(|&token| token_words(bytes(token)).into_iter().next());
+    word.is_some_and(|word| {
+        matches!(
+            word.as_slice(),
+            b"and" | b"but" | b"or" | b"nor" | b"for" | b"so" | b"yet"
+        ) || matches!(word.as_slice(), b"i" | b"i'm" | b"i've" | b"i'll" | b"i'd")
+    })
 }
 
 /// True when any word of the token equals one of `words`. The block scan does not allocate per
@@ -367,6 +544,13 @@ pub(crate) struct StoryRead {
     pub(crate) openers: Vec<SentenceOpen>,
     /// The next sentence opener the read may force.
     pub(crate) opener_pos: usize,
+    /// True when the last observed token ends a clause (a comma, semicolon or colon), so the
+    /// next opener is a clause piece and not a sentence opening.
+    pub(crate) boundary_clause: bool,
+    /// True when the last observed token is the period of an abbreviation (`Mrs.`). The caller's
+    /// single-token sentence test cannot see the word before the period, so the plan refuses the
+    /// boundary itself.
+    pub(crate) boundary_abbreviation: bool,
     /// Content tokens of the plan clause whose opening is being written; the row tilts toward
     /// them after the forced opening.
     pub(crate) sentence_bag: Vec<u32>,
@@ -409,6 +593,9 @@ pub(crate) struct SentenceOpen {
     pub(crate) bag: Vec<u32>,
     /// The punctuation token that ends the clause, when the piece reaches its end.
     pub(crate) close: Option<u32>,
+    /// True when the piece reaches the plan's clause end, so it is the whole clause and not a
+    /// prefix the row completes.
+    pub(crate) complete: bool,
 }
 
 impl StoryRead {
@@ -479,6 +666,8 @@ impl StoryRead {
             anchor: false,
             openers: Vec::new(),
             opener_pos: 0,
+            boundary_clause: false,
+            boundary_abbreviation: false,
             sentence_bag: Vec::new(),
             bag_stall: 0,
             close: None,
@@ -649,11 +838,12 @@ impl StoryRead {
                 .collect::<Vec<u32>>()
         };
         let close_at = |sentence: &[u32], end: usize| -> Option<u32> {
-            let token = *sentence.get(end.checked_sub(1)?)?;
+            let at = end.checked_sub(1)?;
+            let token = *sentence.get(at)?;
             let bytes = token_bytes
                 .get(token as usize)
                 .map_or([].as_slice(), Vec::as_slice);
-            (ends_sentence(bytes) || ends_clause(bytes)).then_some(token)
+            (sentence_end_at(sentence, at, token_bytes) || ends_clause(bytes)).then_some(token)
         };
         let chunks = self.opener_chunks;
         let clause_len = self.clause_len;
@@ -665,7 +855,7 @@ impl StoryRead {
             };
             let mut start = 0usize;
             for at in 0..plan.tokens.len() {
-                if !ends_sentence(bytes(plan.tokens[at])) {
+                if !sentence_end_at(&plan.tokens, at, token_bytes) {
                     continue;
                 }
                 let sentence = &plan.tokens[start..=at];
@@ -684,6 +874,7 @@ impl StoryRead {
                         tokens: sentence[..stop].to_vec(),
                         bag: bag_between(sentence, stop, end),
                         close: close_at(sentence, end),
+                        complete: stop >= end,
                     });
                 }
                 if chunks {
@@ -696,6 +887,9 @@ impl StoryRead {
                                 tokens: sentence[piece..stop].to_vec(),
                                 bag: bag_between(sentence, stop, sentence.len()),
                                 close: None,
+                                // A chunk is a piece of a sentence by construction, not a clause:
+                                // the row completes it, so the clause-size rule does not apply.
+                                complete: false,
                             });
                         }
                         piece = stop;
@@ -717,6 +911,7 @@ impl StoryRead {
                                 tokens: sentence[from..stop].to_vec(),
                                 bag: bag_between(sentence, stop, end),
                                 close: close_at(sentence, end),
+                                complete: stop >= end,
                             });
                         }
                     }
@@ -738,6 +933,7 @@ impl StoryRead {
                         tokens: sentence[..stop].to_vec(),
                         bag: bag_between(sentence, stop, end),
                         close: close_at(sentence, end),
+                        complete: stop >= end,
                     });
                 }
                 if chunks {
@@ -750,6 +946,9 @@ impl StoryRead {
                                 tokens: sentence[piece..stop].to_vec(),
                                 bag: bag_between(sentence, stop, sentence.len()),
                                 close: None,
+                                // A chunk is a piece of a sentence by construction, not a clause:
+                                // the row completes it, so the clause-size rule does not apply.
+                                complete: false,
                             });
                         }
                         piece = stop;
@@ -771,6 +970,7 @@ impl StoryRead {
                                 tokens: sentence[from..stop].to_vec(),
                                 bag: bag_between(sentence, stop, end),
                                 close: close_at(sentence, end),
+                                complete: stop >= end,
                             });
                         }
                     }
@@ -800,15 +1000,23 @@ impl StoryRead {
 
     /// The next token of the opener being forced, or the next opener's first token.
     ///
-    /// `at_boundary` says the output has just ended a sentence, so a new sentence may open. The
-    /// active piece is dropped when its words would take the plan run past `run_cap`.
+    /// `at_boundary` says the output has just ended a sentence or a clause, so a new piece may
+    /// open. The active piece is dropped when its words would take the plan run past `run_cap`.
     ///
     /// first token of an opener must be in the row's support; the rest of the opening is forced
     /// with it. A plan with no supported opener hands over to the next plan.
     ///
+    /// Three rules bound which piece may be forced. The plan's own boundary reading wins over the
+    /// caller's single-token test: the period of `Mrs.` is its own token, so the token before it
+    /// decides, and that boundary is refused. A complete piece must write at least two
+    /// open-class words (see [`piece_is_clause`]); a one-word sentence or a determiner and a noun
+    /// is a fragment the row should have written. At a clause boundary the piece must open
+    /// lowercase or on a coordinator (see [`clause_case_ok`]); a capitalized piece is the plan's
+    /// next sentence opening and forcing it would splice a sentence onto a comma.
+    ///
     /// # Complexity
     ///
-    /// `O(openers)` time and `O(1)` space.
+    /// `O(openers · piece)` time and `O(1)` space.
     pub(crate) fn opener_word(
         &mut self,
         at_boundary: bool,
@@ -836,17 +1044,24 @@ impl StoryRead {
         if !at_boundary {
             return None;
         }
+        if self.boundary_abbreviation {
+            // The caller read a period piece as a sentence end, but the word before it is an
+            // abbreviation: the sentence continues and the plan keeps its bag.
+            return None;
+        }
         if self.run_cap > 0 && self.run >= self.run_cap {
             // The arm is at the copy cap: the row writes the next clause, which breaks the run.
             return None;
         }
         self.sentence_bag.clear();
         self.close = None;
+        self.bag_stall = 0;
         while let Some(open) = self.openers.get(self.opener_pos) {
             let owner = open.owner;
             let opening = open.tokens.clone();
             let bag = open.bag.clone();
             let close = open.close;
+            let complete = open.complete;
             self.opener_pos += 1;
             if !self.plans.get(owner).is_some_and(|plan| plan.alive) {
                 continue;
@@ -864,6 +1079,18 @@ impl StoryRead {
                 // The opening starts on the far side of the cap. Skipping it hands the boundary
                 // to the next clause's opening or to the row.
                 continue;
+            }
+            if !piece_is_clause(&opening, complete, token_bytes) {
+                if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
+                    println!("opener skip: plan {owner} fragment {opening:?}");
+                }
+                return None;
+            }
+            if self.boundary_clause && !clause_case_ok(&opening, token_bytes) {
+                if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
+                    println!("opener skip: plan {owner} sentence-opening {opening:?}");
+                }
+                return None;
             }
             if std::env::var_os("APEIRON_ANCHOR_TRACE").is_some() {
                 println!("opener force: plan {owner} tokens {opening:?}");
@@ -1310,6 +1537,29 @@ impl StoryRead {
     ///
     /// `O(k * span * 4)` time, `O(1)` space.
     pub(crate) fn observe(&mut self, token: u32, output: &[u32], token_bytes: &[Vec<u8>]) {
+        // The boundary the token wrote, for the opener's next decision. `ends_sentence` over one
+        // token cannot see the word before a period piece, and the opener needs to know whether
+        // the output is at a clause or a sentence.
+        let bytes = |token: u32| {
+            token_bytes
+                .get(token as usize)
+                .map_or([].as_slice(), Vec::as_slice)
+        };
+        let last = output
+            .len()
+            .checked_sub(1)
+            .filter(|&at| output[at] == token);
+        self.boundary_clause = last.is_some_and(|at| ends_clause(bytes(output[at])));
+        self.boundary_abbreviation = last.is_some_and(|at| {
+            abbreviation_bytes(bytes(output[at])) || abbreviation_period(output, at, token_bytes)
+        });
+        if last.is_some_and(|at| sentence_end_at(output, at, token_bytes)) {
+            // A sentence end releases the bag: its words belong to the sentence that just closed,
+            // and the next sentence opens with its own piece.
+            self.sentence_bag.clear();
+            self.close = None;
+            self.bag_stall = 0;
+        }
         if self.stitch {
             // The clause cursor advances in `stitch_token`; a clause that ends is replaced at the
             // next boundary.
@@ -1517,6 +1767,8 @@ mod tests {
             anchor: false,
             openers: Vec::new(),
             opener_pos: 0,
+            boundary_clause: false,
+            boundary_abbreviation: false,
             sentence_bag: Vec::new(),
             bag_stall: 0,
             close: None,
@@ -1715,6 +1967,164 @@ mod tests {
     }
 
     #[test]
+    fn an_abbreviation_period_does_not_end_the_sentence() {
+        // "Slipping cautiously to Mrs. with small fits of giggles coming out."
+        let mut bytes = vec![Vec::new(); 14];
+        bytes[1] = b" Slipping".to_vec();
+        bytes[2] = b" cautiously".to_vec();
+        bytes[3] = b" to".to_vec();
+        bytes[4] = b" Mrs".to_vec();
+        bytes[5] = b".".to_vec();
+        bytes[6] = b" with".to_vec();
+        bytes[7] = b" small".to_vec();
+        bytes[8] = b" fits".to_vec();
+        bytes[9] = b" of".to_vec();
+        bytes[10] = b" giggles".to_vec();
+        bytes[11] = b" coming".to_vec();
+        bytes[12] = b" out".to_vec();
+        bytes[13] = b".".to_vec();
+        assert!(!ends_sentence(b" Mrs."));
+        assert!(!ends_sentence(b" Dr."));
+        assert!(!ends_sentence(b" St."));
+        assert!(ends_sentence(b" stop."));
+        let mask = [true; 14];
+        let mut plan = read(vec![((1..=13).collect::<Vec<u32>>(), 1.0)])
+            .with_opener_clauses(&bytes, &mask, 4, 8);
+        // The abbreviation does not split the plan's sentence: one opener, not two.
+        assert_eq!(plan.openers.len(), 1);
+        assert_eq!(plan.openers[0].tokens, vec![1, 2, 3, 4]);
+        // A second piece stands in for the plan's next sentence, so the boundary decision below
+        // is not vacuous.
+        plan.openers.push(SentenceOpen {
+            owner: 0,
+            tokens: vec![6, 7, 8],
+            bag: Vec::new(),
+            close: None,
+            complete: false,
+        });
+        let mut out = Vec::new();
+        let mut next = plan.opener_word(true, |_| true, &bytes);
+        while let Some(token) = next {
+            out.push(token);
+            plan.observe(token, &out, &bytes);
+            next = plan.opener_word(false, |_| true, &bytes);
+        }
+        assert_eq!(out, vec![1, 2, 3, 4]);
+        // The row writes the period after `Mrs`; the fake sentence end must not force the next
+        // piece, and it must not release the bag either.
+        out.push(5);
+        plan.observe(5, &out, &bytes);
+        assert!(plan.boundary_abbreviation);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
+        assert!(!plan.sentence_bag.is_empty());
+        // A true sentence end still opens the next piece.
+        out.extend([6u32, 7, 8, 9, 10, 11, 12, 13]);
+        plan.observe(13, &out, &bytes);
+        assert!(!plan.boundary_abbreviation);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(6));
+    }
+
+    #[test]
+    fn a_capitalized_piece_is_not_forced_after_a_comma() {
+        // "The man on the other side of the door, The laughter starts again."
+        let mut bytes = vec![Vec::new(); 16];
+        bytes[1] = b" The".to_vec();
+        bytes[2] = b" man".to_vec();
+        bytes[3] = b" on".to_vec();
+        bytes[4] = b" the".to_vec();
+        bytes[5] = b" other".to_vec();
+        bytes[6] = b" side".to_vec();
+        bytes[7] = b" of".to_vec();
+        bytes[8] = b" the".to_vec();
+        bytes[9] = b" door".to_vec();
+        bytes[10] = b",".to_vec();
+        bytes[11] = b" The".to_vec();
+        bytes[12] = b" laughter".to_vec();
+        bytes[13] = b" starts".to_vec();
+        bytes[14] = b" again".to_vec();
+        bytes[15] = b".".to_vec();
+        let mask = [true; 16];
+        let mut plan = read(vec![((1..=15).collect::<Vec<u32>>(), 1.0)])
+            .with_opener_clauses(&bytes, &mask, 8, 16);
+        assert_eq!(plan.openers.len(), 2);
+        assert_eq!(plan.openers[1].tokens[0], 11);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(1));
+        for token in 2..=8 {
+            assert_eq!(plan.opener_word(false, |_| true, &bytes), Some(token));
+        }
+        // The row writes the comma; the plan's next piece is its next sentence opening, so it is
+        // not spliced onto the comma. The row writes the rest of the clause.
+        plan.observe(10, &[10], &bytes);
+        assert!(plan.boundary_clause);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
+        // The same piece after a comma opens when it is a clause continuation, not a sentence.
+        bytes[11] = b" the".to_vec();
+        let mut plan = read(vec![((1..=15).collect::<Vec<u32>>(), 1.0)])
+            .with_opener_clauses(&bytes, &mask, 8, 16);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(1));
+        for token in 2..=8 {
+            assert_eq!(plan.opener_word(false, |_| true, &bytes), Some(token));
+        }
+        plan.observe(10, &[10], &bytes);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(11));
+    }
+
+    #[test]
+    fn a_one_word_clause_is_not_forced() {
+        // "The rain falls. Powers. The world. Mary left."
+        let mut bytes = vec![Vec::new(); 13];
+        bytes[1] = b" The".to_vec();
+        bytes[2] = b" rain".to_vec();
+        bytes[3] = b" falls".to_vec();
+        bytes[4] = b".".to_vec();
+        bytes[5] = b" Powers".to_vec();
+        bytes[6] = b".".to_vec();
+        bytes[7] = b" The".to_vec();
+        bytes[8] = b" world".to_vec();
+        bytes[9] = b".".to_vec();
+        bytes[10] = b" Mary".to_vec();
+        bytes[11] = b" left".to_vec();
+        bytes[12] = b".".to_vec();
+        let mask = [true; 13];
+        let mut plan = read(vec![((1..=12).collect::<Vec<u32>>(), 1.0)])
+            .with_opener_clauses(&bytes, &mask, 8, 16);
+        assert_eq!(plan.openers.len(), 4);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(1));
+        for token in 2..=4 {
+            assert_eq!(plan.opener_word(false, |_| true, &bytes), Some(token));
+        }
+        // One open-class word is a bare noun phrase, not a clause: `Powers.` and `The world.` are
+        // skipped and the row writes the sentence.
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
+        // Two open-class words are a clause the plan wrote.
+        assert_eq!(plan.opener_word(true, |_| true, &bytes), Some(10));
+    }
+
+    #[test]
+    fn a_sentence_end_releases_the_bag() {
+        let mut bytes = vec![Vec::new(); 8];
+        bytes[1] = b" The".to_vec();
+        bytes[2] = b" rain".to_vec();
+        bytes[3] = b" falls".to_vec();
+        bytes[4] = b".".to_vec();
+        bytes[5] = b" The".to_vec();
+        bytes[6] = b" world".to_vec();
+        bytes[7] = b".".to_vec();
+        let mut plan = read(vec![(vec![1, 2, 3, 4], 1.0)]);
+        plan.opener = true;
+        plan.sentence_bag = vec![2, 3];
+        plan.close = Some(4);
+        plan.bag_stall = 3;
+        plan.observe(4, &[1, 2, 3, 4], &bytes);
+        // The bag belonged to the sentence that just closed; the next sentence opens its own.
+        assert!(plan.sentence_bag.is_empty());
+        assert_eq!(plan.close, None);
+        assert_eq!(plan.bag_stall, 0);
+        assert_eq!(plan.lead_word(), None);
+    }
+
+    #[test]
     fn a_two_word_opening_is_not_forced_past_the_cap() {
         let mut bytes = vec![Vec::new(); 10];
         bytes[1] = b" one".to_vec();
@@ -1732,6 +2142,7 @@ mod tests {
             tokens: vec![5],
             bag: Vec::new(),
             close: None,
+            complete: true,
         });
         // Two words at run 2 would make 4, past the cap of 3; the opening is skipped.
         assert_eq!(plan.opener_word(true, |_| true, &bytes), None);
@@ -1753,6 +2164,8 @@ mod tests {
             tokens: vec![4],
             bag: Vec::new(),
             close: None,
+            // A one-token prefix the row completes; the clause-size rule does not apply to it.
+            complete: false,
         });
         plan.observe(1, &[1], &bytes);
         plan.observe(2, &[1, 2], &bytes);
