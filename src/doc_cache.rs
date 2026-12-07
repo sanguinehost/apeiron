@@ -98,6 +98,19 @@ impl DocCache {
         self.recent.iter().copied()
     }
 
+    /// Every distinct token the document has shown and its count, in unspecified order.
+    ///
+    /// This is the bag a row read needs: the cache's values are zero outside it, so a caller
+    /// that materialises the row over the alphabet writes only these entries and leaves the
+    /// rest at the backoff value.
+    ///
+    /// # Complexity
+    ///
+    /// `O(distinct tokens)` time and `O(1)` space.
+    pub fn iter(&self) -> impl Iterator<Item = (u32, u16)> + '_ {
+        self.counts.iter().map(|(&token, &count)| (token, count))
+    }
+
     /// The number of distinct tokens the document has shown.
     #[must_use]
     pub fn distinct(&self) -> usize {
@@ -422,6 +435,18 @@ mod tests {
         assert_eq!(cache.total(), 0);
         assert_eq!(cache.recent().count(), 0);
         assert_eq!(cache.distinct(), 0);
+    }
+
+    #[test]
+    fn the_bag_iterates_every_distinct_token_once() {
+        let mut cache = DocCache::new(0);
+        for token in [3, 1, 3, 2, 3] {
+            cache.push(token);
+        }
+        let mut bag: Vec<(u32, u16)> = cache.iter().collect();
+        bag.sort_unstable();
+        assert_eq!(bag, vec![(1, 1), (2, 1), (3, 3)]);
+        assert_eq!(cache.iter().count(), cache.distinct());
     }
 
     #[test]
