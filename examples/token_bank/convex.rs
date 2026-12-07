@@ -100,6 +100,12 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut soft_flag = false;
     let mut soft_probe = false;
     let mut count_softmax_flag = false;
+    let mut rerank_probe_n = 0usize;
+    let mut pool_probe_n = 0usize;
+    let mut pool_tune_n = 512usize;
+    let mut pool_ridge = 1.0f64;
+    let mut pool_interact = false;
+    let mut smooth_flag = false;
     let mut soft_d = 48usize;
     let mut soft_iters = 4usize;
     let mut soft_cells = 8_000_000usize;
@@ -305,6 +311,12 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--soft" => soft_flag = true,
             "--count-softmax" => count_softmax_flag = true,
             "--soft-probe" => soft_probe = true,
+            "--rerank-probe" => rerank_probe_n = value()?.parse()?,
+            "--pool-probe" => pool_probe_n = value()?.parse()?,
+            "--pool-tune" => pool_tune_n = value()?.parse()?,
+            "--pool-ridge" => pool_ridge = value()?.parse()?,
+            "--pool-interact" => pool_interact = true,
+            "--smooth" => smooth_flag = true,
             "--soft-d" => soft_d = value()?.parse()?,
             "--soft-iters" => soft_iters = value()?.parse()?,
             "--soft-cells" => soft_cells = value()?.parse()?,
@@ -518,6 +530,23 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if kn_stride == 0 {
         return Err("--kn-stride must be positive".into());
+    }
+    if pool_probe_n > 0 && rerank_probe_n > 0 {
+        return Err("--pool-probe and --rerank-probe are separate steps; run one at a time".into());
+    }
+    if pool_tune_n == 0 {
+        return Err("--pool-tune must be positive".into());
+    }
+    if smooth_flag && pool_probe_n == 0 {
+        return Err("--smooth is the T2 readout of --pool-probe; pass both".into());
+    }
+    if pool_interact && pool_probe_n == 0 {
+        return Err(
+            "--pool-interact is the T1 candidate feature of --pool-probe; pass both".into(),
+        );
+    }
+    if pool_interact && smooth_flag {
+        return Err("--pool-interact pools the count experts only; drop --smooth".into());
     }
     if !(kn_local.is_finite() && kn_local >= 0.0) {
         return Err("--kn-local must be finite and non-negative".into());
@@ -1270,6 +1299,41 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             score_ranges.push((a, b));
         }
         seen += (b - a) as u64;
+    }
+    if pool_probe_n > 0 {
+        // T0/T1: the convex control and the log-linear pool on one stride. The probe reads a
+        // full row per position, so it is a measurement, not the production read. `--smooth`
+        // fits the T2 readout on the training stream and adds it as a thirteenth expert.
+        let smooth = if smooth_flag {
+            Some(fit_smooth(fit, &fit_ranges, vocab as usize, threads)?)
+        } else {
+            None
+        };
+        pool_probe(
+            &kn,
+            &val,
+            &meta.len,
+            &tune_ranges,
+            &score_ranges,
+            pool_tune_n,
+            pool_probe_n,
+            threads,
+            alpha,
+            &decay,
+            &patterns,
+            doc_discount,
+            depth_experts,
+            pool_ridge,
+            pool_interact,
+            smooth.as_ref(),
+        )?;
+        return Ok(());
+    }
+    if rerank_probe_n > 0 {
+        // Step 0 of the reranker: measure the cut's base mass and recall before any fit runs.
+        // The probe reads a full row per sampled position, so it is a measurement, not a read.
+        rerank_probe(&kn, &val, &score_ranges, rerank_probe_n, threads)?;
+        return Ok(());
     }
     let long_candidates = if long_head_flag {
         Some(long_candidates_n)

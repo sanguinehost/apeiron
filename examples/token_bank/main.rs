@@ -275,6 +275,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                  \x20                     [--alpha 1] [--sample 4] [--threads N] [--mmap]\n\
                  \x20                     [--turn-table] [--corpus-span] [--corpus-relation] \
                  [--session P] [--ttt] [--selector]\n\
+                 \x20                     [--rerank-probe N] [--pool-probe N] [--pool-tune N] \
+                 [--pool-ridge R] [--pool-interact] [--smooth]\n\
                  \x20      token_bank eval-turns --fit F --val V --tokenizer T\n\
                  \x20      token_bank eval-relation --fit F --val V --tokenizer T [--show N]\n\
                  \x20      token_bank dump-relations --fit F --val V --tokenizer T --out O [--limit N]\n\
@@ -320,8 +322,14 @@ mod gate_tune;
 pub(crate) use gate_tune::*;
 mod mixture;
 pub(crate) use mixture::*;
+mod pool;
+pub(crate) use pool::*;
+mod smooth;
+pub(crate) use smooth::*;
 mod relation;
 pub(crate) use relation::*;
+mod rerank;
+pub(crate) use rerank::*;
 mod stream;
 pub(crate) use stream::*;
 mod token_gate;
