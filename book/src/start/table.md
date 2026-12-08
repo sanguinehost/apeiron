@@ -3,7 +3,8 @@
 `apeiron::freq::Table<K, V>` is a flat hash table with no random seed. A key's address is a
 function of the key, so the layout is deterministic. The probe length is capped at
 `PROBE_CAP = 16`; a key that cannot be placed within the cap goes to an AVL overflow tree, so a
-crafted key set cannot drive lookups into unbounded probing (`tests/hashdos.rs`).
+crafted key set cannot drive lookups into unbounded probing (`tests/hashdos.rs`; the cap and the
+AVL height are proved in `proof/corpus/Security/HashDosCapped.lean`).
 
 `insert_with(key, new, merge)` is the only mutator. When the key is absent, `new` is stored. When
 it is present, `merge(old, new)` replaces the stored value. The merge function decides what kind

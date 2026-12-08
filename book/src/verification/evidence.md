@@ -49,9 +49,19 @@ assert_eq!(signed, unsigned);
 | norm-form multiplicativity and the conjugate identity transfer to words | proved | `word_norm_mul`, `word_mul_conj` |
 | the carrier point density and flux, the scalar carrier step, the three-cell line, the exchange kernels | proved, with stated refusal branches | `proof/README.md` lists each theorem; `proof/corpus/AxiomAudit.lean` audits them |
 | the table contract on the historical fixed-shard layout | proved, revision-bound | `proof/corpus/TableRefinement.lean` |
-| the executed `freq::Table` body refines the canonical `Apeiron.Table` | open | the executed body is the refinement target; see [Refinement](refinement.md) |
-| the HashDoS bound | tested, not proved | `cargo test --test hashdos --locked` |
+| the executed `freq::Table` body refines the canonical `Apeiron.Table` on the constructor, insert, build and read path | proved | `build_refines`, `insert_refines`, `executed_get_refines_canonical_get_total` in `proof/corpus/Map/` |
+| the HashDoS bound: `PROBE_CAP` primary examinations and a logarithmic overflow | proved | `exams_le_cap`, `extracted_probe_limit_le_cap`, `avl_height_le`, `capped_build_cost_le` in `proof/corpus/Security/HashDosCapped.lean`; `#audit` in `proof/corpus/AxiomAudit/Core.lean` |
+| the extracted capped probe's examination count | model | `exams` in `proof/corpus/Security/HashDosCapped.lean`; the extracted loop is the `CappedOK` contract of `probe_rest_spec` |
 | speed against `hashbrown` and llama.cpp | measured | `cargo bench --locked --bench map`, and the commands in [Results](../engine/results.md) |
+
+The executed-table row covers `new`, `with_capacity`, `insert`, `build` and the read on the
+reachable states; `Table::remove` is outside the canonical map and is not extracted
+(`proof/extract/hashtrinity_port.rs`). The HashDoS row is the shipped capped probe, not the
+uncapped descent model: `extracted_probe_limit_le_cap` bounds the extracted `probe_limit` (for
+`0 < bits`), `blocked_all_steps_pass` and `vacant_stop_below_cap` read the `CappedOK` contract of
+the extracted loop, and `avl_height_le` bounds the overflow. The count row is the model `exams`; a total-correctness variant
+that returns the extracted loop's iteration count is not stated, and the induction over a key stream
+that builds the per-step AVL list is open.
 
 ## Re-running
 

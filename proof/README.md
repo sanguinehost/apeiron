@@ -311,6 +311,52 @@ The acceptance proofs select the branch by source-word equality of the two `I64`
 (`word_cell_eq_eq`) and carry the result over with `word_elastic_exchange_denote`; they never infer
 word equality from `ZMod (2^64)` equality.
 
+### Executed map body and the capped probe
+
+`proof/corpus/Map/` links the extracted `freq::Table` body (`src/map/hashtrinity/`, extracted as
+`hashtrinity.Table` in `proof/ApeironWord.lean`) to the canonical
+`Apeiron.Table.{get,insertWith,build}`. The representation is `MapRep` for `Stored<u64>` and
+`CoordMapRep` for `Regen<u64>`.
+
+- `build_refines` / `coord_build_refines`: a successful executed build represents the canonical
+  last-write build on the stream's keys, with the arena plus main count at most the stream length.
+- `map_insert_refines` / `coord_map_insert_refines`, and `insert_refines` / `coord_insert_refines`
+  for the overflow invariant: the executed insert refines `insertWith (fun new _ => new)` and
+  preserves `OvWF`.
+- `build_get_refines` / `coord_build_get_refines`, and `executed_get_refines_canonical_get_total`:
+  a read of a reachable build returns `some v` exactly at a key of the stream, with `v` the
+  canonical read, and `none` off it. `avx2_spec_holds` discharges the AVX2 branch premise.
+- `stored_insert_total` / `coord_insert_ok` discharge the successful-return premise of the insert
+  refinement under the stated representation and overflow domains. `Table::remove` /
+  `CoordMap::remove` are not rooted: their blocked-overflow path uses `alloc.vec.Vec.remove` and
+  `core.slice.Slice.last`, which the pinned Lean model does not define
+  (`proof/extract/hashtrinity_port.rs`).
+
+`proof/corpus/Security/HashDosCapped.lean` proves the bound by `extracted_probe_limit_le_cap`,
+which bounds the extracted `hashtrinity.overflow.Table.probe_limit` by `PROBE_CAP = 16` for every
+table state with `0 < bits`; `blocked_all_steps_pass` and `vacant_stop_below_cap` read the `CappedOK`
+contract that `probe_rest_spec` proves of the extracted loop; `exams_le_cap` bounds the walk's
+examination count by `limN b ≤ 16` for every address sequence and occupied set, with
+`cap_is_attained` showing the bound is tight; `avl_height_le` bounds an AVL overflow of `n` entries
+by `2·log2(n+1)+1`; and `capped_build_cost_le` sums `n` operations to `n·(16 + 2·log2(n+1) + 1)`.
+`capped_table_bounds` conjoins the three headlines. The count is the
+model `exams`, not a ghost counter on the extracted loop; the extracted loop is proved to satisfy
+`CappedOK`, and a total-correctness variant that returns its iteration count is not stated. The
+induction over a key stream that builds the per-step AVL list is open; `capped_build_cost_le` proves
+the arithmetic given that list.
+
+On the OVH box (8 vCPU EPYC Milan, 32 GiB, Lean 4.31.0, Mathlib `v4.31.0`), `lake build` in `proof`
+exited 0 with 1720 jobs, and `lake build` in `proof/corpus` exited 0 with 9443 jobs.
+`AxiomAudit/Core.lean:791–804` printed the closed cone for `exams_le_cap`,
+`extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`,
+`capped_build_cost_le` and `capped_table_bounds`; `Map/ExecutedSelected.lean:193–194` printed it for
+`selectedReadRep_total` and `executed_get_refines_canonical_get_total`. The box carries the `PINS`
+host toolchain set (`aeneas` `b882c2f3…`, `charon` `7175631…`), and `proof/regen.sh --check` stops
+there at `audit-extraction`: that toolchain names the five `libc` externals `libc_1.*`, while the
+committed `ApeironWord.lean` and `boundary-axioms.txt` say `libc.*`. The corpus build is over the
+committed extraction; a host-set regeneration names the same five externals differently and is not
+accepted by the boundary audit.
+
 ### Historical fixed-shard table refinement
 
 This section records revision-bound evidence for the retired fixed-shard root set. Its modules remain

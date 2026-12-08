@@ -33,8 +33,16 @@ $$\text{examinations}(k) \le \mathrm{PROBE\_CAP} = 16,\qquad \text{height(overfl
 - **say:** a primary probe never exceeds 16 slots, and the overflow tree stays balanced.
 - **means:** a crafted key set costs a bounded probe plus a logarithmic tree walk, not a linear chain.
 - **vars:** `k` is a key; `n` is the number of keys in the overflow.
-- **apeiron:** none — anchor. The statement is tested by `cargo test --test hashdos --locked`. The descent argument is the corpus's `HashDos.descent_can_be_wholly_blocked`, which says a crafted set can fill the whole capped prefix; the cap and the tree are what bound the damage.
+- **apeiron:** `Apeiron.Table.get` is the canonical read. The cap is proved in `proof/corpus/Security/HashDosCapped.lean` by `exams_le_cap`, `extracted_probe_limit_le_cap`, `avl_height_le` and `capped_build_cost_le`; the uncapped descent is `HashDos.descent_can_be_wholly_blocked`.
 - **physics:** none.
+
+The cap is proved, not only tested. `exams_le_cap` bounds the walk's count by `limN b ≤ 16` for
+every address sequence and every occupied set, including one an adversary fills; `cap_is_attained`
+shows the bound is tight. `extracted_probe_limit_le_cap` reads the extracted probe limit;
+`blocked_all_steps_pass` and `vacant_stop_below_cap` read the `CappedOK` contract that
+`probe_rest_spec` proves of the extracted loop; and `avl_height_le` reads the overflow's AVL shape. The count is the model `exams`; the extracted
+loop is proved to satisfy `CappedOK`, and a total-correctness variant that returns its iteration
+count is not stated.
 
 A lookup that finds an empty slot in the capped prefix is absent without consulting the overflow.
 That holds because a primary slot only changes from `EMPTY` to occupied: `remove` leaves a
