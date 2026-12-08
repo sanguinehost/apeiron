@@ -123,5 +123,5 @@ counts a key slice in parallel.
 | `get`, `insert_with`, `remove` | at most `PROBE_CAP` primary, plus `O(log n_overflow)` after an exhausted probe | `O(1)` |
 | growth | `O(len)` re-placements, amortised `O(1)` per insert at load factor 3/4 | `O(capacity)` |
 
-The cap proof reads `get` and the last-write insert path; `remove` is not extracted
-(`proof/extract/hashtrinity_port.rs`), so its row is tested only.
+The cap proof reads `get` and the last-write insert path; the arbitrary-merge insert and `remove` are
+not extracted (`proof/extract/hashtrinity_port.rs`), so those rows are tested only.

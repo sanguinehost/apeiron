@@ -362,9 +362,9 @@ The box carries the `PINS` host toolchain set (`aeneas` `b882c2f3…`, `charon` 
 `proof/regen.sh --check` stops there at `audit-extraction`: that toolchain names the five `libc`
 externals `libc_1.*` (`libc#1` in the source comments), while the committed `ApeironWord.lean` and
 `boundary-axioms.txt` say `libc.*`. The script's own `diff -u` therefore does not run; with the
-regenerated output kept, a manual `diff -u` after normalizing both spellings is empty (0 hunks), so
-the committed extraction is fresh for the current source and the audit refusal is the external
-name only. The corpus build is over the committed extraction.
+regenerated output kept, `sed 's/libc_1\./libc./g; s/libc#1/libc/g'` on the regenerated file leaves
+an empty `diff -u` against the committed one (0 hunks), so the committed extraction is fresh for
+the current source and the audit refusal is the external name only. The corpus build is over the committed extraction.
 
 ### Historical fixed-shard table refinement
 
