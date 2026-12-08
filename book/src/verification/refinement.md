@@ -42,8 +42,8 @@ and `Apeiron.Table.build`. Two layouts have been related to it.
 | layout | status |
 |---|---|
 | fixed-shard `Table<K, V, H, N>`: one home shard, a `ShardFull` refusal, no probing | proved; revision-bound historical evidence, not a proof of the current layout |
-| generic growable `apeiron::Table` (`src/map/table.rs`) | retires once the executed body is verified; no new work targets it |
-| executed `freq::Table` (`src/map/hashtrinity/`) | proved for constructors, insert, build and read (`build_refines`, `insert_refines`, `executed_get_refines_canonical_get_total` in `proof/corpus/Map/`); `Table::remove` is not extracted |
+| generic growable `apeiron::Table` (`src/map/table.rs`) | retires once the executed body covers the generic key and value domain; no new work targets it |
+| executed `freq::Table` (`src/map/hashtrinity/`, `Stored<u64>`/`Regen<u64>`) | proved for the constructors, the last-write insert, the `execBuild` fold and the read on reachable builds (`build_refines`, `insert_refines`, `executed_get_refines_canonical_get_total` in `proof/corpus/Map/`); `Table::remove`, generic `<K, V>`, `FreqMap` and the arbitrary-merge insert are not extracted |
 
 The executed body is the target because the measured winner is the working artifact. Proving the
 slower generic table would certify a loss. The refinement is stated against the body that runs and

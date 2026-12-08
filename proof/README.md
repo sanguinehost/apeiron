@@ -318,11 +318,14 @@ word equality from `ZMod (2^64)` equality.
 `Apeiron.Table.{get,insertWith,build}`. The representation is `MapRep` for `Stored<u64>` and
 `CoordMapRep` for `Regen<u64>`.
 
-- `build_refines` / `coord_build_refines`: a successful executed build represents the canonical
+- `new_mapRep` / `with_capacity_mapRep` / `coordinate_with_capacity_mapRep`: the constructors
+  produce a `MapRep` (or `CoordMapRep`) representing the empty canonical map.
+- `build_refines` / `coord_build_refines`: the executed `execBuild` (the extracted `with_capacity`,
+  then one extracted last-write `insert` per pair in a Lean `List.foldlM`) represents the canonical
   last-write build on the stream's keys, with the arena plus main count at most the stream length.
 - `map_insert_refines` / `coord_map_insert_refines`, and `insert_refines` / `coord_insert_refines`
-  for the overflow invariant: the executed insert refines `insertWith (fun new _ => new)` and
-  preserves `OvWF`.
+  for the overflow invariant: the executed insert on `Stored<u64>` / `Regen<u64>` refines
+  `insertWith (fun new _ => new)` and preserves `OvWF`.
 - `build_get_refines` / `coord_build_get_refines`, and `executed_get_refines_canonical_get_total`:
   a read of a reachable build returns `some v` exactly at a key of the stream, with `v` the
   canonical read, and `none` off it. `avx2_spec_holds` discharges the AVX2 branch premise.
@@ -345,17 +348,23 @@ model `exams`, not a ghost counter on the extracted loop; the extracted loop is 
 induction over a key stream that builds the per-step AVL list is open; `capped_build_cost_le` proves
 the arithmetic given that list.
 
-On the OVH box (8 vCPU EPYC Milan, 32 GiB, Lean 4.31.0, Mathlib `v4.31.0`), `lake build` in `proof`
-exited 0 with 1720 jobs, and `lake build` in `proof/corpus` exited 0 with 9443 jobs.
-`AxiomAudit/Core.lean:791–804` printed the closed cone for `exams_le_cap`,
-`extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`,
-`capped_build_cost_le` and `capped_table_bounds`; `Map/ExecutedSelected.lean:193–194` printed it for
-`selectedReadRep_total` and `executed_get_refines_canonical_get_total`. The box carries the `PINS`
-host toolchain set (`aeneas` `b882c2f3…`, `charon` `7175631…`), and `proof/regen.sh --check` stops
-there at `audit-extraction`: that toolchain names the five `libc` externals `libc_1.*`, while the
-committed `ApeironWord.lean` and `boundary-axioms.txt` say `libc.*`. The corpus build is over the
-committed extraction; a host-set regeneration names the same five externals differently and is not
-accepted by the boundary audit.
+On the OVH box (8 vCPU EPYC Milan, 32 GiB, Lean 4.31.0, Mathlib `v4.31.0`), `lake build
+ApeironWord` in `proof` exited 0 with 1720 jobs, and `lake build` in `proof/corpus` exited 0 with
+9443 jobs. `AxiomAudit/Core.lean:791–804` printed the closed cone for `exams_le_cap`,
+`extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`, `avl_height_le`,
+`avl_height_le_of_len`, `capped_build_cost_le` and `capped_table_bounds`; `AxiomAudit.lean:239–361`
+audits the probe, constructor, insert and build headlines (`avx2_spec_holds` at `:275`); and the
+selected read, `stored_insert_total` and `coord_insert_ok` carry in-module rows
+(`Map/ExecutedSelected.lean:193–194`, `Map/ExecutedInsertStored.lean:938`,
+`Map/ExecutedInsertOk.lean:1445`).
+
+The box carries the `PINS` host toolchain set (`aeneas` `b882c2f3…`, `charon` `7175631…`), and
+`proof/regen.sh --check` stops there at `audit-extraction`: that toolchain names the five `libc`
+externals `libc_1.*` (`libc#1` in the source comments), while the committed `ApeironWord.lean` and
+`boundary-axioms.txt` say `libc.*`. The script's own `diff -u` therefore does not run; with the
+regenerated output kept, a manual `diff -u` after normalizing both spellings is empty (0 hunks), so
+the committed extraction is fresh for the current source and the audit refusal is the external
+name only. The corpus build is over the committed extraction.
 
 ### Historical fixed-shard table refinement
 
