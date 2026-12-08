@@ -4,8 +4,8 @@
 array of values, and a capped probe with a deterministic overflow tree. It is the port of the
 `hashtrinity` table at the revision recorded in `src/map/freq.rs`, and it is the body the benchmarks and
 the refinement target. `apeiron::Table` (`src/map/table.rs`) is the generic growable table specified by the corpus
-(`Apeiron.Table.HMap`, `Apeiron.Table.get`, `Apeiron.Table.insertWith`, `Apeiron.Table.build`); it is slated for removal once the executed body is
-verified, and this chapter does not describe it further.
+(`Apeiron.Table.HMap`, `Apeiron.Table.get`, `Apeiron.Table.insertWith`, `Apeiron.Table.build`); it is slated for removal once the executed body
+covers the generic key and value domain, and this chapter does not describe it further.
 
 ## Layout
 
@@ -41,8 +41,8 @@ every address sequence and every occupied set, including one an adversary fills;
 shows the bound is tight. `extracted_probe_limit_le_cap` reads the extracted probe limit;
 `blocked_all_steps_pass` and `vacant_stop_below_cap` read the `CappedOK` contract that
 `probe_rest_spec` proves of the extracted loop; and `avl_height_le` reads the overflow's AVL shape. The count is the model `exams`; the extracted
-loop is proved to satisfy `CappedOK`, and a total-correctness variant that returns its iteration
-count is not stated.
+loop is proved to satisfy `CappedOK`, a total-correctness variant that returns its iteration count
+is not stated, and the induction over a key stream that builds the per-step AVL list is open.
 
 A lookup that finds an empty slot in the capped prefix is absent without consulting the overflow.
 That holds because a primary slot only changes from `EMPTY` to occupied: `remove` leaves a
@@ -122,3 +122,6 @@ counts a key slice in parallel.
 |---|---|---|
 | `get`, `insert_with`, `remove` | at most `PROBE_CAP` primary, plus `O(log n_overflow)` after an exhausted probe | `O(1)` |
 | growth | `O(len)` re-placements, amortised `O(1)` per insert at load factor 3/4 | `O(capacity)` |
+
+The cap proof reads `get` and the last-write insert path; `remove` is not extracted
+(`proof/extract/hashtrinity_port.rs`), so its row is tested only.

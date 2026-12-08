@@ -181,11 +181,11 @@ with a 200,000-token context and at least 2 GiB free memory. **That goal is open
 | `Cell<i64>` multiply and norm form refine canonical ring operations | proved | `word_mul_denote`, `word_norm_denote` in `proof/corpus/WordRefinement.lean` |
 | Lean axiom cone stays within `propext`, `Classical.choice`, `Quot.sound` | proved | `proof/corpus/AxiomAudit.lean`, checked by `lake build` |
 | SPIR-V fragment header check | proved | `Spirv.checkFragment_header` |
-| the HashDoS cap: at most `PROBE_CAP = 16` primary examinations and an overflow height `2·log2(n+1)+1` | proved | `exams_le_cap`, `extracted_probe_limit_le_cap`, `avl_height_le`, `capped_build_cost_le` in `proof/corpus/Security/HashDosCapped.lean`; `#audit` in `proof/corpus/AxiomAudit/Core.lean` |
+| the HashDoS cap on the `u64`/`i64` table: the extracted probe limit is at most `PROBE_CAP = 16`, the `CappedOK` step set stops below it, and an AVL overflow of `n` entries has height at most `2·log2(n+1)+1` | proved | `extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`, `avl_height_le`, `capped_build_cost_le` in `proof/corpus/Security/HashDosCapped.lean`; `#audit` in `proof/corpus/AxiomAudit/Core.lean`; the examination count is the model `exams` (`exams_le_cap`), and the key-stream AVL induction is open |
 | `Cell`, tables, engine, and SPIR-V checker boundaries | tested | `cargo test --workspace --all-features --locked` |
 | CPU throughput against llama.cpp | measured | `cargo run --release --locked --example engine_profile`, receipts in `bench/cpu/` |
 | GPU throughput against llama.cpp (RTX 4090) | measured | `cargo test --release --locked --features gpu --test gpu_gemv_match`, receipts in `bench/gpu/` |
-| executed `freq::Table` refines `Apeiron.Table` on the constructor, insert, build and read path | proved | `build_refines`, `insert_refines`, `executed_get_refines_canonical_get_total` in `proof/corpus/Map/` |
+| executed `freq::Table` (`Stored<u64>`, `Regen<u64>`) refines `Apeiron.Table` on the constructor, last-write insert, `execBuild` fold and reachable read path | proved | `new_mapRep`, `with_capacity_mapRep`, `coordinate_with_capacity_mapRep`, `build_refines`, `insert_refines`, `executed_get_refines_canonical_get_total` in `proof/corpus/Map/`; `Table::remove` is not extracted |
 | full SPIR-V checker; 7B/200k laptop goal | open | |
 
 ## What this does not claim
