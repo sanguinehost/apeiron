@@ -786,7 +786,7 @@ elab "#audit_kvstate " id:ident : command => do
 
 -- The shipped capped probe and its AVL overflow (Security/HashDosCapped.lean): the probe examines at
 -- most PROBE_CAP primary slots for every key set, the overflow is O(log n) in AVL height, and any key
--- stream costs n*(PROBE_CAP + 2 log2(n+1) + 1). .
+-- stream costs n*(PROBE_CAP + 2 log2(n+1) + 1).
 #audit Apeiron.Security.HashDos.exams_le
 #audit Apeiron.Security.HashDos.exams_le_cap
 #audit Apeiron.Security.HashDos.exams_eq_limit_of_occupied
