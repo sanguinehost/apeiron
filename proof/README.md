@@ -872,8 +872,9 @@ proof/regen.sh --check          # prints: extraction is fresh
   a different stripped digest, because the OCaml runtime and the Rust startup objects that `strip`
   keeps differ between host images; those digests are the `*_HOST_SHA256` set. `bootstrap.sh --check`,
   `regen.sh` and `extract.sh` accept any of the three sets.
-- CI: the `proof` job in `.github/workflows/ci.yml` runs `proof/bootstrap.sh`, `proof/regen.sh --check`
-  and `cd proof/corpus && lake exe cache get && lake build` on a clean runner. Its steps, run
+- CI: the `proof` job in `.github/workflows/ci.yml` runs `proof/bootstrap.sh`,
+  `python3 proof/audit-extraction-test.py`, `proof/regen.sh --check` and
+  `cd proof/corpus && lake exe cache get && lake build` on a clean runner. Its steps, run
   verbatim in a fresh clone under a clean `HOME`, exit 0; editing `proof/ApeironWord.lean` makes
   `regen.sh --check` exit 1 (`stale: ApeironWord.lean does not match regeneration from current
   source`), and restoring it exits 0.

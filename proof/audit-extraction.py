@@ -31,10 +31,10 @@ LEAN == '-' reads the generated file from stdin, after the whole-text token scan
 
        audit-extraction.py --renamed-crates GENERATED_LEAN
 prints the crate of every declared axiom whose first path component carries a rename suffix
-(`libc_1.unix.mmap` and `libc#1::unix::mmap` both are `libc`), one per line, sorted. `regen.sh
---check` removes `<crate>_<n>` and `<crate>#<n>` from that generation with `sed` in place, which
-keeps the diff's line alignment, and then audits and diffs the rewritten file. A crate the
-allowlist does not name keeps its suffix and is refused as unlisted.
+(`libc_1.unix.mmap` is `libc`), one per line, sorted. `regen.sh --check` removes the suffix in both
+spellings (`<crate>_<n>`, `<crate>#<n>`) from that generation with `sed` in place, which keeps the
+diff's line alignment, and then audits and diffs the rewritten file. A crate the allowlist does not
+name keeps its suffix and is refused as unlisted.
 """
 import re
 import sys
@@ -45,14 +45,37 @@ TOKEN = re.compile(r"(^|\s)(sorry|admit)(\s|$)")
 AXIOM_LINE = re.compile(r"^axiom\s+(\S+)")
 AXIOM_BARE = re.compile(r"^axiom\s*$")
 CONT = re.compile(r"^\s+(\S+)")
-# The crate-rename suffix Charon adds: `libc_1` is the second crate named `libc` in the unit.
-RENAME = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)_([0-9]+)(?=\.|$)")
+# The crate-rename suffix Charon adds: `libc_1` is the second crate named `libc` in the unit. A
+# crate is the first path component of a declared name; the suffix ends it, so a `_<n>` followed by
+# a name character (`__self_0`, `quant.Q8_0_QK`) is not a rename and a `_<n>` followed by `.` or `:`
+# is. A crate name begins with a letter, so `__self_0` is not one. `regen.sh` removes the suffix
+# under the same rule, so the rewrite and the audit compare the same name; `re.ASCII` keeps
+# `[A-Z]` the ASCII range.
+_US = "_"
+HEAD = re.compile("^([A-Za-z%s][A-Za-z0-9%s]*)([.:])" % (_US, _US), re.ASCII)
+LEAN_SUFFIX = re.compile("^([A-Za-z][A-Za-z0-9]*)%s([0-9]+)$" % _US, re.ASCII)
+TRAILING_SUFFIX = re.compile("^([A-Za-z][A-Za-z0-9]*)%s([0-9]+)$" % _US, re.ASCII)
+
+
+def crate_head(name):
+    """Return (crate, rest) when `name` starts with a crate and names a rename suffix; else None."""
+    m = HEAD.match(name)
+    if not m:
+        return None
+    head, sep = m.group(1), m.group(2)
+    renamed = LEAN_SUFFIX.match(head)
+    if renamed:
+        return renamed.group(1), name[len(head):]
+    trailing = TRAILING_SUFFIX.match(name)
+    if trailing:
+        return trailing.group(1), name[trailing.end():]
+    return None
 
 
 def canonical(name):
     """`libc_1.unix.mmap` -> `libc.unix.mmap`; every other name is unchanged."""
-    m = RENAME.match(name)
-    return m.group(1) + name[m.end():] if m else name
+    h = crate_head(name)
+    return (h[0] + h[1]) if h else name
 
 
 def read_allowlist(path):
@@ -84,18 +107,20 @@ def read_allowlist(path):
     return allowed
 
 
-# The two spellings of a crate-rename suffix: the Lean crate name (`libc_1`) and the Rust path
-# segment (`libc#1`). `regen.sh` applies the removal in place; the audit's `canonical` reads the
-# Lean spelling of each declared name.
-SUFFIX_LEAN = re.compile(r"^([A-Za-z][A-Za-z0-9]*)_[0-9]+$")
-SUFFIX_RUST = re.compile(r"^([A-Za-z][A-Za-z0-9]*)#[0-9]+$")
+# A declared name is the Lean spelling only: the Rust path (`libc#1::…`) appears in the axiom's
+# doc comment and attributes, and Aeneas writes a Rust path segment with `::`, so it never heads a
+# declared axiom name. `_` is the only separator the Lean spelling has between the crate and its
+# suffix. `crate_of` reads the same head `canonical` does, so the rewrite and the audit cannot
+# disagree about which name is a renamed crate.
 
 
 def crate_of(name):
-    """`libc_1.unix.mmap` -> `libc`, `libc#1::unix::mmap` -> `libc`; else None."""
-    head = re.split(r"[.:]", name, maxsplit=1)[0]
-    m = SUFFIX_LEAN.match(head) or SUFFIX_RUST.match(head)
-    return m.group(1) if m else None
+    """`libc_1.unix.mmap` -> `libc`; a name that does not start with a renamed crate is None."""
+    m = HEAD.match(name)
+    if not m:
+        return None
+    renamed = LEAN_SUFFIX.match(m.group(1))
+    return renamed.group(1) if renamed else None
 
 
 def renamed_crates(path):
