@@ -358,13 +358,18 @@ selected read, `stored_insert_total` and `coord_insert_ok` carry in-module rows
 (`Map/ExecutedSelected.lean:193–194`, `Map/ExecutedInsertStored.lean:938`,
 `Map/ExecutedInsertOk.lean:1445`).
 
-The box carries the `PINS` host toolchain set (`aeneas` `b882c2f3…`, `charon` `7175631…`), and
-`proof/regen.sh --check` stops there at `audit-extraction`: that toolchain names the five `libc`
-externals `libc_1.*` (`libc#1` in the source comments), while the committed `ApeironWord.lean` and
-`boundary-axioms.txt` say `libc.*`. The script's own `diff -u` therefore does not run; with the
-regenerated output kept, `sed 's/libc_1\./libc./g; s/libc#1/libc/g'` on the regenerated file leaves
-an empty `diff -u` against the committed one (0 hunks), so the committed extraction is fresh for
-the current source and the audit refusal is the external name only. The corpus build is over the committed extraction.
+The box carries the `PINS` host toolchain set (`aeneas` `b882c2f3…`, `charon` `7175631…`). Its
+generation names the five `libc` externals `libc_1.*` (`libc#1` in the source comments) and the
+committed `ApeironWord.lean` and `boundary-axioms.txt` say `libc.*`: the extract unit reaches `libc`
+both as the crate dependency and as the `proof/extract` dev-dependency, and Charon's
+disambiguating `#1` suffix is part of the name it gives the crate. `regen.sh --check` removes that
+suffix from the fresh generation before it audits and diffs it; the audited extraction is the
+fresh one, and its rewritten bytes equal the committed file byte for byte (`sha256
+94566703bcc490b825b9aef52d9de50a27fc12328d901cd15de233d23e207736`), so the committed extraction is
+fresh for the current source. `audit-extraction.py` compares an allowlist name against the
+generated name with only that suffix removed and refuses every other difference, including two
+generated names that reduce to one entry; `proof/audit-extraction-test.py` pins the admitted names,
+the refusals, and the rewrite `regen.sh` applies. The corpus build is over the committed extraction.
 
 ### Historical fixed-shard table refinement
 
