@@ -867,11 +867,35 @@ audit() {
     python3 "$PROOF_DIR/audit-extraction.py" "$1" "$PROOF_DIR/boundary-axioms.txt"
 }
 
+# `--check` audits the fresh generation, not the committed file. Before this, a fresh generation
+# that named a crate `libc_1.*` (Charon's rename suffix; the extract unit reaches `libc` both as the
+# crate dependency and as the dev-dependency) was refused against an allowlist that says `libc.*`,
+# so the audit verdict depended on the cargo graph of the runner rather than on this tree. The
+# failing run was the `Proof (extraction + Lean)` job's `Extraction is fresh` step on `ecb40818`:
+# five unlisted `libc_1.*` axioms along with the five `libc.*` entries reported absent.
+#
+# The comparison is on the generation with only the suffix removed. The crate list comes from the
+# generation (`audit-extraction.py --renamed-crates`), and the removal is `sed` in place, so the
+# file keeps its line structure, the diff stays line-aligned, and a fresh generation that differs
+# from the committed file for any other reason is still a stale refusal.
+normalize_renames() {
+    python3 "$PROOF_DIR/audit-extraction.py" --renamed-crates "$1" >"$1.renames"
+    # `<crate>_<n>` and `<crate>#<n>` both name the crate with Charon's suffix. The suffix is
+    # removed only where the digit run ends the crate name (a non-digit follows), so `libc_12` is
+    # one rewrite; extended-regex `\\1` stands for that character. An empty list is no rewrite.
+    while IFS= read -r crate; do
+        [ -n "$crate" ] || continue
+        sed -i -E "s/${crate}[#_][0-9]+([^0-9]|$)/${crate}\\1/g" "$1"
+    done <"$1.renames"
+    rm -f "$1.renames"
+}
+
 if [ "${1:-}" = "--check" ]; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     mkdir -p "$tmp/out"
     run_extract "$tmp/out" "$tmp/$CRATE.llbc"
+    normalize_renames "$tmp/out/$GENERATED"
     audit "$tmp/out/$GENERATED"
     if ! diff -u "$PROOF_DIR/$GENERATED" "$tmp/out/$GENERATED"; then
         echo "stale: $GENERATED does not match regeneration from current source" >&2
@@ -879,6 +903,8 @@ if [ "${1:-}" = "--check" ]; then
     fi
     echo "extraction is fresh"
 else
+    # The regenerate-in-place route audits the file it wrote, as it did before; only `--check`
+    # audits a generation whose names the runner's cargo graph fixed.
     run_extract "$PROOF_DIR" "$LLBC"
     rm -f "$LLBC"
     audit "$PROOF_DIR/$GENERATED"
