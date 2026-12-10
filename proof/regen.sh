@@ -880,12 +880,14 @@ audit() {
 # from the committed file for any other reason is still a stale refusal.
 normalize_renames() {
     python3 "$PROOF_DIR/audit-extraction.py" --renamed-crates "$1" >"$1.renames"
-    # `<crate>_<n>` and `<crate>#<n>` both name the crate with Charon's suffix. The suffix is
-    # removed only where the digit run ends the crate name (a non-digit follows), so `libc_12` is
-    # one rewrite; extended-regex `\\1` stands for that character. An empty list is no rewrite.
+    # The crate list is the Lean spelling of each declared axiom (`<crate>_<n>.…`). The rewrite
+    # removes that suffix there, and the Rust spelling (`<crate>#<n>::…`) in the same axiom's doc
+    # comment and attributes, only where a non-name character follows it, so a `_<n>` inside a name
+    # is untouched; this is the rule `audit-extraction.py` matches with. Extended-regex `\1` stands
+    # for the following character. An empty list is no rewrite.
     while IFS= read -r crate; do
         [ -n "$crate" ] || continue
-        sed -i -E "s/${crate}[#_][0-9]+([^0-9]|$)/${crate}\\1/g" "$1"
+        sed -i -E "s/${crate}[#_][0-9]+([^A-Za-z0-9_]|$)/${crate}\1/g" "$1"
     done <"$1.renames"
     rm -f "$1.renames"
 }

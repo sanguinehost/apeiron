@@ -185,6 +185,24 @@ class RenameRewrite(unittest.TestCase):
             os.unlink(path)
         self.assertEqual(out, ["libc", "other"])
 
+    def test_regen_check_rewrites_the_fresh_generation_before_it_audits(self):
+        # The unit above is the rewrite; this pins where `--check` applies it. Without this call a
+        # generation that names the crate `libc_1` is audited and diffed in that spelling, which is
+        # the CI failure the function exists to prevent. The order is part of the fix: the audit
+        # and the diff both read the rewritten file, not the one `run_extract` wrote.
+        start = self.script.index('if [ "${1:-}" = "--check" ]; then')
+        end = self.script.index('\nfi\n\ncd "$PROOF_DIR"\n', start)
+        branch = self.script[start:end]
+        self.assertIn('run_extract "$tmp/out" "$tmp/$CRATE.llbc"', branch)
+        self.assertLess(
+            branch.index('normalize_renames "$tmp/out/$GENERATED"'),
+            branch.index('audit "$tmp/out/$GENERATED"'),
+        )
+        self.assertLess(
+            branch.index('normalize_renames "$tmp/out/$GENERATED"'),
+            branch.index('diff -u "$PROOF_DIR/$GENERATED" "$tmp/out/$GENERATED"'),
+        )
+
     def test_the_committed_generation_carries_no_rename(self):
         # The capture in `proof/` is written with the allowlist's spelling: no crate in it carries
         # a suffix, so `--check` rewrites nothing and diffs the generation as it stands.
