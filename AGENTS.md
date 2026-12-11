@@ -108,7 +108,7 @@ The box is a copy, not a checkout: it has no `.git`, and `.intent/` and `.claude
 and stay here. Commit here; rsync a file edited there back before committing it. The box serves six
 repositories: one heavy job at a time, and a lane does not rsync into a tree another lane is
 building. A gate result from the box is evidence for the CPU tier and the documentation checks; the
-GPU tier needs the `glslc` pin and a device, neither of which the box has. A **timed** result from
+GPU tier's pinned `glslc` is on the PC, not the box. A **timed** result from
 the box is not evidence for the laptop: the target device is the laptop (i5-10210U, 15 W, 6 MB L3),
 so a speed claim names the laptop and is confirmed here in a quiet window.
 
@@ -136,12 +136,13 @@ library or ICD exists for Linux, so a guest `vulkaninfo` lists `llvmpipe` (CPU) 
 guest run is a GPU run only when its `vulkaninfo --summary` lists `NVIDIA GeForce RTX 5080`. A CUDA
 result from the guest is evidence for the CUDA path, not for a Vulkan kernel.
 
-`glslc` is installed on neither Windows nor the guest, and the GPU tier's byte-identical SPIR-V
-check needs the shaderc version the gates pin, with the `glslc` flags in `tools/provenance.toml`,
-installed from the Vulkan SDK. A Windows GPU run needs the Vulkan SDK there; the guest gains no
-device from one. The tree is synced through WSL: the Windows toolchain has no `rsync`, and an edit
-made in the guest is rsynced back before it is committed. The same excludes apply, and the PC's
-disk holds an artifact, not a tree.
+The guest holds `glslc` v2026.4, built from the pinned shaderc tag into `/usr/local/bin` (SPIRV-Tools
+v2026.4 `ef96ed76`, glslang `e1b562a8`), and it reproduces all 20 committed `src/gpu/spirv` images
+byte-for-byte with the flags in `tools/provenance.toml`. The guest is CPU-only, so that is the
+byte check and not a device test. Windows has no `glslc`; a Windows GPU run needs it there, and the
+`vulkaninfo --summary` on Windows, not the guest's, names a Vulkan device. The tree is synced
+through WSL: the Windows toolchain has no `rsync`, and an edit made in the guest is rsynced back
+before it is committed. The same excludes apply, and the PC's disk holds an artifact, not a tree.
 
 A PC result is evidence for the CPU tier and the documentation checks, as a box result is. A
 Windows GPU result is evidence for the PC's device; the laptop keeps its own claim. A **timed**
@@ -285,9 +286,10 @@ On the box (§ Resource discipline) the same commands run under `~/bin/adg run -
 GPU and its `glslc` (shaderc 2023.8) does not reproduce the committed SPIR-V, so `--all-features`
 reports the GPU suite red there: 45 tests, 14 comparing `glslc` output byte-for-byte and 31 needing
 a device. The `coopmat` byte check also runs with `gpu` off, so `cargo test --workspace --locked`
-on the box is 668 passed, 1 failed, and the failure is that check. Neither the laptop nor the box
-has `glslc`, so the tier runs on neither; its host is the PC (§ Resource discipline), once the
-Vulkan SDK is installed there. `mdbook test`
+on the box is 668 passed, 1 failed, and the failure is that check. The CPU host that has the pinned
+compiler is the PC (§ Resource discipline): its guest's `glslc` v2026.4 reproduces all 20 committed
+images, which is the byte comparison on a host the GPU tier's compiler runs on, and it still has no
+Vulkan device, so the device tests run on Windows with a Vulkan SDK `glslc`. `mdbook test`
 needs its own target directory on the box, for the reason above:
 
 ```sh
