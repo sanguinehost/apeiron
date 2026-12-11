@@ -210,8 +210,10 @@ jobs:
       - name: Aeneas and Charon (pinned, stripped digests)
         run: proof/bootstrap.sh --step-timeout 3000
 
-      - name: Extraction is fresh
-        run: proof/regen.sh --check
+      - name: Extraction audit and freshness
+        run: |
+          python3 proof/audit-extraction-test.py
+          proof/regen.sh --check
 
       - name: Lean bridge (Mathlib cache, then build)
         working-directory: proof/corpus
