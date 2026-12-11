@@ -159,7 +159,7 @@ there only when
 ssh lucas@100.117.105.92 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader'
 ```
 
-reads under 10% and under 2 GiB. Stop the job when a game starts. Free RAM stays near 32 GiB with a
+reads under 10% and under 2048 MiB. Stop the job when a game starts. Free RAM stays near 32 GiB with a
 game live and does not decide it, and a timed result measured beside a game is not evidence.
 
 When a command must run here it goes through
