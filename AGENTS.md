@@ -124,21 +124,28 @@ It holds `cargo`, `clang`, `cmake`, `ninja` and 953 GB on `/`; `~/.cargo/bin` is
 only, so a non-login shell sources `~/.cargo/env`.
 
 The PC is outside the laptop's guard and counts in the workspace's one heavy job: `cargo` runs there
-unguarded, one heavy job at a time across all three hosts. WSL does not offer the 5080: no
-NVIDIA or D3D12 ICD is registered in `/usr/share/vulkan/icd.d`, so `vulkaninfo --summary` lists
-`llvmpipe` (CPU), although `/dev/dxg`, Mesa's `d3d12_dri.so` and `/usr/lib/wsl/lib`'s NVIDIA
-libraries (`libnvidia-ml.so.1`, driver 615.78.05) are present. A guest run is a GPU run only when
-`vulkaninfo --summary` lists `NVIDIA GeForce RTX 5080`.
+unguarded, one heavy job at a time across all three hosts. The session is elevated: every command
+there runs as administrator without a prompt, so a command that changes the machine says so first.
+
+The 5080 is a Windows Vulkan device and not a WSL one. The driver registers its ICD through the
+adapter's PnP key (`VulkanDriverName`) and the loader adds it with no value under
+`HKLM\SOFTWARE\Khronos\Vulkan\Drivers`; a second manifest for `nvoglv64.dll` under that key adds no
+device, and Windows lists one 5080 at Vulkan 1.4.351. In the guest, `/dev/dxg` and the NVIDIA
+userspace give CUDA only (`nvidia-smi`: `NVIDIA GeForce RTX 5080, 16303 MiB, 617.42`); no Vulkan
+library or ICD exists for Linux, so a guest `vulkaninfo` lists `llvmpipe` (CPU) or nothing, and a
+guest run is a GPU run only when its `vulkaninfo --summary` lists `NVIDIA GeForce RTX 5080`. A CUDA
+result from the guest is evidence for the CUDA path, not for a Vulkan kernel.
 
 `glslc` is installed on neither Windows nor the guest, and the GPU tier's byte-identical SPIR-V
 check needs the shaderc version the gates pin, with the `glslc` flags in `tools/provenance.toml`,
-installed from the Vulkan SDK. The tree is synced through WSL: the Windows toolchain has no
-`rsync`. The same excludes apply, and the PC's disk holds an artifact, not a tree. The PC is a
-build host, not a checkout: commit here, and rsync a file edited there back before committing it.
+installed from the Vulkan SDK. A Windows GPU run needs the Vulkan SDK there; the guest gains no
+device from one. The tree is synced through WSL: the Windows toolchain has no `rsync`, and an edit
+made in the guest is rsynced back before it is committed. The same excludes apply, and the PC's
+disk holds an artifact, not a tree.
 
-A PC result is evidence for the CPU tier and the documentation checks, as a box result is; the GPU
-tier is evidence only where the device is listed and the SPIR-V check is green. A **timed** result
-from the PC is evidence for the PC, not for the laptop.
+A PC result is evidence for the CPU tier and the documentation checks, as a box result is. A
+Windows GPU result is evidence for the PC's device; the laptop keeps its own claim. A **timed**
+result from the PC is evidence for the PC, not for the laptop.
 
 When a command must run here it goes through
 [`~/Workspace/tools/agent-guard`](/home/lucas/Workspace/tools/agent-guard) under
@@ -248,8 +255,9 @@ On the box (§ Resource discipline) the same commands run under `~/bin/adg run -
 GPU and its `glslc` (shaderc 2023.8) does not reproduce the committed SPIR-V, so `--all-features`
 reports the GPU suite red there: 45 tests, 14 comparing `glslc` output byte-for-byte and 31 needing
 a device. The `coopmat` byte check also runs with `gpu` off, so `cargo test --workspace --locked`
-on the box is 668 passed, 1 failed, and the failure is that check. The laptop has no `glslc` at
-all, so this tier runs on neither host; run it where the compiler pin is installed. `mdbook test`
+on the box is 668 passed, 1 failed, and the failure is that check. Neither the laptop nor the box
+has `glslc`, so the tier runs on neither; its host is the PC (§ Resource discipline), once the
+Vulkan SDK is installed there. `mdbook test`
 needs its own target directory on the box, for the reason above:
 
 ```sh
