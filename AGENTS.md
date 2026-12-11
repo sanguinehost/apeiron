@@ -112,6 +112,34 @@ GPU tier needs the `glslc` pin and a device, neither of which the box has. A **t
 the box is not evidence for the laptop: the target device is the laptop (i5-10210U, 15 W, 6 MB L3),
 so a speed claim names the laptop and is confirmed here in a quiet window.
 
+**The GPU host is the Windows PC, `lucas@100.117.105.92`** (i9-14900KF, 32 threads; 64 GiB; RTX
+5080, driver 32.0.16.1742 at Vulkan 1.4; 1.9 TB disk, 668 GB free). Windows 11 has an OpenSSH
+server and a native Rust 1.100.1 MSVC toolchain. The Linux host is Ubuntu under WSL2:
+
+```sh
+ssh lucas@100.117.105.92 'wsl -d Ubuntu -- su - lucas -c "<command>"'
+```
+
+It holds `cargo`, `clang`, `cmake`, `ninja` and 953 GB on `/`; `~/.cargo/bin` is on the login PATH
+only, so a non-login shell sources `~/.cargo/env`.
+
+The PC is outside the laptop's guard and counts in the workspace's one heavy job: `cargo` runs there
+unguarded, one heavy job at a time across all three hosts. WSL does not offer the 5080: no
+NVIDIA or D3D12 ICD is registered in `/usr/share/vulkan/icd.d`, so `vulkaninfo --summary` lists
+`llvmpipe` (CPU), although `/dev/dxg`, Mesa's `d3d12_dri.so` and `/usr/lib/wsl/lib`'s NVIDIA
+libraries (`libnvidia-ml.so.1`, driver 615.78.05) are present. A guest run is a GPU run only when
+`vulkaninfo --summary` lists `NVIDIA GeForce RTX 5080`.
+
+`glslc` is installed on neither Windows nor the guest, and the GPU tier's byte-identical SPIR-V
+check needs the shaderc version the gates pin, with the `glslc` flags in `tools/provenance.toml`,
+installed from the Vulkan SDK. The tree is synced through WSL: the Windows toolchain has no
+`rsync`. The same excludes apply, and the PC's disk holds an artifact, not a tree. The PC is a
+build host, not a checkout: commit here, and rsync a file edited there back before committing it.
+
+A PC result is evidence for the CPU tier and the documentation checks, as a box result is; the GPU
+tier is evidence only where the device is listed and the SPIR-V check is green. A **timed** result
+from the PC is evidence for the PC, not for the laptop.
+
 When a command must run here it goes through
 [`~/Workspace/tools/agent-guard`](/home/lucas/Workspace/tools/agent-guard) under
 [`~/Workspace/RESOURCE_GUARD.md`](/home/lucas/Workspace/RESOURCE_GUARD.md): one heavy job across the
