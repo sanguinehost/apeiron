@@ -147,6 +147,21 @@ A PC result is evidence for the CPU tier and the documentation checks, as a box 
 Windows GPU result is evidence for the PC's device; the laptop keeps its own claim. A **timed**
 result from the PC is evidence for the PC, not for the laptop.
 
+The PC is also the CPU host that outlives the box. The OVH trial credit expires; when it does, the
+PC takes the box's role in this section. It holds 32 threads against the box's 8 and 32 GiB of 64,
+so it is the larger of the two and the one a fit campaign or a Lean build goes to first.
+
+The PC is a shared household machine, and a game there is the measured case: 91–97% of the 5080,
+about 10 GiB of 16.3 GiB VRAM, 250–272 W, 20–29% of 32 threads and 13.8 GiB of 64 GiB. Start a job
+there only when
+
+```sh
+ssh lucas@100.117.105.92 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader'
+```
+
+reads under 10% and under 2 GiB. Stop the job when a game starts. Free RAM stays near 32 GiB with a
+game live and does not decide it, and a timed result measured beside a game is not evidence.
+
 When a command must run here it goes through
 [`~/Workspace/tools/agent-guard`](/home/lucas/Workspace/tools/agent-guard) under
 [`~/Workspace/RESOURCE_GUARD.md`](/home/lucas/Workspace/RESOURCE_GUARD.md): one heavy job across the
