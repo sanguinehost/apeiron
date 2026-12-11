@@ -145,22 +145,37 @@ disk holds an artifact, not a tree.
 
 A PC result is evidence for the CPU tier and the documentation checks, as a box result is. A
 Windows GPU result is evidence for the PC's device; the laptop keeps its own claim. A **timed**
-result from the PC is evidence for the PC, not for the laptop.
+result from the PC is evidence for the PC, not for the laptop. This holds for every maintainer-gate
+step and every documentation check that needs only the CPU: `cargo test --workspace --locked`,
+clippy, fmt, `tools/check-claims.py`, `tools/book-check.py`, `mdbook build` and `mdbook test`, and
+`proof/regen.sh --check`. They are decided by CPU load and free memory like any other job and run
+while a game is up. A shader, a Vulkan device test and a GPU fit are the jobs the device decides.
 
 The PC is also the CPU host that outlives the box. The OVH trial credit expires; when it does, the
 PC takes the box's role in this section. It holds 32 threads against the box's 8 and 32 GiB of 64,
 so it is the larger of the two and the one a fit campaign or a Lean build goes to first.
 
-The PC is a shared household machine, and a game there is the measured case: 91–97% of the 5080,
-about 10 GiB of 16.3 GiB VRAM, 250–272 W, 20–29% of 32 threads and 13.8 GiB of 64 GiB. Start a job
-there only when
+The PC is a shared household machine. A job there is decided by CPU load and free memory, which is
+what a build consumes:
+
+```sh
+ssh lucas@100.117.105.92 'wsl -d Ubuntu -- su - lucas -c "free -m | head -2; uptime"'
+```
+
+A load average near `nproc` or free memory that cannot hold the link step means wait; an idle CPU
+with tens of GiB free means build. A game holds the 5080 — the measured case is 91–97% of it, about
+10 GiB of 16.3 GiB VRAM, 250–272 W, 20–29% of 32 threads and 13.8 GiB of 64 GiB — and free RAM stays
+near 32 GiB with one live. It makes a **timed** result useless as evidence and nothing else: a
+correctness run, a `cargo test` or a Lean build proceeds while a game is up.
+
+A job that needs the device is the exception, and it is decided by the device:
 
 ```sh
 ssh lucas@100.117.105.92 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader'
 ```
 
-reads under 10% and under 2048 MiB. Stop the job when a game starts. Free RAM stays near 32 GiB with a
-game live and does not decide it, and a timed result measured beside a game is not evidence.
+Under 10% and under 2048 MiB runs it; anything else waits, because a kernel under a game is measured
+beside a game.
 
 When a command must run here it goes through
 [`~/Workspace/tools/agent-guard`](/home/lucas/Workspace/tools/agent-guard) under
@@ -292,7 +307,8 @@ cd proof/corpus && lake build   # the bridge, including the axiom audit
 Run Lean from the package directory, never `lake -d` from elsewhere: the toolchain is chosen by the
 package's `lean-toolchain`. Lean builds can take several GB. Run them through
 `/home/lucas/Workspace/tools/agent-guard run -- lake build` and use `LEAN_NUM_THREADS=1`. If the
-build needs more than the derived cap, it does not run on this laptop; use the larger box. Do not
+build needs more than the derived cap, it does not run on this laptop; it runs on the PC
+(§ Resource discipline), which is decided by CPU load and free memory rather than by the GPU. Do not
 raise the cap here. `set_option maxHeartbeats 0` and unbounded kernel reduction are not accepted in
 a committed proof.
 
