@@ -89,9 +89,9 @@ port removes.
 ## Resource discipline
 
 **Heavy jobs run on the OVH box, not here.** `ubuntu@139.99.223.161` (Sydney; 8 vCPU EPYC
-Milan, 32 GiB, 200 GB disk; A$300 trial credit to 2026-12-24) holds a copy of this tree under
-`~/Workspace/apeiron-nq` and runs one heavy job at a time under `~/bin/adg` (16 GiB cap, 8 jobs,
-800% CPU, swap zero):
+Milan, 32 GiB, 200 GB disk; A$300 trial credit to 2026-12-24, A$233 left at 12 days out) holds a
+copy of this tree under `~/Workspace/apeiron-nq` and runs one heavy job at a time under `~/bin/adg`
+(16 GiB cap, 8 jobs, 800% CPU, swap zero):
 
 ```sh
 rsync -az --delete --exclude target/ --exclude .git --exclude .intent/ --exclude .claude/ \
