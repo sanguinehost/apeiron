@@ -166,6 +166,19 @@ ran at 0.6–2.7 MB/s. The link is not stable: a 5 MB `scp` on 2026-11-24 ran at
 185 ms average RTT to the box and 291 ms to `1.1.1.1`, so the first sync of a tree with fixtures
 takes an hour and a per-edit sync is only the changed files. Copy an artifact, not a tree.
 
+## Credit burn, read at 12 days out
+
+| field | value | source |
+|---|---|---|
+| remaining credit | **A$233** | OVH manager, read by the owner |
+| used | **A$101** | same |
+| expiry | 2026-12-24, 12 days after the reading | `GET /cloud/project/{id}/credit/284478` |
+
+A$101 of the A$300 in 18 days is A$5.61/day at the box's A$8.69/day list rate (A$0.3622/h × 24),
+so the box ran for about 11.6 of those days. At that rate the remaining A$233 covers 41 days and the
+expiry, not the balance, ends the box: about A$67 of credit is forfeited. The box is idle at the
+reading (`uptime` load 0.00, 29 GiB of 30 available), so the idle hours are already in the A$101.
+
 ## After 2026-12-24
 
 The credit expires; the instance is destroyed by then or starts billing cash at A$0.3622/h. The
