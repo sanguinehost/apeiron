@@ -22,12 +22,74 @@ use std::ffi::c_void;
 use std::os::raw::c_char;
 use std::sync::{Mutex, PoisonError};
 
-// ── dlopen/dlsym (glibc; RTLD_NOW = 2, bits/dlfcn.h) ────────────────────────────────────────────
+// ── The host loader: dlopen/dlsym on Unix (glibc; RTLD_NOW = 2, bits/dlfcn.h), `LoadLibraryW`/
+//    `GetProcAddress` on Windows. One pair of names for both, so every call site below is shared.
+#[cfg(unix)]
 extern "C" {
     fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
+#[cfg(unix)]
 const RTLD_NOW: i32 = 2;
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+
+    /// `LoadLibraryW` over a UTF-8 name. A null return is the honest "not present".
+    pub fn dlopen(name: &str, _flags: i32) -> *mut c_void {
+        let wide: Vec<u16> = OsStr::new(name).encode_wide().chain([0]).collect();
+        unsafe { LoadLibraryW(wide.as_ptr()) }
+    }
+
+    /// `GetProcAddress`, stepped as Unix's `dlsym(handle, name)` is.
+    pub fn dlsym_step(handle: *mut c_void, symbol: &[u8]) -> *mut c_void {
+        unsafe { GetProcAddress(handle, symbol.as_ptr()) }
+    }
+}
+#[cfg(windows)]
+use win::dlopen;
+
+/// `dlsym(handle, name)` on Unix; on Windows the same step through `GetProcAddress`.
+#[cfg(unix)]
+unsafe fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
+    dlsym(lib, symbol.as_ptr().cast::<c_char>())
+}
+#[cfg(windows)]
+fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
+    win::dlsym_step(lib, symbol)
+}
+
+/// `dlopen(name, RTLD_NOW)` on Unix; on Windows the same step over the DLL name.
+#[cfg(unix)]
+fn load_lib(unix: &'static str) -> *mut c_void {
+    unsafe { dlopen(unix.as_ptr().cast::<c_char>(), RTLD_NOW) }
+}
+#[cfg(windows)]
+fn load_lib(unix: &'static str) -> *mut c_void {
+    win::dlopen(lib_name(unix), 0)
+}
+
+/// The shared-library name a loader given a Unix soname opens on this host.
+#[cfg(unix)]
+fn lib_name(unix: &'static str) -> &'static str {
+    unix
+}
+#[cfg(windows)]
+fn lib_name(unix: &'static str) -> &'static str {
+    match unix {
+        "libvulkan.so.1" => "vulkan-1.dll",
+        "libnvidia-ml.so.1" => "nvml.dll",
+        other => other,
+    }
+}
 
 // ── vk.xml facts ────────────────────────────────────────────────────────────────────────────────
 // Dispatchable handles are pointers; non-dispatchable are 64-bit.
@@ -832,6 +894,37 @@ const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
 const MAP_SHARED: i32 = 1;
 const MAP_SHARED_ANON: i32 = 1 | 0x20; // MAP_SHARED | MAP_ANONYMOUS
+
+/// The host mapping `buffer_from_mapping` adopts: `mmap(MAP_SHARED)` of the file, or
+/// `MAP_SHARED | MAP_ANONYMOUS` when there is none. `None` = the mapping failed, already blamed.
+#[cfg(unix)]
+unsafe fn map_half(file: Option<&std::fs::File>, bytes: u64) -> Option<*mut c_void> {
+    let fd = file.map_or(-1, std::os::unix::io::AsRawFd::as_raw_fd);
+    let ptr = mmap(
+        std::ptr::null_mut(),
+        bytes as usize,
+        PROT_READ | PROT_WRITE,
+        if fd < 0 { MAP_SHARED_ANON } else { MAP_SHARED },
+        fd,
+        0,
+    );
+    if ptr as isize == -1 {
+        eprintln!("host-ptr: mmap {bytes} bytes failed");
+        return None;
+    }
+    Some(ptr)
+}
+
+/// Windows has no `mmap`: the import is refused by name, and the caller falls back to RAM.
+#[cfg(windows)]
+unsafe fn map_half(file: Option<&std::fs::File>, bytes: u64) -> Option<*mut c_void> {
+    let _ = file;
+    eprintln!(
+        "host-ptr: {bytes} bytes — the external-memory import takes a POSIX mmap on Unix only; \
+on Windows the buffer stays in RAM"
+    );
+    None
+}
 const ST_MEMORY_HOST_POINTER_PROPERTIES: u32 = 1000178001;
 const EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION: u32 = 1 << 7;
 
@@ -986,11 +1079,9 @@ pub struct QueryPool {
 // ── NVML: the energy counter (libnvidia-ml). `nvmlDeviceGetTotalEnergyConsumption` is a
 //    monotonic millijoule counter — read before/after a timed region for real joules. ───────────
 pub mod nvml {
-    use std::os::raw::{c_char, c_void};
-    extern "C" {
-        fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    }
+    use super::{dlsym_step, load_lib};
+    use std::os::raw::c_void;
+    #[cfg(unix)]
     const RTLD_NOW: i32 = 2;
     type Device = *mut c_void;
     type Init = unsafe extern "C" fn() -> i32;
@@ -1011,11 +1102,11 @@ pub mod nvml {
     impl Nvml {
         /// Load NVML, init, grab GPU 0. `None` = not present (honest skip).
         pub unsafe fn load() -> Option<Nvml> {
-            let lib = dlopen(b"libnvidia-ml.so.1\0".as_ptr().cast::<c_char>(), RTLD_NOW);
+            let lib = load_lib("libnvidia-ml.so.1");
             if lib.is_null() {
                 return None;
             }
-            let sym = |n: &[u8]| dlsym(lib, n.as_ptr().cast::<c_char>());
+            let sym = |n: &[u8]| dlsym_step(lib, n);
             let init_ptr = sym(b"nvmlInit_v2\0");
             let handle_ptr = sym(b"nvmlDeviceGetHandleByIndex_v2\0");
             let energy_ptr = sym(b"nvmlDeviceGetTotalEnergyConsumption\0");
@@ -1169,11 +1260,11 @@ impl Vk {
     /// Load the loader, create an instance/device on the first compute-capable physical device.
     /// `Err(msg)` = honest skip (no loader / no device), never a hard failure.
     pub unsafe fn load() -> Result<Vk, String> {
-        let lib = dlopen(b"libvulkan.so.1\0".as_ptr().cast::<c_char>(), RTLD_NOW);
+        let lib = load_lib("libvulkan.so.1");
         if lib.is_null() {
             return Err("libvulkan.so.1 not found".into());
         }
-        let gipa_ptr = dlsym(lib, b"vkGetInstanceProcAddr\0".as_ptr().cast::<c_char>());
+        let gipa_ptr = dlsym_step(lib, b"vkGetInstanceProcAddr\0");
         if gipa_ptr.is_null() {
             return Err("vkGetInstanceProcAddr not found".into());
         }
@@ -2235,21 +2326,10 @@ impl Vk {
                 Some(f)
             }
         };
-        let fd = file
-            .as_ref()
-            .map_or(-1, std::os::unix::io::AsRawFd::as_raw_fd);
-        let ptr = mmap(
-            std::ptr::null_mut(),
-            bytes as usize,
-            PROT_READ | PROT_WRITE,
-            if fd < 0 { MAP_SHARED_ANON } else { MAP_SHARED },
-            fd,
-            0,
-        );
-        if ptr as isize == -1 {
-            eprintln!("host-ptr: mmap {bytes} bytes failed");
-            return None;
-        }
+        let ptr = match map_half(file.as_ref(), bytes) {
+            Some(ptr) => ptr,
+            None => return None,
+        };
         // The fd may close; the mapping keeps the file alive. Leaked with the mapping, on purpose.
         std::mem::forget(file);
         let _ = path;
@@ -2362,6 +2442,7 @@ impl Vk {
     ///
     /// # Safety
     /// Allocates and immediately leaks a small probe mapping; call once, at startup, for diagnosis.
+    #[cfg(unix)]
     pub unsafe fn import_anon_probe(&self, bytes: u64) -> bool {
         if !self.has_exthost {
             return false;
