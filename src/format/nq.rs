@@ -1145,7 +1145,9 @@ pub fn open(path: &str) -> Result<NqPack, OpenError> {
 }
 
 /// A read-only file mapping whose pages are file-backed and therefore reclaimable.
-#[cfg(target_os = "linux")]
+/// Windows loads the whole pack instead of mapping it ([`open`]'s Windows arm), so the mapping type
+/// is only reachable on the target whose `open` makes one.
+#[cfg(any(target_os = "linux", doc))]
 #[doc(hidden)]
 pub struct MappedFile {
     ptr: *mut libc::c_void,
@@ -1154,12 +1156,12 @@ pub struct MappedFile {
 
 // SAFETY: the mapping is immutable for its lifetime; `open` is the only constructor and it never
 // exposes a writable view. `munmap` runs once, when the last `Arc` drops.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", doc))]
 unsafe impl Send for MappedFile {}
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", doc))]
 unsafe impl Sync for MappedFile {}
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", doc))]
 impl MappedFile {
     pub(crate) fn open(path: &str) -> std::io::Result<Self> {
         use std::os::unix::io::AsRawFd;
@@ -1196,7 +1198,7 @@ impl MappedFile {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", doc))]
 impl fmt::Debug for MappedFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MappedFile")
@@ -1206,7 +1208,7 @@ impl fmt::Debug for MappedFile {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", doc))]
 impl Drop for MappedFile {
     fn drop(&mut self) {
         // SAFETY: `ptr` and `len` are the mapping made by `open`, unmapped once here.
@@ -1396,7 +1398,7 @@ mod tests {
 
     /// The file-backed path parses the same bytes to the same pack: each mapped plane resolves to
     /// its section's extent, and `Plane`'s equality compares the elements, not the storage.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", doc))]
     #[test]
     fn a_mapped_pack_equals_the_owned_parse() {
         let p = pack(2);
