@@ -30881,7 +30881,7 @@ inductive kern.nq.NqError where
 | Overflow : kern.nq.NqError
 
 /-- [apeiron_word::nq::MappedFile]
-    Source: '../../src/format/nq.rs', lines 1150:0-1153:1
+    Source: '../../src/format/nq.rs', lines 1152:0-1155:1
     Visibility: public -/
 structure nq.MappedFile where
   ptr : MutRawPtr core.ffi.c_void
@@ -34586,7 +34586,7 @@ def loader.DecodeVectors.apply_qk_norms
     ok (r1, query1, key)
 
 /-- [apeiron_word::nq::{impl core::ops::drop::Drop for apeiron_word::nq::MappedFile}::drop]:
-    Source: '../../src/format/nq.rs', lines 1211:4-1216:5
+    Source: '../../src/format/nq.rs', lines 1213:4-1218:5
     Visibility: public -/
 def nq.MappedFile.Insts.CoreOpsDropDrop.drop
   (self : nq.MappedFile) : Result nq.MappedFile := do
@@ -34594,7 +34594,7 @@ def nq.MappedFile.Insts.CoreOpsDropDrop.drop
   ok self
 
 /-- [apeiron_word::nq::{apeiron_word::nq::MappedFile}::bytes]:
-    Source: '../../src/format/nq.rs', lines 1192:4-1196:5 -/
+    Source: '../../src/format/nq.rs', lines 1194:4-1198:5 -/
 def nq.MappedFile.bytes (self : nq.MappedFile) : Result (Slice Std.U8) := do
   let p ← core.ptr.mut_ptr.RawPtrMutT.cast Std.U8 self.ptr
   let p1 ← RawPtr.cast_scalar Std.U8 .Const p
@@ -36648,12 +36648,12 @@ def loader.hold_heap : Result Unit := do
   ok ()
 
 /-- [apeiron_word::nq::{apeiron_word::nq::MappedFile}::open::{closure}]
-    Source: '../../src/format/nq.rs', lines 1169:21-1169:79 -/
+    Source: '../../src/format/nq.rs', lines 1171:21-1171:79 -/
 @[reducible]
 def nq.MappedFile.open.closure := Unit
 
 /-- [apeiron_word::nq::{apeiron_word::nq::MappedFile}::open::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), core::io::error::Error> for apeiron_word::nq::{apeiron_word::nq::MappedFile}::open::{closure}}::call_once]:
-    Source: '../../src/format/nq.rs', lines 1169:21-1169:79 -/
+    Source: '../../src/format/nq.rs', lines 1171:21-1171:79 -/
 def
   nq.MappedFile.open.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorError.call_once
   (c : nq.MappedFile.open.closure)
@@ -36664,7 +36664,7 @@ def
     core.io.error.ErrorKind.FileTooLarge
 
 /-- Trait implementation: [apeiron_word::nq::{apeiron_word::nq::MappedFile}::open::{impl core::ops::function::FnOnce<(core::num::error::TryFromIntError,), core::io::error::Error> for apeiron_word::nq::{apeiron_word::nq::MappedFile}::open::{closure}}]
-    Source: '../../src/format/nq.rs', lines 1169:21-1169:79 -/
+    Source: '../../src/format/nq.rs', lines 1171:21-1171:79 -/
 @[reducible]
 def
   nq.MappedFile.open.closure.Insts.CoreOpsFunctionFnOnceTupleTryFromIntErrorError
@@ -36675,7 +36675,7 @@ def
 }
 
 /-- [apeiron_word::nq::{apeiron_word::nq::MappedFile}::open]:
-    Source: '../../src/format/nq.rs', lines 1164:4-1190:5 -/
+    Source: '../../src/format/nq.rs', lines 1166:4-1192:5 -/
 def nq.MappedFile.open
   (path : Str) :
   Result (core.result.Result nq.MappedFile core.io.error.Error)
@@ -98992,8 +98992,8 @@ inductive hashtrinity.algebra.Face where
     Visibility: public -/
 @[discriminant isize]
 inductive hashtrinity.algebra.Species where
-| Being : hashtrinity.algebra.Species
-| Null : hashtrinity.algebra.Species
+| Fusible : hashtrinity.algebra.Species
+| Directional : hashtrinity.algebra.Species
 
 /-- [apeiron_word::hashtrinity::algebra::{apeiron_word::hashtrinity::algebra::Face}::species]:
     Source: '../../src/map/hashtrinity/algebra.rs', lines 506:4-511:5
@@ -99001,10 +99001,10 @@ inductive hashtrinity.algebra.Species where
 def hashtrinity.algebra.Face.species
   (self : hashtrinity.algebra.Face) : Result hashtrinity.algebra.Species := do
   match self with
-  | hashtrinity.algebra.Face.Keep => ok hashtrinity.algebra.Species.Being
-  | hashtrinity.algebra.Face.Set => ok hashtrinity.algebra.Species.Null
-  | hashtrinity.algebra.Face.Count => ok hashtrinity.algebra.Species.Being
-  | hashtrinity.algebra.Face.Link => ok hashtrinity.algebra.Species.Null
+  | hashtrinity.algebra.Face.Keep => ok hashtrinity.algebra.Species.Fusible
+  | hashtrinity.algebra.Face.Set => ok hashtrinity.algebra.Species.Directional
+  | hashtrinity.algebra.Face.Count => ok hashtrinity.algebra.Species.Fusible
+  | hashtrinity.algebra.Face.Link => ok hashtrinity.algebra.Species.Directional
 
 /-- [apeiron_word::hashtrinity::algebra::keep]:
     Source: '../../src/map/hashtrinity/algebra.rs', lines 518:0-520:1

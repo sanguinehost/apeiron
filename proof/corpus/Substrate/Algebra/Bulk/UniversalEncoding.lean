@@ -106,11 +106,13 @@ theorem universal_encoding :
     -- (1) any bulk algebra realises K (constants) and S (both routings) — K is derived
     -- (`contains_K`), S is read back off the `state_stepB`/`state_stepU` fields.
     (∀ A : BulkAlgebra,
-        (∀ c : ℝ, ∃ t : A.carrier, ∀ x, A.state t x = c) ∧
-        (∀ (prev : A.carrier) (outer : ℝ → ℝ) (x : ℝ),
-            A.state (A.stepB prev outer) x = A.state prev x / outer x) ∧
-        (∀ (outer : ℝ → ℝ) (prev : A.carrier) (x : ℝ),
-            A.state (A.stepU outer prev) x = outer x / A.state prev x)) ∧
+        (∀ c : ℝ, ∃ t : A.carrier, A.state t 1 = c) ∧
+        (∀ (prev : A.carrier) (A_outer B_outer : ℝ → ℝ) (x : ℝ),
+            A.state (A.stepB prev A_outer B_outer) x =
+              A_outer x * x ^ 2 + 2 * B_outer x * x * x + A.state prev x * x ^ 2) ∧
+        (∀ (prev : A.carrier) (B_outer C_outer : ℝ → ℝ) (x : ℝ),
+            A.state (A.stepU prev B_outer C_outer) x =
+              A.state prev x * x ^ 2 + 2 * B_outer x * x * x + C_outer x * x ^ 2)) ∧
     -- (2) INITIAL — the bulk tower is the free bulk algebra (unique map out).
     (∀ A : BulkAlgebra,
         ∃ (h : BulkAlgebra.Hom A), ∀ (h' : BulkAlgebra.Hom A), h'.toFun = h.toFun) ∧

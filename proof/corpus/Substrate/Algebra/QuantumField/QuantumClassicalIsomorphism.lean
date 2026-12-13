@@ -346,9 +346,9 @@ theorem quantum_classical_isomorphism
 -- U(1)/SU(2)/Dirac) = `TrinityCodex.division_face_trinity` `{ℂ, ℍ, 𝕆}` (the three doublings where
 -- `/` stays total). There is only ONE operator (`THE_HASHMAP_PATH`: the merge / the signed orbit
 -- sum / the affine `compose`); the orbit GEOMETRY (the radius / how many branches) selects which
--- derivative order survives — value, gradient, curvature. This is how `x = B/U` was first found:
--- `∇²R/R` (the curvature tier over the value tier) IS the quantum potential, the bulk ratio
--- (`MadelungCell.quantum_potential_is_bulk_ratio`).
+-- derivative order survives — value, gradient, curvature. `∇²R/R` (the curvature tier over the
+-- value tier) is the quantum potential, a curvature ratio
+-- (`MadelungCell.quantum_potential_is_curvature_ratio`).
 
 /-- **The spinor sub-trinity — three tiers, one operator (headline).** The rotor orbit at K=1/2/4 is
     the three matrix tiers of the spinor, and the one merge reads off the derivative the orbit
@@ -363,8 +363,8 @@ theorem quantum_classical_isomorphism
 
     One operator (the signed orbit sum, the affine `compose` — `SpinorLoop`), three tiers
     (`{ℂ,ℍ,𝕆}` = `division_face_trinity`), the orbit geometry the only freedom; forward-only, no
-    backprop. And `∇²R/R = x = B/U` (`MadelungCell.quantum_potential_is_bulk_ratio`) — the curvature
-    tier over the value tier IS the bulk equation. *(Native: the three recoveries here. Bridge: the
+    backprop. And `∇²R/R` (`MadelungCell.quantum_potential_is_curvature_ratio`) — the curvature
+    tier over the value tier — is the quantum potential. *(Native: the three recoveries here. Bridge: the
     identification of the orbit tiers with the spinor matrix sizes `1×1/2×2/4×4` and with `{ℂ,ℍ,𝕆}`
     — the reading `THE_HASHMAP_PATH` §the dispersion merge / §25 lays on these primitives.)* -/
 theorem spinor_subtrinity (R0 a b p q c x y h : ℝ) (hh : h ≠ 0) :
