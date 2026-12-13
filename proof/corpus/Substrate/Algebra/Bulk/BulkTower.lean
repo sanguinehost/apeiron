@@ -1,4 +1,4 @@
-import Substrate.Algebra.Bulk.UniversalEquation
+import Substrate.Algebra.Bulk.PrincipalForm
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
@@ -7,7 +7,7 @@ import Mathlib.Tactic.Positivity
 @name The symbol, carried up a level
 @child One operator's symbol is a quadratic. Feed that quadratic into the next operator's coefficient and you have a level above — and again. At each level there is one choice: which diagonal slot the level below lands in.
 @scientist A tower is a second-order principal part whose coefficient is the level below's symbol. The transcription `stepB` puts the level below in the `u_tt` slot and `stepU` puts it in the `u_xx` slot; the two counts are complementary, and their fraction is the tower's Organisation.
-@engineer `BulkTower` inductive (`base`, `stepB`, `stepU`); `symbol` the cumulative top-level symbol; `depth` / `stepU_count` / `stepB_count` the structural counters; `organization` their ratio. `flatten` projects a tower to one `UniversalEquation`; `symbol_eq_flatten_symbol` is `rfl` at each constructor, which carries every `UniversalEquation` theorem to the tower.
+@engineer `BulkTower` inductive (`base`, `stepB`, `stepU`); `symbol` the cumulative top-level symbol; `depth` / `stepU_count` / `stepB_count` the structural counters; `organization` their ratio. `flatten` projects a tower to one `PrincipalForm`; `symbol_eq_flatten_symbol` is `rfl` at each constructor, which carries every `PrincipalForm` theorem to the tower.
 
 A second-order principal part is one quadratic in the probe. Read at a point it is three numbers,
 `(A, B, C)`; the symbol is `A·q₁² + 2·B·q₁·q₂ + C·q₂²`, and its discriminant `B² − A·C` is the
@@ -34,7 +34,7 @@ Organisation is not a separate axiom. It is a counting measure on the inductive 
 * `total_steps_eq_depth`: the two counters sum to depth (consistency).
 * `organization`: derived measure (`stepU_count / depth`).
 * `organization_in_unit_interval`: organisation lies in `[0, 1]`.
-* `flatten`: project a tower to an equivalent `UniversalEquation`.
+* `flatten`: project a tower to an equivalent `PrincipalForm`.
 * `symbol_eq_flatten_symbol`: tower symbol and flattened symbol agree.
 * `tower_state_differential`: the symbol differential holds at the top level of any tower.
 * `tower_stationary_phase`: the probes where the tower's symbol has zero probe-derivative,
@@ -46,9 +46,9 @@ Organisation is not a separate axiom. It is a counting measure on the inductive 
   `organization_nonneg`, `organization_le_one`, `organization_in_unit_interval`, and
   `symbol_eq_flatten_symbol` (`rfl` at each constructor). `organization` is `stepU_count / depth`
   with `0` at depth `0`, and the unit-interval bound is exactly `stepU_count ≤ depth`.
-* **Proved (riding):** `tower_state_differential` is `UniversalEquation.state_differential` at
+* **Proved (riding):** `tower_state_differential` is `PrincipalForm.state_differential` at
   the flattened operator's coefficients, and `tower_stationary_phase` reads that derivative's
-  zero set. The calculus is `UniversalEquation`'s; this file supplies the identification.
+  zero set. The calculus is `PrincipalForm`'s; this file supplies the identification.
 * **Anchor:** that `organization` measures "delegating to substrate versus re-managing as goal".
   That reading is not proved here and no file in this tree proves it; as proved, `organization` is a
   syntactic count of `stepU` constructors over depth.
@@ -61,7 +61,7 @@ noncomputable section
 
 namespace Sanguine
 
-open UniversalEquation
+open PrincipalForm
 
 /-- The recursive tower of second-order principal parts.
 
@@ -69,7 +69,7 @@ open UniversalEquation
     * `stepB prev A_outer B_outer`: the level below's symbol becomes the new `u_tt` coefficient.
     * `stepU prev B_outer C_outer`: the level below's symbol becomes the new `u_xx` coefficient. -/
 inductive BulkTower : Type where
-  | base (e : UniversalEquation) : BulkTower
+  | base (e : PrincipalForm) : BulkTower
   | stepB (prev : BulkTower) (A_outer B_outer : ℝ → ℝ) : BulkTower
   | stepU (prev : BulkTower) (B_outer C_outer : ℝ → ℝ) : BulkTower
 
@@ -141,9 +141,9 @@ theorem organization_in_unit_interval (t : BulkTower) :
   ⟨organization_nonneg t, organization_le_one t⟩
 
 /-- **One-level projection to an equivalent operator.** Each tower projects to a
-    `UniversalEquation` whose symbol agrees with the tower's symbol pointwise. This is one level —
+    `PrincipalForm` whose symbol agrees with the tower's symbol pointwise. This is one level —
     the current transition's operator — not a fully recursive collapse to base primitives. -/
-def flatten : BulkTower → UniversalEquation
+def flatten : BulkTower → PrincipalForm
   | base e => e
   | stepB prev A_outer B_outer => prev.flatten.composeB A_outer B_outer
   | stepU prev B_outer C_outer => prev.flatten.composeU B_outer C_outer
@@ -163,11 +163,11 @@ theorem symbol_eq_flatten_symbol (t : BulkTower) (q : ℝ × ℝ) :
     t.symbol q = t.flatten.stateFun q := rfl
 
 /-- **Top-level symbol differential for any tower.** The tower's symbol is the flattened operator's
-    frozen-coefficient symbol, so `UniversalEquation.state_differential` holds of it with no
+    frozen-coefficient symbol, so `PrincipalForm.state_differential` holds of it with no
     hypothesis on the coefficients: the derivative is in the probe. -/
 theorem tower_state_differential (t : BulkTower) (u : ℝ) (q : ℝ × ℝ) :
     deriv (t.symbol q) u = 2 * (t.flatten.A q.1 * u + t.flatten.B q.1 * q.2) :=
-  UniversalEquation.state_differential t.flatten u q
+  PrincipalForm.state_differential t.flatten u q
 
 /-- **Stationary phase at every level.** The probes on which any tower's symbol stops changing are
     the ones on which `A·q₁ + B·q₂ = 0`, read on the flattened operator's coefficients. This is
@@ -214,7 +214,7 @@ def LeafDifferentiable : BulkTower → (ℝ × ℝ) → Prop
 
 /-- The leaf operator of a tower: `flatten` at each level composes, so a step node's flattened
     operator is not its leaf's. Every recursion that walks to the bottom reads this. -/
-def leaf (t : BulkTower) : UniversalEquation :=
+def leaf (t : BulkTower) : PrincipalForm :=
   match t with
   | base e => e
   | stepB prev _ _ => leaf prev
@@ -262,7 +262,7 @@ theorem state_eq_symbol_diagonal (t : BulkTower) (x : ℝ) :
 theorem state_eq_flatten_diagonal (t : BulkTower) (x : ℝ) :
     t.state x = t.flatten.diagonal x := by
   rw [state_eq_symbol_diagonal, symbol_eq_flatten_symbol]
-  exact UniversalEquation.diagonal_eq_state t.flatten x |>.symm
+  exact PrincipalForm.diagonal_eq_state t.flatten x |>.symm
 
 end BulkTower
 end Sanguine

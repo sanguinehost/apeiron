@@ -11,10 +11,11 @@ import Mathlib.Tactic.Ring
 @scientist The quotient-rule decomposition of a ratio holds for *any* abstract derivation on *any* field, not just `deriv` on `ℝ→ℝ` — a structural (coalgebraic) claim, independent of the second-order principal part this corpus now carries.
 @engineer `abstract_bulk_differential` proves `d(a/b) = (b·da − a·db)/b²` for any `Derivation R F F`; `abstract_stationary_phase` characterises critical points by `b·Da = a·Db`.
 
-This file lifts the universal equation `x = B / U` and its differential
-decomposition from the real-analysis instance (`deriv` on `ℝ → ℝ`, proved in
-`UniversalEquation`) to the **algebraic level**: the quotient-rule
-decomposition holds for *any* abstract derivation on *any* field.
+This file lifts the quotient-rule decomposition of a ratio from a
+real-analysis instance (`deriv` on `ℝ → ℝ`) to the **algebraic level**: it holds
+for *any* abstract derivation on *any* field. It is not the differential of
+`PrincipalForm`, the form this corpus carries; that object is a quadratic in the
+probe, not a ratio.
 
 ## Why this matters for the bulk basis
 
@@ -23,7 +24,7 @@ content must not depend on real analysis specifically — it must
 hold in any algebraic setting where the operations make sense.
 
 This file proves precisely that. It is an abstract field-derivation theorem; it is **not**
-the differential of the corpus's current `UniversalEquation` (whose symbol is a quadratic in
+the differential of the corpus's current `PrincipalForm` (whose symbol is a quadratic in
 the probe, not a ratio) and nothing below specialises it back onto that object. The quotient rule
 $$d\!\left(\frac{B}{U}\right) = \frac{U \cdot dB - B \cdot dU}{U^2}$$
 is shown to hold for any `Derivation R F F` over any field `F` that is an
@@ -50,10 +51,10 @@ decomposition that is the algebraic content of differentiation.
   (`D (a/b) = 0 ↔ b·D a = a·D b`) and `abstract_stationary_phase_log_form`. Mathlib supplies
   `Derivation`, `leibniz`, `map_one_eq_zero`, `field_simp` and `linear_combination`.
 * **Retired:** that "the previous concrete result
-  (`UniversalEquation.bulk_differential`) becomes a specialisation of this abstract form to
+  (`PrincipalForm.bulk_differential`) becomes a specialisation of this abstract form to
   `(R, F) = (ℝ, ℝ)` with the derivation being Mathlib's `deriv` operator". No such specialisation
-  occurs in this file — `UniversalEquation` is not imported and `deriv` does not appear — and the
-  route named cannot close as written: `UniversalEquation.bulk_differential` is about `deriv` of a
+  occurs in this file — `PrincipalForm` is not imported and `deriv` does not appear — and the
+  route named cannot close as written: `PrincipalForm.bulk_differential` is about `deriv` of a
   pointwise ratio of `ℝ → ℝ` functions, and `ℝ → ℝ` under pointwise operations is not a `Field`, so
   it is not an instance of a theorem hypothesising `[Field F]`. The two results are parallel, not
   nested.

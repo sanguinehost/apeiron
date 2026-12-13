@@ -62,14 +62,14 @@ def K_tower (c : ℝ) : BulkTower :=
 
 /-- The K-tower's state at `1` is `c`. -/
 theorem K_tower_state_at_one (c : ℝ) : (K_tower c).state 1 = c := by
-  unfold BulkTower.state BulkTower.symbol UniversalEquation.stateFun K_tower BulkTower.flatten
-  simp [UniversalEquation.state]
+  unfold BulkTower.state BulkTower.symbol PrincipalForm.stateFun K_tower BulkTower.flatten
+  simp [PrincipalForm.state]
 
 /-- The K-tower's state as a function of the probe point is `x ↦ c·x²`. -/
 theorem K_tower_state (c : ℝ) : (K_tower c).state = fun x => c * x ^ 2 := by
   funext x
-  unfold BulkTower.state BulkTower.symbol UniversalEquation.stateFun K_tower BulkTower.flatten
-  simp [UniversalEquation.state]
+  unfold BulkTower.state BulkTower.symbol PrincipalForm.stateFun K_tower BulkTower.flatten
+  simp [PrincipalForm.state]
 
 /-- The K-tower has depth `0`: it is a base equation with no recursive composition. -/
 theorem K_tower_depth (c : ℝ) : (K_tower c).depth = 0 := rfl

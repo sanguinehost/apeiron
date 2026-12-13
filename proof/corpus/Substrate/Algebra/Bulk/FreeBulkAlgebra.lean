@@ -58,7 +58,7 @@ state, and the uniqueness is of `toFun`, not of `h`.
   every `A : BulkAlgebra`. Read exactly: existence plus uniqueness **of the underlying function**.
   It is not stated as `h' = h`, and it is initiality in the category of state-preserving `Hom`s,
   not freeness over a named set of generators — there is no generator set in the statement, the
-  base constructor takes a whole `UniversalEquation`.
+  base constructor takes a whole `PrincipalForm`.
 * **Anchor:** that this makes `BulkTower` "the master blueprint every copy comes
   from" / "everything reduces to this". Uniqueness of a structure-respecting map to a target is not
   a statement that the target's meaning is forced; `Hom` already demands `state_preserve`, so the

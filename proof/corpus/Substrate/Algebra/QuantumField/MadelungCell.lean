@@ -1,4 +1,4 @@
-import Substrate.Algebra.Bulk.UniversalEquation
+import Substrate.Algebra.Bulk.PrincipalForm
 import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Pow
@@ -186,7 +186,7 @@ theorem cellCurv_im (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ) :
     `∇²R/R` below is **not** this operator's symbol, its `diagonal` or its `discriminant`; the
     ratio is a separate arithmetic fact about `R` and `R''`, and no theorem here connects the two.
     The operator records which pair of quantities the potential is built from. -/
-def amplitudeBulk (R ddR : ℝ → ℝ) : Sanguine.UniversalEquation :=
+def amplitudeBulk (R ddR : ℝ → ℝ) : Sanguine.PrincipalForm :=
   { A := ddR, B := fun _ => 0, C := R }
 
 /-- **The quantum potential is the amplitude curvature over the amplitude (headline).** The real

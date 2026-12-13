@@ -23,7 +23,7 @@ the tower `K_tower` from `BulkContains.lean` (this said
 
 The existing chain is:
 
-    UniversalEquation.state  →  BulkTower.state  →  K_tower
+    PrincipalForm.state  →  BulkTower.state  →  K_tower
                                                       ↑
                                               (this file)
 
@@ -69,16 +69,16 @@ noncomputable section
 
 namespace Sanguine
 
-open BulkTower UniversalEquation
+open BulkTower PrincipalForm
 
 -- ═══════════════════════════════════════════════════════════════════
 -- THE AFFINE LOOP AS A UNIVERSAL EQUATION
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- The universal equation corresponding to an affine loop
+/-- The principal form corresponding to an affine loop
     `x_{k+1} = A * x_k + C`: the leaf `A = 2`, `B = 0`, `C = -2A`, whose diagonal symbol is
     `2(1 - A)·x²`. -/
-def affineLoopEquation (A _C : ℝ) : UniversalEquation where
+def affineLoopEquation (A _C : ℝ) : PrincipalForm where
   A := fun _ => 2
   B := fun _ => 0
   C := fun _ => -2 * A
@@ -89,7 +89,7 @@ theorem affineLoopEquation_state (A C p : ℝ) :
   have hA : (affineLoopEquation A C).A p = 2 := rfl
   have hB : (affineLoopEquation A C).B p = 0 := rfl
   have hC : (affineLoopEquation A C).C p = -2 * A := rfl
-  unfold UniversalEquation.diagonal
+  unfold PrincipalForm.diagonal
   rw [hA, hB, hC]
   show 2 * p ^ 2 + 2 * 0 * p * p + (-2 * A) * p ^ 2 = 2 * (1 - A) * p ^ 2
   ring_nf
