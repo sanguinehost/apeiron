@@ -88,6 +88,10 @@ libc = { version = "0.2", optional = true }
 # that feature has no `main` for them. `required-features` keeps `cargo test --workspace` from
 # compiling an empty crate and lets a `hash`/`count`-only consumer build the examples it has.
 [[example]]
+name = "gpu_decode_bench"
+required-features = ["gpu"]
+
+[[example]]
 name = "gpu_gemv_bench"
 required-features = ["gpu"]
 
