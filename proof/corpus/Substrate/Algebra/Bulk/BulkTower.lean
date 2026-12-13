@@ -37,7 +37,8 @@ Organisation is not a separate axiom. It is a counting measure on the inductive 
 * `flatten`: project a tower to an equivalent `UniversalEquation`.
 * `symbol_eq_flatten_symbol`: tower symbol and flattened symbol agree.
 * `tower_state_differential`: the symbol differential holds at the top level of any tower.
-* `tower_stationary_phase`: the stationary probe is the same at every level.
+* `tower_stationary_phase`: the probes where the tower's symbol has zero probe-derivative,
+  read on the flattened operator's coefficients.
 
 ## What is proved here, and what "at every level" means
 
@@ -45,14 +46,12 @@ Organisation is not a separate axiom. It is a counting measure on the inductive 
   `organization_nonneg`, `organization_le_one`, `organization_in_unit_interval`, and
   `symbol_eq_flatten_symbol` (`rfl` at each constructor). `organization` is `stepU_count / depth`
   with `0` at depth `0`, and the unit-interval bound is exactly `stepU_count ≤ depth`.
-* **Proved (riding):** `tower_state_differential` and `tower_stationary_phase` are
-  `UniversalEquation.state_differential` and `UniversalEquation.stationary_phase` after
-  `rw [symbol_eq_flatten_symbol]`. The calculus is `UniversalEquation`'s; this file supplies the
-  rewrite.
+* **Proved (riding):** `tower_state_differential` is `UniversalEquation.state_differential` at
+  the flattened operator's coefficients, and `tower_stationary_phase` reads that derivative's
+  zero set. The calculus is `UniversalEquation`'s; this file supplies the identification.
 * **Anchor:** that `organization` measures "delegating to substrate versus re-managing as goal".
-  `organization`'s own docstring carries the caveat and points downstream (`DefectsAsMaxima`); this
-  bullet is the label for it. As proved here it is a syntactic count of `stepU` constructors over
-  depth.
+  That reading is not proved here and no file in this tree proves it; as proved, `organization` is a
+  syntactic count of `stepU` constructors over depth.
 * **Anchor:** that the tower *is* the recursive structure of the substrate's state. As proved here
   it is the transcription of one second-order symbol into another's coefficient.
 
@@ -109,9 +108,8 @@ theorem total_steps_eq_depth (t : BulkTower) :
     level below in the `u_xx` slot rather than the `u_tt` slot.
 
     Caveat: as defined here, `organization` is a syntactic counting measure on the tower's
-    constructor pattern. Its significance downstream — correlation with defect stability, Φ-maximum
-    coincidence, scale-invariance survival — is established in downstream files (`DefectsAsMaxima`),
-    not here.
+    constructor pattern. No file in this tree relates it to defect stability, a Φ maximum or
+    scale-invariance survival; those readings are not established anywhere in this repository.
 
     Convention: at depth 0 (no transitions), Organisation is 0. -/
 def organization (t : BulkTower) : ℝ :=
@@ -172,8 +170,8 @@ theorem tower_state_differential (t : BulkTower) (u : ℝ) (q : ℝ × ℝ) :
   UniversalEquation.state_differential t.flatten u q
 
 /-- **Stationary phase at every level.** The probes on which any tower's symbol stops changing are
-    characterised by the same equation `A·q₁ + B·q₂ = 0` as the base's, read on the flattened
-    operator's coefficients. Scale invariance for the classification. -/
+    the ones on which `A·q₁ + B·q₂ = 0`, read on the flattened operator's coefficients. This is
+    the zero set of the probe derivative, not a statement about the discriminant's sign. -/
 theorem tower_stationary_phase (t : BulkTower) (u : ℝ) (q : ℝ × ℝ) :
     deriv (t.symbol q) u = 0 ↔ t.flatten.A q.1 * u + t.flatten.B q.1 * q.2 = 0 := by
   rw [tower_state_differential]
@@ -183,8 +181,9 @@ theorem tower_stationary_phase (t : BulkTower) (u : ℝ) (q : ℝ × ℝ) :
 -- SIDE CONDITIONS
 -- ═══════════════════════════════════════════════════════════════════════════
 
-/-- Per-level side conditions for the leaf operator's coefficients, one clause per constructor,
-    checked down to the base:
+/-- Per-level side conditions, read on the leaf operator's coefficients, one clause per
+    constructor, checked down to the base. The outer coefficients a `stepB`/`stepU` carries are
+    not part of this predicate: the transcription does not differentiate them.
 
     * `base e`: `e.A`, `e.B`, `e.C` differentiable at `q.1` and `e.A q.1 ≠ 0`.
     * `stepB prev _ _`: the conditions for `prev`.
@@ -196,15 +195,17 @@ def AllDifferentiable : BulkTower → (ℝ × ℝ) → Prop
   | stepB prev _ _, q => AllDifferentiable prev q
   | stepU prev _ _, q => AllDifferentiable prev q
 
-/-- Leaf-level nonvanishing: every coefficient fed into the tower is nonzero at `q.1`. Sufficient
-    for the tower's diagonal symbol to be nonzero when its value is; not necessary. -/
+/-- Leaf-level nonvanishing: the leaf operator's three coefficients are nonzero at `q.1`. The
+    outer coefficients a `stepB`/`stepU` carries are not read; this predicate is about the leaf
+    alone. -/
 def AllNonzero : BulkTower → (ℝ × ℝ) → Prop
   | base e, q => e.A q.1 ≠ 0 ∧ e.B q.1 ≠ 0 ∧ e.C q.1 ≠ 0
   | stepB prev _ _, q => AllNonzero prev q
   | stepU prev _ _, q => AllNonzero prev q
 
-/-- Leaf-level differentiability alone: every coefficient fed into the tower is differentiable at
-    `q.1`. No nonvanishing content. -/
+/-- Leaf-level differentiability alone: the leaf operator's three coefficients are differentiable
+    at `q.1`. The outer coefficients a `stepB`/`stepU` carries are not read. No nonvanishing
+    content. -/
 def LeafDifferentiable : BulkTower → (ℝ × ℝ) → Prop
   | base e, q =>
       DifferentiableAt ℝ e.A q.1 ∧ DifferentiableAt ℝ e.B q.1 ∧ DifferentiableAt ℝ e.C q.1

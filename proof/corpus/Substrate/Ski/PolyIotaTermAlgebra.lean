@@ -1,5 +1,4 @@
 import Substrate.Algebra.Bulk.BulkTower
-import Substrate.Ski.IotaTermAlgebra
 import Substrate.Ski.TermCore
 import Substrate.Algebra.Translation.UniverseSyntax
 
@@ -8,14 +7,11 @@ import Substrate.Algebra.Translation.UniverseSyntax
 @name One Shape Holds Everything
 @child Every program, sentence, picture, or equation can be written as the same little tree built from three pieces. This is that tree. Once everything is the same tree, turning one thing into another is just reading the tree a different way.
 @scientist The free bulk algebra of the second-order principal part: a three-constructor term over ANY carrier α, evaluated under ANY binary operation. Languages, formats, opcodes, modalities are different applicatives over the one Term — meaning is the applicative you choose, never the structure.
-@engineer `Polymorphic.Term α` with `state app`: `state (K B U) = app B U`; `state (S_routeF prev outer) = app (state prev) outer`; mirror for `S_routeG`. The bulk's setting is the α = (ℝ→ℝ), app = pointwiseDiv specialisation — but the same three-constructor shape lives at every applicative.
+@engineer `Polymorphic.Term α` with `state app`: `state (K B U) = app B U`; `state (S_routeF prev outer) = app (state prev) outer`; mirror for `S_routeG`. The bulk's carrier is a leaf (a triple of coefficient functions) and the same three-constructor shape lives at every applicative.
 
-`IotaTermAlgebra` specialises the combinator-named recursive
-structure to α = (ℝ → ℝ) with pointwise division as the
-applicative. The framework's bulk setting is one specialisation;
-the same three-constructor shape lives at every applicative.
-
-This file pulls the type parameter and the applicative out.
+The combinator-named recursive structure is polymorphic in the carrier and in the
+applicative; the framework's bulk setting is one specialisation of it. The carrier
+type and the applicative live in `TermCore`; this file carries the bulk specialisation.
 
 ## The polymorphic term algebra
 
@@ -31,12 +27,17 @@ For any carrier type `α : Type u`:
 
 The bulk's setting is recovered as:
 
-* `α := (ℝ → ℝ)`,
-* `app := pointwiseDiv` (pointwise division of functions).
+* `α := Leaf := (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ)`, one principal part per node,
+* the diagonal read of a leaf at a probe, `leafSymbol`.
 
-At this specialisation, `Polymorphic.Term (ℝ → ℝ)` is canonically
-isomorphic to both `BulkTower` and `IotaTermAlgebra.IotaTerm`, with
-state preserved by the canonical bijections.
+At this specialisation, `BulkTower` embeds in `Polymorphic.Term Leaf`
+with `toBulkTower` as the left inverse (`toBulkTower_fromBulkTower`).
+The embedding is a **section, not an isomorphism**: `Term Leaf`'s `K`
+carries two leaves and its routing nodes carry a whole leaf in the outer
+slot, and a bulk tower carries two coefficient functions there. The
+theorems that carried the round trip the other way, and the
+`pointwiseDiv` state-preservation bridges, are gone with the ratio
+ontology.
 
 ## What this captures
 
@@ -60,17 +61,13 @@ reductions).
 
 ## What the polymorphism is proved to buy
 
-* **Proved (native):** `map_state`, the naturality of the fold under `Polymorphic.map`, and
-  `state_congr` — changing the applicative is the only freedom, the constructors and the
-  recursion are forced. `state_congr` is one proof under two names: it rides
-  `UniverseSyntax.universe_syntax_evaluation_parametric` and stays here because the citations
-  point here.
-* **Proved (native):** at the bulk specialisation `α = (ℝ → ℝ)`, `app = pointwiseDiv`, the
-  term algebra is canonically isomorphic to `BulkTower` and to `IotaTermAlgebra.IotaTerm`
-  with `state` preserved — `fromBulkTower_toBulkTower`, `toBulkTower_fromBulkTower`,
-  `fromIotaTerm_toIotaTerm`, `toIotaTerm_fromIotaTerm`,
-  `state_pointwiseDiv_eq_BulkTower_state` and `state_pointwiseDiv_eq_IotaTerm_state`,
-  conjoined as `triple_equivalence`.
+* **Proved (native):** the bulk specialisation embeds in `Term Leaf`: `toBulkTower_fromBulkTower`
+  is the section law. There is no `BulkTower ≃ Term Leaf` theorem and no state-preservation
+  bridge; both are open.
+* **Not here:** `state_congr` and `map_state` were live here and are no longer declared in this
+  tree; `UniverseSyntax.universe_syntax_evaluation_parametric` is the applicative-parametricity
+  theorem (the `state_congr` content), and `UniversalApplicativeLift.applicative_is_the_only_freedom`
+  rides it.
 * **Proved (riding):** the carrier itself is not declared here. The three-constructor
   `Polymorphic.Term α` and `Polymorphic.Term.state` live in the Mathlib-free `TermCore`, with
   `TermCore.state_K`, `TermCore.state_S_routeF` and `TermCore.state_S_routeG` as the
@@ -99,8 +96,8 @@ namespace Sanguine
 namespace Polymorphic
 
 -- The polymorphic `Term` and its `state` now live in the pure `Substrate.Ski.TermCore`
--- (Mathlib-free, the execution-path carrier). This file re-imports it and proves the parity
--- with the bulk's `ℝ → ℝ` applicative below.
+-- (Mathlib-free, the execution-path carrier). This file re-imports it and embeds the bulk's
+-- towers into `Term Leaf` below.
 
 -- ═══════════════════════════════════════════════════════════════════
 -- THE BULK'S CARRIER AND APPLICATIVE
@@ -136,8 +133,10 @@ def evalAlgebra (p : ℝ) : UniverseSyntax.AlgebraStructure Leaf ℝ where
 -- BRIDGE: BULKTOWER ↔ TERM LEAF
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- Send a `BulkTower` to the corresponding polymorphic term over leaves. The constructor renaming
-    is exactly the same as `IotaTermAlgebra.fromBulkTower`. -/
+/-- Send a `BulkTower` to the corresponding polymorphic term over leaves. Unlike
+    `IotaTermAlgebra.fromBulkTower`, `Term.K` takes two leaves, so the base is duplicated; unlike
+    `S_routeF`/`S_routeG` in `IotaTerm`, the outer slot of a routing node is a whole leaf, and the
+    tower's two coefficient functions fill two of its three fields. -/
 def fromBulkTower : BulkTower → Term Leaf
   | .base e => .K (e.A, e.B, e.C) (e.A, e.B, e.C)
   | .stepB prev A_outer B_outer =>

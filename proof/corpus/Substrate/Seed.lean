@@ -133,7 +133,7 @@ theorem quant_residue_lt (width : Word) (hw : 0 < width) (w : Word) :
     This is the principle made the storage primitive: **one measurement is
     noise, three pin the answer** — because a saddle (a local quadratic phase) is
     *determined by exactly three points*, the same `δS = 0` read-off as
-    `UniversalEquation.stationary_phase` (`U·dB = B·dU`). And the prediction is a **closed-
+    `UniversalEquation.stationary_phase` (`A·q₁ + B·q₂ = 0`). And the prediction is a **closed-
     form read-off, not an iteration** — so `decode` *batches* (one cheap evaluation per
     element, vectorizable), the reason a collapse clears thousands of values in the time a
     classical method integrates one. On a locally-quadratic signal the residuals collapse to
