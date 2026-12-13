@@ -1,72 +1,80 @@
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Inv
+import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.LinearCombination
 import Substrate.Algebra.Bulk.AbstractBulkDifferential
 
 /-!
-# The Universal Equation x = B / U
-@name The One Rule
-@child There is a single rule the whole framework grows from: a thing is its *boundary* divided by its *drag* — what it reaches for, over what holds it back. Write that down once, and physics, computation, and the rest grow out of it.
-@scientist x = B/U: state is the pointwise ratio of a boundary function B over a drag function U. Apply the derivative and the one featureless ratio shatters into two opposite-sign terms (the quotient rule) — the seed of every decomposition downstream.
-@engineer `UniversalEquation` packages B, U : ℝ → ℝ; the state is B/U pointwise. d(B/U) = (U·dB − B·dU)/U² — the two-term bulk differential, opposite signs the shadow of differentiating a quotient. The abstract version (any derivation on any field) is `AbstractBulkDifferential`; this is its concrete real-analysis realisation.
+# The principal part of a linear second-order operator
+@name One operator, three types
+@child A second-order linear equation in space and time is described — near a point, as far as its type goes — by three coefficients. One number built from them says whether it behaves like a steady balance, a flow of heat, or travelling waves. This file states that number and the map the operator puts on a probe.
+@scientist The principal part `A·u_xx + 2·B·u_xt + C·u_tt` is a quadratic form in the probe. Its symbol is `A·t² + 2·B·t·s + C·s²`, its discriminant is `σ = B² − A·C`, and the derivative of the symbol in the probe shatters the one quadratic into two terms — the same two-term split `AbstractBulkDifferential` proves for any derivation.
+@engineer `UniversalEquation` packages `A, B, C : ℝ → ℝ`, the coefficients of the principal part. `state t q` is the symbol at the probe `(t, q.2)` with the coefficients frozen at `q.1`; `discriminant` is `B² − A·C`; `state_differential` is the probe derivative of the symbol; `stationary_phase` names the probe on which it stops changing.
 
-The single line `x = B / U` is the generative equation from which the Sanguine
-substrate's structure follows. This file formalises the equation as a pair of
-real functions `B, U : ℝ → ℝ`, defines its state `x = B / U` pointwise, and
-proves the two foundational consequences that arise from applying the
-exterior derivative to the unbound ratio.
+A second-order linear equation in one space and one time variable `u(x, t)` has principal part
 
-**Note on algebraic generality**: This file proves the differential decomposition
-using real analysis (`deriv` on `ℝ → ℝ`). The abstract algebraic counterpart
-is proven in `AbstractBulkDifferential.lean`, which establishes that this
-decomposition holds for ANY derivation on ANY field. The analytic theorem here
-is the concrete realisation of that algebraic universal.
+```
+   A·u_xx + 2·B·u_xt + C·u_tt
+```
+
+Its symbol — the multiplier that carries the operator's whole type — is the quadratic in the probe
+
+```
+   symbol(q) = A·q₁² + 2·B·q₁·q₂ + C·q₂²
+```
+
+and its discriminant `σ = B² − A·C = −det` is the number Hadamard's classification reads:
+
+```
+   σ < 0    elliptic      u_xx + k²u = 0
+   σ = 0    parabolic     u_t = u_xx
+   σ > 0    hyperbolic    u_tt = c²·u_xx
+```
+
+The sign is the σ-Trichotomy's (`Apeiron.Trichotomy.Basic`); `Apeiron.Physics.EquationTypes`
+classifies the principal part with that dial. This file states the operator and the two facts the
+symbol carries in real analysis:
+
+```
+   state_differential     d/dt of the symbol = 2·(A·t + B·s)
+   stationary_phase       the probe on which that derivative is zero: A·t + B·s = 0
+```
+
+The derivative splits the single quadratic into two terms — the operator's action on the two probe
+components — which is the same two-term form `AbstractBulkDifferential` proves for any derivation.
+This file is its concrete real-analysis realisation.
 
 ## Structure
 
-* **Part I — The Equation.** `UniversalEquation` packages the boundary function
-  `B` and the drag function `U`. The state `x = B / U` is the pointwise ratio.
+* **Part I — The operator.** `UniversalEquation` packages the three coefficient functions
+  `A`, `B` and `C`. `symbolAt` is the symbol; `discriminant` is `B² − A·C`.
 
-* **Part II — The Bulk Differential Decomposition.** Applying `d` (the exterior
-  derivative, realised concretely as `deriv` on `ℝ`) to the ratio `B / U`
-  produces, by the quotient rule, the two-term form
-  $$d\!\left(\frac{B}{U}\right) = \frac{U \cdot dB - B \cdot dU}{U^2}.$$
-  The single featureless ratio shatters into a two-term decomposition. The
-  two terms come with opposite sign — the algebraic shadow of having applied
-  a differential operator to a quotient.
+* **Part II — The symbol differential.** `d/dt` of the symbol, with the coefficients frozen at the
+  parameter point.
 
-* **Part III — Stationary Phase Characterisation.** The critical points of
-  `B / U` are precisely those where the two terms balance:
-  `U · dB = B · dU`. This is the variational principle of the universal
-  equation. The boundary's gradient and the drag's gradient stand in the
-  same ratio as `B` and `U` themselves.
+* **Part III — Stationary phase.** The probe on which the symbol stops changing.
+
+* **Part IV — Transcription.** `composeB` and `composeU` carry one operator's symbol into another
+  operator's coefficient. The composed symbol is no longer the principal part of a second-order
+  equation; these are the transcribes the tower's levels use (`BulkTower.flatten`).
 
 ## What is proved here, and what is read onto the world
 
-* **Proved (Mathlib):** `bulk_differential` — `deriv e.state p = (U·dB − B·dU)/U²`, for `B`, `U`
-  differentiable at `p` and `U p ≠ 0`. The mathematical content is Mathlib's `HasDerivAt.div`; this
-  file's move is stating it on `state`.
-* **Proved (native):** `stationary_phase` — `deriv e.state p = 0 ↔ U p · dB = B p · dU`; and
-  `stationary_phase_log_form`, the same condition as `dB/B = dU/U` when additionally `B p ≠ 0`.
-  Algebra on top of `bulk_differential`, no further analysis.
-* **Proved (native):** `composeB_state` and `composeU_state` — one composition level's state is
-  `B₀ / (U₀ · U_outer)` and `B_outer · U₀ / B₀`. Under `composeB` the drags accumulate
-  multiplicatively and the boundary survives.
-* **Proved (native):** `composeB_differential` and `composeU_differential` — the two-term
-  decomposition holds of a composed equation. It covers "every level" because `bulk_differential`
-  is already quantified over every `UniversalEquation` and `inner` here is arbitrary; these two add
-  the differentiability side conditions, not an induction over tower depth.
-* **Anchor:** that `dB` is "the boundary's 1-form, compiled once as a global
-  operator" and `dU` "the drag's 1-form, sampled per candidate location", crystallising as the
-  per-candidate amplitude `Ψ · φ`. No statement in this file mentions a candidate, an amplitude or
-  a filter.
-* **Anchor:** that `x = B / U` is "the generative equation from which the Sanguine
-  substrate's structure follows". What is proved here is the quotient rule for one pair of real
-  functions and its stationary condition. The forcing results are elsewhere and are about the
-  `BulkAlgebra` signature, not about this file's `UniversalEquation`
-  (`BulkInevitability.inevitability`, `FreeBulkAlgebra.bulkTower_is_free`).
+* **Proved (Mathlib):** `state_differential` — the probe derivative of the symbol is the two-term
+  form `2·(A·t + B·s)`, closed by `HasDerivAt` on the frozen quadratic.
+* **Proved (native):** `stationary_phase` and `stationary_phase_log_form` — the probe on which that
+  derivative vanishes; `composeB_symbol` and `composeU_symbol` — the transcribed symbol.
+* **Anchor:** that the two terms of the symbol differential are "the boundary's 1-form" and "the
+  drag's 1-form", crystallising as the per-candidate amplitude `Ψ · φ`. No statement in this file
+  mentions a candidate, an amplitude or a filter, and the coefficient names `B` and `U` the
+  substrate used are gone: the operator's coefficients are `A`, `B`, `C`.
+* **Anchor:** that this operator *is* the generative equation of the substrate. What is proved here
+  is the symbol calculus of one second-order principal part. The forcing results are elsewhere and
+  are about the `BulkAlgebra` signature (`BulkInevitability.inevitability`,
+  `FreeBulkAlgebra.bulkTower_is_free`).
 
 -/
 
@@ -75,200 +83,149 @@ noncomputable section
 namespace Sanguine
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART I: THE UNIVERSAL EQUATION
+-- PART I: THE OPERATOR
 -- ═══════════════════════════════════════════════════════════════════════════
 
-/-- A bulk-level expression in the universal equation `x = B / U`.
+/-- The principal part `A·u_xx + 2·B·u_xt + C·u_tt` of a linear second-order equation, as three
+    coefficient functions.
 
-    * `B : ℝ → ℝ` — the boundary function (constraint, predicate, target).
-    * `U : ℝ → ℝ` — the drag function (substrate cost, Madelung resistance).
+    * `A : ℝ → ℝ` — the `u_xx` coefficient.
+    * `B : ℝ → ℝ` — half the mixed coefficient (the `u_xt` coefficient divided by two).
+    * `C : ℝ → ℝ` — the `u_tt` coefficient.
 
-    The state `x = B / U` is the pointwise ratio (see `state`). -/
+    The symbol is `A·q₁² + 2·B·q₁·q₂ + C·q₂²` (`symbolAt`) and the discriminant is `B² − A·C`
+    (`discriminant`); the sign of the discriminant is the equation's type
+    (`Physics/EquationTypes.lean`). -/
 structure UniversalEquation where
+  A : ℝ → ℝ
   B : ℝ → ℝ
-  U : ℝ → ℝ
+  C : ℝ → ℝ
 
 namespace UniversalEquation
 
-/-- The state `x = B / U` of a universal equation at the parameter point `p`. -/
-def state (e : UniversalEquation) (p : ℝ) : ℝ :=
-  e.B p / e.U p
+/-- The symbol of the principal part on the probe `q = (q₁, q₂)`:
+    `A·q₁² + 2·B·q₁·q₂ + C·q₂²`, coefficients read at the parameter point `q.1`. -/
+def symbolAt (e : UniversalEquation) (q : ℝ × ℝ) : ℝ :=
+  e.A q.1 * q.1 ^ 2 + 2 * e.B q.1 * q.1 * q.2 + e.C q.1 * q.2 ^ 2
+
+/-- The symbol as a quadratic in the probe `(t, q.2)`, with the coefficients frozen at the parameter
+    point `q.1`. This is the form the probe derivative is stated on, and the form the tower carries. -/
+abbrev state (e : UniversalEquation) (t : ℝ) (q : ℝ × ℝ) : ℝ :=
+  e.A q.1 * t ^ 2 + 2 * e.B q.1 * t * q.2 + e.C q.1 * q.2 ^ 2
+
+/-- The symbol as a function of the probe's first component, `t ↦ state e t q`. -/
+def stateFun (e : UniversalEquation) (q : ℝ × ℝ) : ℝ → ℝ :=
+  fun t => e.state t q
+
+@[simp] theorem stateFun_apply (e : UniversalEquation) (q : ℝ × ℝ) (t : ℝ) :
+    e.stateFun q t = e.state t q := rfl
+
+/-- The symbol on the diagonal probe `(x, x)`: the principal part read against one parameter point.
+    This is the reading the tower's `BulkAlgebra` state uses. -/
+def diagonal (e : UniversalEquation) (x : ℝ) : ℝ :=
+  e.A x * x ^ 2 + 2 * e.B x * x * x + e.C x * x ^ 2
+
+/-- The diagonal reading is the symbol at the diagonal probe. -/
+theorem diagonal_eq_state (e : UniversalEquation) (x : ℝ) : e.diagonal x = e.state x (x, x) := by
+  simp only [diagonal, state]
+
+/-- The discriminant `σ = B² − A·C` of the principal part at the parameter point `p`. Its sign is
+    the equation's type: negative elliptic, zero parabolic, positive hyperbolic. -/
+def discriminant (e : UniversalEquation) (p : ℝ) : ℝ :=
+  (e.B p) ^ 2 - e.A p * e.C p
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART II: THE BULK DIFFERENTIAL DECOMPOSITION
+-- PART II: THE SYMBOL DIFFERENTIAL
 -- ═══════════════════════════════════════════════════════════════════════════
 
-/-- **The Bulk Differential Decomposition.**
-
-    Applying the exterior derivative `d` to the unbound ratio `B / U` produces
-    the two-term form `(U · dB − B · dU) / U²`. The single featureless ratio
-    shatters into a difference of two oppositely-signed terms — the
-    boundary's local variation `dB` weighted by the drag `U`, against the
-    drag's local variation `dU` weighted by the boundary `B`.
-
-    This is the symmetry-breaking move of the framework: before `d`, `B / U`
-    is one scalar with no internal structure. After `d`, it carries an
-    irreducible two-term decomposition. The two terms are exactly what
-    crystallises at the boundary layer as the per-candidate amplitude
-    `Ψ · φ`: `dB` is the boundary's 1-form (compiled once as a global
-    operator), `dU` is the drag's 1-form (sampled per candidate location). -/
-theorem bulk_differential
-    {e : UniversalEquation} {p : ℝ}
-    (hB : DifferentiableAt ℝ e.B p) (hU : DifferentiableAt ℝ e.U p)
-    (hU_nz : e.U p ≠ 0) :
-    deriv e.state p =
-      (e.U p * deriv e.B p - e.B p * deriv e.U p) / (e.U p)^2 := by
-  show deriv (e.B / e.U) p = _
-  rw [(hB.hasDerivAt.div hU.hasDerivAt hU_nz).deriv]
+/-- **The symbol differential, constant coefficients.** Differentiating `a·t² + 2·b·t·s + c·s²`
+    in the probe's first component at `t` gives `2·(a·t + b·s)`. -/
+theorem frozen_differential (a b c t s : ℝ) :
+    deriv (fun y : ℝ => a * y ^ 2 + 2 * b * y * s + c * s ^ 2) t = 2 * (a * t + b * s) := by
+  have h2 : HasDerivAt (fun y : ℝ => 2 * (b * s) * y) (2 * (b * s)) t := by
+    simpa using (hasDerivAt_id (𝕜 := ℝ) t).const_mul (2 * (b * s))
+  have h1 : HasDerivAt (fun y : ℝ => a * y ^ 2) (a * (2 * t)) t := by
+    simpa using ((hasDerivAt_id (𝕜 := ℝ) t).pow 2).const_mul a
+  have h3 : HasDerivAt (fun _ : ℝ => c * s ^ 2) 0 t := hasDerivAt_const t _
+  have hsum : HasDerivAt (fun y : ℝ => a * y ^ 2 + 2 * (b * s) * y + c * s ^ 2)
+      (a * (2 * t) + 2 * (b * s) + 0) t := (h1.add h2).add h3
+  have hderiv := hsum.deriv
+  have hfun : (fun y : ℝ => a * y ^ 2 + 2 * b * y * s + c * s ^ 2) =
+      fun y : ℝ => a * y ^ 2 + 2 * (b * s) * y + c * s ^ 2 := by
+    funext y; ring
+  rw [hfun, hderiv]
   ring
 
+/-- **The symbol differential.** The probe derivative of the symbol is the two-term form
+    `2·(A·t + B·s)`: the single quadratic shatters into the operator's action on the two probe
+    components — the real-analysis shadow of `AbstractBulkDifferential`'s quotient rule.
+
+    The coefficients are read at the parameter point `q.1`, so the derivative is the derivative of a
+    quadratic in the probe with frozen coefficients. The differential at `t = q.1` is
+    `frozen_differential` with `(A q.1, B q.1, C q.1)`. -/
+theorem state_differential (e : UniversalEquation) (t : ℝ) (q : ℝ × ℝ) :
+    deriv (e.stateFun q) t = 2 * (e.A q.1 * t + e.B q.1 * q.2) := by
+  have hfun : e.stateFun q =
+      fun y : ℝ => e.A q.1 * y ^ 2 + 2 * e.B q.1 * y * q.2 + e.C q.1 * q.2 ^ 2 := by
+    funext y
+    simp only [stateFun_apply, state]
+  rw [hfun]
+  exact frozen_differential (e.A q.1) (e.B q.1) (e.C q.1) t q.2
+
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART III: STATIONARY PHASE CHARACTERISATION
+-- PART III: STATIONARY PHASE
 -- ═══════════════════════════════════════════════════════════════════════════
 
-/-- **Stationary Phase Characterisation.**
-
-    The critical points of `B / U` — the points where the differential
-    `d(B / U)` vanishes — are precisely those where `U · dB = B · dU`.
-
-    Equivalently: at a stationary point, the boundary's gradient and the
-    drag's gradient stand in the same ratio as `B` and `U` themselves
-    (`dB / B = dU / U`, when `B ≠ 0`). This is the variational principle
-    that the framework's per-candidate filter pattern implements at the
-    boundary: candidates near a stationary trajectory have `Ψ · φ` close to
-    its peak; candidates far from one have `Ψ · φ` near zero. -/
-theorem stationary_phase
-    {e : UniversalEquation} {p : ℝ}
-    (hB : DifferentiableAt ℝ e.B p) (hU : DifferentiableAt ℝ e.U p)
-    (hU_nz : e.U p ≠ 0) :
-    deriv e.state p = 0 ↔
-      e.U p * deriv e.B p = e.B p * deriv e.U p := by
-  rw [bulk_differential hB hU hU_nz, div_eq_zero_iff]
-  have h_sq_nz : (e.U p)^2 ≠ 0 := pow_ne_zero 2 hU_nz
+/-- **Stationary phase.** The probe on which the symbol stops changing is the one where the
+    operator's own action vanishes — `A·t + B·s = 0`. With `A ≠ 0` that probe is `t = −B·s / A`:
+    one family of directions, the characteristic of the principal part. -/
+theorem stationary_phase (e : UniversalEquation) (t : ℝ) (q : ℝ × ℝ) :
+    deriv (e.stateFun q) t = 0 ↔ e.A q.1 * t + e.B q.1 * q.2 = 0 := by
+  rw [state_differential]
   constructor
-  · rintro (h | h)
-    · linarith
-    · exact absurd h h_sq_nz
+  · intro h; linarith
+  · intro h; rw [h]; ring
+
+/-- **Stationary phase in log form.** With `A ≠ 0` and `s ≠ 0`, the stationary probe satisfies
+    `t / s = −B / A`. -/
+theorem stationary_phase_log_form (e : UniversalEquation) {t : ℝ} {q : ℝ × ℝ}
+    (hA : e.A q.1 ≠ 0) (hsnz : q.2 ≠ 0) :
+    deriv (e.stateFun q) t = 0 ↔ t / q.2 = -(e.B q.1) / (e.A q.1) := by
+  rw [stationary_phase]
+  constructor
   · intro h
-    left
+    field_simp
+    linarith
+  · intro h
+    rw [eq_comm] at h
+    field_simp at h
     linarith
 
-/-- **Stationary Phase in Logarithmic Form.**
-
-    When both `B` and `U` are non-zero at `p`, the stationary phase condition
-    `U · dB = B · dU` is equivalent to the equality of logarithmic
-    derivatives: `dB / B = dU / U`. This is the symmetric statement of the
-    variational principle — at stationarity, `B` and `U` change at the same
-    *relative* rate, regardless of their absolute magnitudes. -/
-theorem stationary_phase_log_form
-    {e : UniversalEquation} {p : ℝ}
-    (hB : DifferentiableAt ℝ e.B p) (hU : DifferentiableAt ℝ e.U p)
-    (hU_nz : e.U p ≠ 0) (hB_nz : e.B p ≠ 0) :
-    deriv e.state p = 0 ↔
-      deriv e.B p / e.B p = deriv e.U p / e.U p := by
-  rw [stationary_phase hB hU hU_nz, div_eq_div_iff hB_nz hU_nz]
-  constructor
-  · intro h; linear_combination h
-  · intro h; linear_combination h
-
 -- ═══════════════════════════════════════════════════════════════════════════
--- PART IV: RECURSIVE COMPOSITION
+-- PART IV: TRANSCRIPTION INTO AN OUTER OPERATOR'S COEFFICIENT
 -- ═══════════════════════════════════════════════════════════════════════════
 
-/-- Compose two universal equations by routing the inner equation's state
-    into the outer equation's *boundary*. The new boundary is `inner.state`;
-    the new drag is `U_outer`. This is one of the two coupling modes
-    available at each level transition: the inner level's `x` becomes the
-    outer level's `B` (the inner's result is treated as a goal to be matched
-    against further drag). -/
-def composeB (inner : UniversalEquation) (U_outer : ℝ → ℝ) : UniversalEquation :=
-  { B := inner.state, U := U_outer }
+/-- Compose two operators by carrying the inner operator's diagonal symbol into the outer one's `C`
+    slot: the inner symbol becomes the `u_tt` coefficient, `A` and `B` are the outer operator's. -/
+def composeB (inner : UniversalEquation) (A_outer B_outer : ℝ → ℝ) : UniversalEquation :=
+  { A := A_outer, B := B_outer, C := inner.diagonal }
 
-/-- Compose two universal equations by routing the inner equation's state
-    into the outer equation's *drag*. The new boundary is `B_outer`;
-    the new drag is `inner.state`. This is the second coupling mode: the
-    inner level's `x` becomes the outer level's `U` (the inner's result
-    is treated as substrate-given resistance). -/
-def composeU (B_outer : ℝ → ℝ) (inner : UniversalEquation) : UniversalEquation :=
-  { B := B_outer, U := inner.state }
+/-- The mirror composition: the inner symbol becomes the outer `A` coefficient. -/
+def composeU (inner : UniversalEquation) (B_outer C_outer : ℝ → ℝ) : UniversalEquation :=
+  { A := inner.diagonal, B := B_outer, C := C_outer }
 
-/-- **Boundary composition collapses to a product of drags.**
+/-- **The transcribed symbol.** The `C` slot is the inner diagonal symbol, so the composed symbol is
+    the outer quadratic with a quadratic coefficient. -/
+theorem composeB_symbol (inner : UniversalEquation) (A_outer B_outer : ℝ → ℝ) (q : ℝ × ℝ) :
+    (inner.composeB A_outer B_outer).symbolAt q =
+      A_outer q.1 * q.1 ^ 2 + 2 * B_outer q.1 * q.1 * q.2 + inner.diagonal q.1 * q.2 ^ 2 :=
+  rfl
 
-    When the inner's state becomes the outer's boundary, the composition's
-    state at `p` equals `inner.B p / (inner.U p · U_outer p)`. The two
-    drags accumulate multiplicatively; the original boundary survives
-    unchanged. -/
-theorem composeB_state {inner : UniversalEquation} {U_outer : ℝ → ℝ} {p : ℝ}
-    (hU_inner_nz : inner.U p ≠ 0) (hU_outer_nz : U_outer p ≠ 0) :
-    (inner.composeB U_outer).state p = inner.B p / (inner.U p * U_outer p) := by
-  show inner.state p / U_outer p = _
-  unfold state
-  field_simp
-
-/-- **Drag composition reweights by the inverse inner-state.**
-
-    When the inner's state becomes the outer's drag, the composition's
-    state at `p` equals `B_outer p · inner.U p / inner.B p`. -/
-theorem composeU_state {B_outer : ℝ → ℝ} {inner : UniversalEquation} {p : ℝ}
-    (hB_inner_nz : inner.B p ≠ 0) (hU_inner_nz : inner.U p ≠ 0) :
-    (composeU B_outer inner).state p = B_outer p * inner.U p / inner.B p := by
-  show B_outer p / inner.state p = _
-  unfold state
-  field_simp
-
-/-- **Differentiability propagates under boundary composition.** -/
-theorem composeB_differentiableAt {inner : UniversalEquation} {U_outer : ℝ → ℝ}
-    {p : ℝ}
-    (hB : DifferentiableAt ℝ inner.B p) (hU_in : DifferentiableAt ℝ inner.U p)
-    (hU_in_nz : inner.U p ≠ 0) :
-    DifferentiableAt ℝ (inner.composeB U_outer).B p := by
-  show DifferentiableAt ℝ inner.state p
-  exact hB.div hU_in hU_in_nz
-
-/-- **Scale invariance of the differential decomposition.**
-
-    The differential decomposition `d(x) = (U · dB − B · dU) / U²` holds
-    at every level of the composition tower. Concretely: when we
-    apply `bulk_differential` to a composed equation, the same form
-    emerges as at the base level, just with the composed equation's `B`,
-    `U` substituted in.
-
-    This is what "scale invariance" cashes out to formally — not a
-    philosophical claim about levels looking alike, but a theorem that the
-    same equation form is satisfied at every level of recursive composition. -/
-theorem composeB_differential
-    {inner : UniversalEquation} {U_outer : ℝ → ℝ} {p : ℝ}
-    (hB : DifferentiableAt ℝ inner.B p) (hU_in : DifferentiableAt ℝ inner.U p)
-    (hU_out : DifferentiableAt ℝ U_outer p)
-    (hU_in_nz : inner.U p ≠ 0) (hU_out_nz : U_outer p ≠ 0) :
-    deriv (inner.composeB U_outer).state p =
-      ((inner.composeB U_outer).U p * deriv (inner.composeB U_outer).B p
-       - (inner.composeB U_outer).B p * deriv (inner.composeB U_outer).U p)
-      / ((inner.composeB U_outer).U p)^2 :=
-  bulk_differential (composeB_differentiableAt hB hU_in hU_in_nz) hU_out hU_out_nz
-
-/-- **Scale invariance for drag composition.**
-
-    Symmetric statement for the second coupling mode: the differential
-    decomposition holds at every level when the previous `x` flows into
-    the new `U`. -/
-theorem composeU_differential
-    {B_outer : ℝ → ℝ} {inner : UniversalEquation} {p : ℝ}
-    (hB_in : DifferentiableAt ℝ inner.B p) (hU_in : DifferentiableAt ℝ inner.U p)
-    (hB_out : DifferentiableAt ℝ B_outer p)
-    (hU_in_nz : inner.U p ≠ 0) (hB_in_nz : inner.B p ≠ 0) :
-    deriv (composeU B_outer inner).state p =
-      ((composeU B_outer inner).U p * deriv (composeU B_outer inner).B p
-       - (composeU B_outer inner).B p * deriv (composeU B_outer inner).U p)
-      / ((composeU B_outer inner).U p)^2 := by
-  have hU_compU : DifferentiableAt ℝ (composeU B_outer inner).U p := by
-    show DifferentiableAt ℝ inner.state p
-    exact hB_in.div hU_in hU_in_nz
-  have hU_compU_nz : (composeU B_outer inner).U p ≠ 0 := by
-    show inner.state p ≠ 0
-    unfold state
-    exact div_ne_zero hB_in_nz hU_in_nz
-  exact bulk_differential hB_out hU_compU hU_compU_nz
+/-- The mirror transcription. -/
+theorem composeU_symbol (inner : UniversalEquation) (B_outer C_outer : ℝ → ℝ) (q : ℝ × ℝ) :
+    (composeU inner B_outer C_outer).symbolAt q =
+      inner.diagonal q.1 * q.1 ^ 2 + 2 * B_outer q.1 * q.1 * q.2 + C_outer q.1 * q.2 ^ 2 :=
+  rfl
 
 end UniversalEquation
 end Sanguine

@@ -321,7 +321,8 @@ example {p : ℕ} [Fact p.Prime] (B U y : ZMod p)
 -- ═══════════════════════════════════════════════════════════════════
 
 /-- **Structural universality**: two applicatives agreeing pointwise on a Term's leaves give the
-    same state. This is `state_congr`, re-cited as the claim that the recursion SHAPE is the
+    same state. This is `UniverseSyntax.universe_syntax_evaluation_parametric` (`state_congr`),
+    re-cited as the claim that the recursion SHAPE is the
     universal invariant; the applicative is the only freedom. So the K=4 evaluator dispatches any
     operation by selecting the applicative at runtime — the same Term tree, different applicatives,
     the operational content. -/
@@ -330,7 +331,7 @@ theorem applicative_is_the_only_freedom {α : Type u}
     (h : ∀ x y, app₁ x y = app₂ x y)
     (t : Term α) :
     t.state app₁ = t.state app₂ :=
-  state_congr h t
+  UniverseSyntax.universe_syntax_evaluation_parametric t app₁ app₂ h
 
 end Polymorphic
 end Sanguine

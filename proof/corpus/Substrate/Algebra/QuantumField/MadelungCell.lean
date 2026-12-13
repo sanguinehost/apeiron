@@ -12,11 +12,11 @@ import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 
 /-!
-# The Madelung Phase Cell — the Quantum Potential has the form `x = B/U` at `B=∇²R, U=R`
+# The Madelung Phase Cell — the Quantum Potential is the curvature ratio `∇²R/R`
 @name Where Quantum Physics Is Our Rule
-@child A quantum wave has a size and a twist. Differentiate it and — exactly — out falls our one rule, boundary over drag, with the wave's curvature as the boundary and the wave itself as the drag. The physics isn't bolted on; it's the same equation.
-@scientist Differentiating the phase cell ψ = R·e^{iφ} twice splits, channel by channel, into the two Madelung equations, and the quantum potential that appears IS the bulk ratio x = B/U with B = ∇²R (the amplitude's curvature) and U = R (the amplitude itself).
-@engineer `second_deriv_cell`: ψ'' = cellCurv · e^{iφ} via a genuine `HasDerivAt` chain; the amplitude channel gives the quantum-potential term ∇²R/R = x at B = ∇²R, U = R. One phase = one rotor plane = one cell.
+@child A quantum wave has a size and a twist. Differentiate it and — exactly — out falls our one rule, the second-order principal part: the wave's curvature over the wave itself is its diagonal coefficient. The physics isn't bolted on; it's the same equation.
+@scientist Differentiating the phase cell ψ = R·e^{iφ} twice splits, channel by channel, into the two Madelung equations, and the quantum potential that appears is the curvature ratio ∇²R/R — the second-order principal part read at A = ∇²R and C = R.
+@engineer `second_deriv_cell`: ψ'' = cellCurv · e^{iφ} via a genuine `HasDerivAt` chain; the amplitude channel gives the quantum-potential term ∇²R/R, the curvature-to-amplitude ratio. One phase = one rotor plane = one cell.
 
 The rotor moves, and the bulk operator is read off its curvature. The second
 derivative of the **phase cell**
@@ -24,8 +24,8 @@ derivative of the **phase cell**
   `ψ(y) = R(y) · exp(i·φ(y))`        (`R ≥ 0` amplitude, `φ` phase)
 
 splits, channel by channel, into the **two Madelung equations**, and the quantum
-potential that appears is the bulk ratio `x = B/U` with `B = ∇²R` (the amplitude's
-curvature) and `U = R` (the amplitude itself).
+potential that appears is the curvature ratio `∇²R/R` — the amplitude's curvature
+over the amplitude itself.
 
 ## The decomposition (1D — one phase = one rotor plane = one cell)
 
@@ -34,31 +34,31 @@ chain) to `ψ'' = cellCurv · e^{iφ}` with
 
   `cellCurv = (R'' − R·(φ')²)  +  i·(2R'φ' + R·φ'')`.
 
-* **Real channel ÷ R** (`quantum_potential_is_bulk_ratio`):
+* **Real channel ÷ R** (`quantum_potential_is_curvature_ratio`):
   `Re(cellCurv)/R = R''/R − (φ')²`, the **Quantum Hamilton–Jacobi** equation —
-  kinetic term `(φ')²` plus quantum potential `R''/R`. The quantum potential has
-  the form `x = B/U` under the *assignment* `B := ∇²R`, `U := R`: a chosen
-  labeling, **not forced** by a theorem (any ratio matches `B/U`, which is just
-  division). The proof is the division `(R'' − R(φ')²)/R = R''/R − (φ')²`.
+  kinetic term `(φ')²` plus quantum potential `R''/R`. The quantum potential is a
+  curvature ratio: the amplitude operator's `A` coefficient over its `C`
+  coefficient, `∇²R/R`. The proof is the division
+  `(R'' − R(φ')²)/R = R''/R − (φ')²`.
 
 * **Imaginary channel × R** (`continuity_is_current_divergence`):
   `R·Im(cellCurv) = (R²·φ')'`, the **continuity equation** — conservation of the
   Born density `ρ = R²` carried by the phase-gradient current `v = φ'`.
 
 One differentiation of the cell, split real/imaginary, is the pair (Quantum
-Hamilton–Jacobi, continuity), with `x = B/U` in the quantum-potential slot.
+Hamilton–Jacobi, continuity), with `∇²R/R` in the quantum-potential slot.
 
 ## What is proved vs interpreted
 
 * **Proved (native):** `second_deriv_cell` (`ψ'' = cellCurv·e^{iφ}`, full
   `HasDerivAt` calculus for twice-differentiable `R, φ`); the channel extractions
-  `cellCurv_re`, `cellCurv_im`; `quantum_potential_is_bulk_ratio`;
+  `cellCurv_re`, `cellCurv_im`; `quantum_potential_is_curvature_ratio`;
   `continuity_is_current_divergence`.
 * **Anchor:** that `ψ = R·e^{iφ}` is *the* state and the
   Schrödinger split is read off `ψ''` this way (the `−ħ²/2m`, `V` prefactors
   cited); that `ρ = |ψ|²` is the Born density. The algebra — quantum potential
-  `= R''/R`, continuity `= (R²φ')'` — is native; the `B/U` name on the ratio is
-  the assignment.
+  `= R''/R`, continuity `= (R²φ')'` — is native; the reading of the ratio as the
+  amplitude operator's `A`/`C` coefficients is the assignment.
 
 -/
 
@@ -174,26 +174,25 @@ theorem cellCurv_im (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ) :
   ring
 
 -- ═══════════════════════════════════════════════════════════════════
--- REAL CHANNEL: QUANTUM HAMILTON–JACOBI, QUANTUM POTENTIAL = x = B/U
+-- REAL CHANNEL: QUANTUM HAMILTON–JACOBI, QUANTUM POTENTIAL = R''/R
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- **The amplitude bulk equation** `x = B/U` with `B = ∇²R` (the amplitude's
-    curvature) and `U = R` (the amplitude). Its state `x = R''/R` is the quantum
-    potential, up to the cited `−ħ²/2m`. -/
-def amplitudeBulk (R ddR : ℝ → ℝ) : Sanguine.UniversalEquation := ⟨ddR, R⟩
+/-- **The amplitude operator.** The second-order operator whose principal part is the amplitude's
+    curvature: `A = ddR`, `B = 0`, `C = R`, so its `A` and `C` coefficients are the curvature and
+    the amplitude and its symbol reads both. -/
+def amplitudeBulk (R ddR : ℝ → ℝ) : Sanguine.UniversalEquation :=
+  { A := ddR, B := fun _ => 0, C := R }
 
-/-- **The quantum potential has the bulk form `x = B/U` (headline).** The real
-    channel, normalized by `R`, is the Quantum Hamilton–Jacobi form `x − (φ')²`,
-    where `x = (amplitudeBulk).state = R''/R` under the *assignment* `B := ∇²R`,
-    `U := R`. The proof is the division `(R'' − R(φ')²)/R = R''/R − (φ')²`. The
-    `B/U` form is a chosen labeling, **not forced** — no theorem says `B` must be
-    `∇²R`. -/
-theorem quantum_potential_is_bulk_ratio (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ)
+/-- **The quantum potential is the amplitude curvature over the amplitude (headline).** The real
+    channel, normalized by `R`, is the Quantum Hamilton–Jacobi form `x − (φ')²`, where
+    `x = R''/R` is the curvature-to-amplitude ratio, and `x = (amplitudeBulk).state` only at the
+    point whose coefficients it names. The proof is the division
+    `(R'' − R(φ')²)/R = R''/R − (φ')²`: the quotient of two curvature quantities, not the state of
+    a second-order symbol. -/
+theorem quantum_potential_is_curvature_ratio (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ)
     (hR : R y ≠ 0) :
-    (cellCurv R dR ddR dφ ddφ y).re / R y
-      = (amplitudeBulk R ddR).state y - (dφ y) ^ 2 := by
+    (cellCurv R dR ddR dφ ddφ y).re / R y = ddR y / R y - (dφ y) ^ 2 := by
   rw [cellCurv_re]
-  simp only [amplitudeBulk, Sanguine.UniversalEquation.state]
   rw [sub_div]
   congr 1
   rw [mul_comm, mul_div_assoc, div_self hR, mul_one]
@@ -229,16 +228,14 @@ theorem continuity_is_current_divergence (R dR ddR dφ ddφ : ℝ → ℝ)
 
 /-- **Madelung from the bulk (headline bundle).** One differentiation of the phase
     cell `ψ = R·e^{iφ}`, split into two channels, is the Madelung pair: the real
-    channel is Quantum Hamilton–Jacobi with quantum potential `x = B/U`
-    (`B = ∇²R`, `U = R`); the imaginary channel is continuity of the Born
-    density. -/
+    channel is Quantum Hamilton–Jacobi with quantum potential the curvature ratio
+    `R''/R`; the imaginary channel is continuity of the Born density. -/
 theorem madelung_from_bulk (R dR ddR dφ ddφ : ℝ → ℝ)
     (hR : ∀ y, HasDerivAt R (dR y) y) (hdφ : ∀ y, HasDerivAt dφ (ddφ y) y) (y : ℝ)
     (hRy : R y ≠ 0) :
-    (cellCurv R dR ddR dφ ddφ y).re / R y
-        = (amplitudeBulk R ddR).state y - (dφ y) ^ 2
+    (cellCurv R dR ddR dφ ddφ y).re / R y = ddR y / R y - (dφ y) ^ 2
       ∧ R y * (cellCurv R dR ddR dφ ddφ y).im = deriv (current R dφ) y :=
-  ⟨quantum_potential_is_bulk_ratio R dR ddR dφ ddφ y hRy,
+  ⟨quantum_potential_is_curvature_ratio R dR ddR dφ ddφ y hRy,
    continuity_is_current_divergence R dR ddR dφ ddφ hR hdφ y⟩
 
 end MadelungCell

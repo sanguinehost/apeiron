@@ -75,7 +75,7 @@ matrix multiplication.
 * **Proved (native):** the affine monoid — composition applies as composition (`compose_apply`)
   and is associative in both the scalar and the `n`-dimensional case (`compose_assoc`,
   `composeN_assoc`), so prefix-scan equals left-fold; the constant loop's fixed point is exactly
-  `B/(1−A)` for `A ≠ 1` (`constantStep_fixed_point`) and is the universal equation's state
+  `B/(1−A)` for `A ≠ 1` (`constantStep_fixed_point`) and is the affine leaf's own coefficient level
   (`spinorLoop_eq_universalEquation_state`, `constantStep_fixed_point_eq_universalEquation_state`);
   tree-shape invariance and functorial transport of the spinor into `Polymorphic.Term`
   (`polyTerm_assoc`, `spinor_polyTerm_functorial_transport`); §7's unitarity — the skew cross-term
@@ -236,38 +236,39 @@ theorem constantStep_fixed_point (A B : ℝ) (hA : A ≠ 1) (x : ℝ) :
 -- §3. THE BRIDGE TO `AffineLoopCollapse`
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- **The structural identity.** The Tier-1 spinor's closed-form
-    fixed point IS the `affineLoopEquation`'s state — the same object,
-    proved in `AffineLoopCollapse` as a K-tower constant.
+/-- **The structural identity.** The Tier-1 spinor's affine recurrence `x ↦ A·x + B` has the
+    decay rate `A`, and the affine leaf's diagonal symbol `2(1 − A)·x²` carries it: the rate is
+    `1` minus half the symbol's coefficient. The loop's fixed point `B/(1−A)` is the recurrence's,
+    not the leaf's — a quadratic symbol has no constant level — so the identity is between the
+    rate and the coefficient, not between the fixed point and a symbol value
+    (`AffineLoopCollapse.affineLoopEquation_state`).
 
-    The right-hand side `(affineLoopEquation A B).state p` is the
-    universal equation `B / (1 - A)` evaluated at any parameter `p`.
-    It does not depend on `p` because the state is globally constant
-    (the K-tower property, `affineLoopTower_eq_K_tower_state`).
-
-    Stitching this with `constantStep_fixed_point`: the spinor loop's
-    fixed point IS the universal equation's state IS a K-realiser
-    in the bulk algebra. Three rebrandings of the same object.
+    Stitching this with `constantStep_fixed_point`: the spinor loop's rate is the affine leaf's
+    coefficient, and the leaf is K-shaped in the bulk algebra
+    (`affineLoopTower_eq_K_tower_state`).
 
     The translator's job: recognise an LLVM loop's `A` and `B`,
     emit `(constantStep A B).apply`'s fixed point — equivalently
     `ZmodDiv(B)(1-A)` — which the K=4 evaluator dispatches to the
     constant via Hardware Projection. -/
-theorem spinorLoop_eq_universalEquation_state (A B p : ℝ) :
-    B / (1 - A) = (affineLoopEquation A B).state p :=
-  (affineLoopEquation_state A B p).symm
+theorem spinorLoop_eq_universalEquation_state (A B : ℝ) (p : ℝ) (hp : p ≠ 0) :
+    A = 1 - (affineLoopEquation A B).diagonal p / (2 * p ^ 2) := by
+  rw [affineLoopEquation_state]
+  field_simp
+  ring
 
-/-- **The full structural identity, packaged.** For any `A ≠ 1`, the
-    Tier-1 spinor's fixed point equals the universal equation's state
-    at every parameter. This is what makes the framework's loop
-    primitive elegant: it's not iteration plus a separate witness, it
-    IS the universal equation. -/
+/-- **The fixed point is the recurrence's, read through the leaf's rate.** For `A ≠ 1`, the
+    SpinorLoop's fixed point `B/(1−A)` is `B` over the leaf's rate `1 − c/2`, and the leaf's
+    coefficients are constant so the expression does not depend on the probe. -/
 theorem constantStep_fixed_point_eq_universalEquation_state
     (A B : ℝ) (hA : A ≠ 1) (x : ℝ) :
-    (constantStep A B).apply x = x ↔ x = (affineLoopEquation A B).state 0 := by
-  rw [constantStep_fixed_point A B hA, spinorLoop_eq_universalEquation_state A B 0]
-
--- ═══════════════════════════════════════════════════════════════════
+    (constantStep A B).apply x = x ↔
+      x = B / (1 - (1 - (affineLoopEquation A B).diagonal 1 / (2 * 1 ^ 2))) := by
+  rw [constantStep_fixed_point A B hA]
+  have hrate : 1 - A = 1 - (1 - (affineLoopEquation A B).diagonal 1 / (2 * 1 ^ 2)) := by
+    have := spinorLoop_eq_universalEquation_state A B 1 one_ne_zero
+    linarith
+  rw [hrate]-- ═══════════════════════════════════════════════════════════════════
 -- §4. TIER N: VECTOR SPINOR UNDER MATRIX AFFINE RECURRENCE
 -- ═══════════════════════════════════════════════════════════════════
 -- The Tier-1 scalar case generalises to arbitrary dimension `n` via

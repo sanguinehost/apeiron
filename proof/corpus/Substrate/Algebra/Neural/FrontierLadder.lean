@@ -34,7 +34,7 @@ import Substrate.Algebra.Neural.CountLMFloor
                                             `CountLMFloor.seed_tokens_le_recon_budget`, `bulk_budget_scale_invariant`, `bulk_budget_le_card`
     · Semantic/flat recall                — `SpectralRecall.semantic_recall`, `LSHRecall.clean_recall`,
                                             `FinderRecall.finder_recall_is_the_capacity`, `RidgeFiltration.ridge_filtration_law`
-    · Controller = x=B/U (δS=δF=loop)     — `UniversalEquation.stationary_phase`, `AffineLoopCollapse.affineLoopEquation_state`,
+    · Controller = ∇²R/R (δS=δF=loop)     — `UniversalEquation.stationary_phase`, `AffineLoopCollapse.affineLoopEquation_state`,
                                             `FreeEnergyPrinciple.the_free_energy_principle`, `InferenceLoop.inference_is_the_spinor_loop`
     · Greedy collapse IS a theorem + fix  — `SelectionFold.balanced_selects_nothing`, `flaw_breaks_symmetry`;
                                             `SelectIsThePathPastTheMonad.select_is_two_paths_past_the_monad`; `BiasInjectedRecovery.unique_global_min`
