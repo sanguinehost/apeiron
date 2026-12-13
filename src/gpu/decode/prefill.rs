@@ -211,6 +211,9 @@ pub struct PrefillStack {
     rb_map: *mut f32,
     rb: Handle,
     hout: Handle,
+    /// The one-row final-norm copy the `Q6` `ActQ` head gathers from; `None` for every other head,
+    /// which reads row `n−1` of `hout` directly.
+    hout1: Option<Handle>,
     logits1: Handle,
     amax_out: Handle,
     pub maxb: usize,
@@ -866,6 +869,11 @@ impl PrefillStack {
             rb_map,
             rb,
             hout,
+            hout1: if c.lm == Carrier::Q6 {
+                Some(hout1)
+            } else {
+                None
+            },
             logits1,
             amax_out,
             maxb,
@@ -935,7 +943,13 @@ impl PrefillStack {
                 (vk.copy_buffer)(cb, src, self.rb, 1, &r);
             };
             copy(self.logits1, 0, 0, v4);
-            copy(self.hout, (n as u64 - 1) * h4, v4, h4);
+            // The hidden row comes from whichever buffer the tail actually wrote: the `Q6` ActQ head
+            // gathers row `n−1` of `hout` into `hout1` and never writes `hout`'s row itself, so
+            // reading `hout` there returned whatever the allocation held (zeros on this device).
+            match self.hout1 {
+                Some(h1) => copy(h1, 0, v4, h4),
+                None => copy(self.hout, (n as u64 - 1) * h4, v4, h4),
+            }
             copy(self.amax_out, 4, v4 + h4, 4);
             vk.barrier(
                 cb,

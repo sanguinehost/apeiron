@@ -707,17 +707,11 @@ mod tests {
 
     use std::path::Path;
 
+    // The loader pair is the crate's own, not a second `extern "C"` declaration here: on Windows
+    // `dlopen`/`dlsym` do not exist (the crate reaches the loader through `LoadLibraryW`/
+    // `GetProcAddress`), and declaring them unconditionally made `<lib> test` fail to link there.
     #[cfg(feature = "gpu")]
-    extern "C" {
-        fn dlopen(filename: *const std::os::raw::c_char, flags: i32) -> *mut std::ffi::c_void;
-        fn dlsym(
-            handle: *mut std::ffi::c_void,
-            symbol: *const std::os::raw::c_char,
-        ) -> *mut std::ffi::c_void;
-    }
-    /// glibc `RTLD_NOW` (bits/dlfcn.h)
-    #[cfg(feature = "gpu")]
-    const RTLD_NOW: i32 = 2;
+    use crate::gpu::vulkan::{dlsym_step, open_library};
 
     /// Compile `src/gpu/spirv/coopmat_gemm.comp` with `args` and compare it to `committed`, whose
     /// path names the flag set: a stale `.spv` is the one failure this pins.
@@ -802,17 +796,9 @@ mod tests {
         };
         unsafe {
             use crate::gpu::vulkan::{GetProcAddr, PhysicalDevice};
-            let lib = dlopen(
-                b"libvulkan.so.1\0".as_ptr().cast::<std::os::raw::c_char>(),
-                RTLD_NOW,
-            );
-            assert!(!lib.is_null(), "libvulkan.so.1");
-            let p = dlsym(
-                lib,
-                b"vkGetInstanceProcAddr\0"
-                    .as_ptr()
-                    .cast::<std::os::raw::c_char>(),
-            );
+            let lib = open_library("libvulkan.so.1");
+            assert!(!lib.is_null(), "the Vulkan loader library");
+            let p = dlsym_step(lib, b"vkGetInstanceProcAddr\0");
             assert!(!p.is_null(), "vkGetInstanceProcAddr");
             let gipa: GetProcAddr = std::mem::transmute(p);
             let name = std::ffi::CStr::from_bytes_with_nul(

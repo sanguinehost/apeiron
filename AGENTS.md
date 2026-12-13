@@ -297,6 +297,49 @@ CARGO_TARGET_DIR=$HOME/apeiron-mdbook cargo build --lib --all-features --locked
 mdbook test book -L $HOME/apeiron-mdbook/debug/deps
 ```
 
+**Device correctness gate** (any change under `src/gpu/` or `src/engine/` that the Vulkan path runs;
+needs a Vulkan device, so it runs on Windows and not in CI):
+
+```sh
+tools/gpu-correctness-gate.sh --model <gguf> --tokenizer <tokenizer.json>
+```
+
+The device tests that score a kernel against an oracle are `#[ignore]`d so the default suite runs
+without a device, and no CI job can run them. They are therefore routed through this one command and
+nothing else: a correctness test that no gate invokes is not a correctness test. The gate's exit 1 is
+the refusal.
+
+Every Rust file this suite compiles must build on the Windows PC as well as on Linux. That host owns
+the only Vulkan device and the pinned `glslc`, so a POSIX-only call (`getrusage`, `prctl`, `mallopt`,
+`mmap`, `sched_getcpu`) or a bare `dlopen` in a test makes every device test unrunnable there while
+Linux CI stays green. Put those calls behind `cfg(target_os = "linux")`/`cfg(unix)` and reach the
+loader through `gpu::vulkan::{open_library, dlsym_step}`, never a second `extern "C"` declaration
+(`bench/gpu/1796341200-host-parity.md`).
+
+The oracle is the CPU exact engine (`KernelMode::Exact`) or a mirrored chart, never a second GPU
+path. Two device paths agreeing with each other is not evidence of correctness — they share their
+bugs. A verdict that scores a GPU path against another GPU path is refused.
+
+**Compare numerics with tolerances, never with token identity.** Floating-point addition is not
+associative, so two correct kernels that sum in different orders return different values. A device
+kernel is checked against the CPU oracle with a relative-error bound on the value it produces (the
+logit row, the hidden row, the projection), never with `assert_eq!` on the argmax, a token id or
+another discrete choice. A token-level gate is valid only on an end-to-end claim where the model's
+answer is the thing under test (does it write "Jupiter"), and even there it is a quality check, not
+a kernel check.
+
+- `tests/test-backend-ops.cpp` in `~/llama.cpp` compares every backend op against the CPU with a
+  per-op tolerance (`1e-7`, `1e-6`, `1e-4`, `1e-1`); that is the reference pattern.
+- PyTorch states the property outright: "results may not be reproducible between CPU and GPU
+  executions, even when using identical seeds", because "floating-point addition is not
+  associative" (https://docs.pytorch.org/docs/stable/notes/randomness.html).
+
+A tie (top-2 logit gap within a few tenths) that breaks differently on the device is expected and
+is not a defect. A disagreement is investigated when it is larger than reassociation can produce —
+the per-op tolerance times the depth — and then by diffing the logit row or a per-layer value, not
+by staring at the argmax. Chasing a token mismatch that sits inside the tolerance is a non-issue
+and the cost of that chase is a defect in the investigation, not in the kernel.
+
 **Maintainer gate** (a change under `proof/` or to a Rust file the extraction includes; needs the
 pinned Aeneas, Charon and Lean, and a Lean build of several GB):
 

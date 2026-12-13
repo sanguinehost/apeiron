@@ -57,14 +57,25 @@ mod win {
 #[cfg(windows)]
 use win::dlopen;
 
-/// `dlsym(handle, name)` on Unix; on Windows the same step through `GetProcAddress`.
-#[cfg(unix)]
-unsafe fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
-    dlsym(lib, symbol.as_ptr().cast::<c_char>())
+/// `dlsym(handle, name)` on Unix; on Windows the same step through `GetProcAddress`. The symbol is
+/// the Unix name spelled with a trailing NUL, so one call site serves both hosts.
+pub(crate) unsafe fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
+    // both arms read `lib`; the statement is here only because the Unix arm's call is `unsafe`
+    let _ = &lib;
+    #[cfg(unix)]
+    {
+        dlsym(lib, symbol.as_ptr().cast::<c_char>())
+    }
+    #[cfg(windows)]
+    {
+        win::dlsym_step(lib, symbol)
+    }
 }
-#[cfg(windows)]
-fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
-    win::dlsym_step(lib, symbol)
+
+/// The shared library behind a Vulkan soname, loaded by the host's loader (`libvulkan.so.1` opens
+/// `vulkan-1.dll` on Windows). Null when it is absent.
+pub(crate) fn open_library(soname: &'static str) -> *mut c_void {
+    load_lib(soname)
 }
 
 /// `dlopen(name, RTLD_NOW)` on Unix; on Windows the same step over the DLL name.

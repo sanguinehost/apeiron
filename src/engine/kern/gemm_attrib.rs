@@ -4,6 +4,8 @@
 //! prints per-participant busy and idle time, the makespan-to-mean ratio and ns/MAC on P and E.
 //!
 //! Run: `APEIRON_F32_CARRIER=1 cargo test --release --lib --locked gemm_attrib -- --ignored --nocapture`.
+//! The `/proc`, `/sys` and `getrusage` readings are Linux-only; elsewhere those columns read zero and
+//! the crate still builds and runs the tests.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -100,18 +102,37 @@ pub(crate) fn task(idx: usize, rows: usize, wbytes: usize, abytes: usize) -> Opt
     })
 }
 
+/// The CPU this task runs on, for the P/E split.
+///
+/// The instrument attributes time to P versus E cores, which is a Linux CPU-numbering question;
+/// `sched_getcpu` is the answer there. Elsewhere the number is not what the table reports, and the
+/// build must not fail for the instrument's sake: a kernel crate that does not compile on the
+/// host it is measured on is not measurable. `u32::MAX` is out of range for [`is_p`], so a
+/// non-Linux run reports one participant — its own — rather than a fused P/E table it cannot fill.
+fn current_cpu() -> u32 {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: `sched_getcpu` has no preconditions.
+        unsafe { libc::sched_getcpu() as u32 }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        u32::MAX
+    }
+}
+
 impl Drop for TaskGuard {
     fn drop(&mut self) {
         let t1 = now();
-        // SAFETY: `sched_getcpu` has no preconditions.
-        let cpu = unsafe { libc::sched_getcpu() };
+        let cpu = current_cpu();
         let s = &SLOTS[self.idx];
         s.t0.store(self.t0, Relaxed);
         s.t1.store(t1, Relaxed);
         s.rows.store(self.rows, Relaxed);
         s.wbytes.store(self.wbytes, Relaxed);
         s.abytes.store(self.abytes, Relaxed);
-        s.cpu.store(u64::try_from(cpu).unwrap_or(0) + 1, Relaxed);
+        // `u32 -> u64` is infallible; `u32::MAX` (non-Linux) stores as one participant
+        s.cpu.store(u64::from(cpu) + 1, Relaxed);
     }
 }
 
@@ -484,13 +505,51 @@ impl FreqSampler {
     }
 }
 
-/// `(minor faults, voluntary context switches, involuntary context switches)` of this process.
-fn rusage() -> (i64, i64, i64) {
-    // SAFETY: `getrusage` fills a caller-owned struct; all-zero is a valid initial value.
-    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: as above.
-    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
-    (u.ru_minflt, u.ru_nvcsw, u.ru_nivcsw)
+/// The instrument reads `/sys` and `libc` process/allocator controls that exist on Linux only:
+/// `getrusage`, `prctl`, `mallopt`, `mmap`/`madvise`. The types and functions above are portable;
+/// everything that calls those is behind `cfg(target_os = "linux")` here, and every caller reaches
+/// it through a shim in this module, so the crate builds and the device tests run on the hosts that
+/// have the Vulkan device. Off Linux the shims are no-ops: a fault/switch column of zero is visible
+/// in the table and does not change a measurement that does not use it.
+mod posix {
+    /// `(minor faults, voluntary context switches, involuntary context switches)` of this process.
+    #[cfg(target_os = "linux")]
+    pub(super) fn rusage() -> (i64, i64, i64) {
+        // SAFETY: `getrusage` fills a caller-owned struct; all-zero is a valid initial value.
+        let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: as above.
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
+        (u.ru_minflt, u.ru_nvcsw, u.ru_nivcsw)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn rusage() -> (i64, i64, i64) {
+        (0, 0, 0)
+    }
+
+    /// Pins this process's memory policy for the replay.
+    #[cfg(target_os = "linux")]
+    pub(super) fn set_thp_off() {
+        // SAFETY: `prctl(PR_SET_THP_DISABLE)` only changes this process's THP policy.
+        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn set_thp_off() {}
+
+    /// Keeps freed per-call buffers in the heap: the replay drops each call's output, and the
+    /// default dynamic thresholds then trim and re-fault it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn hold_heap() {
+        // SAFETY: `mallopt` only sets allocator parameters.
+        unsafe {
+            libc::mallopt(libc::M_TRIM_THRESHOLD, 1 << 30);
+            libc::mallopt(libc::M_TOP_PAD, 64 << 20);
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn hold_heap() {}
 }
 
 fn mean_in(v: &[(u64, f64, f64)], a: u64, b: u64) -> (f64, f64, usize) {
@@ -595,13 +654,13 @@ fn gemm_attrib_inengine() {
     let mut foreign = 0.0f64;
     for _ in 0..reps {
         let l = Load::begin();
-        let r0 = rusage();
+        let r0 = posix::rusage();
         hooks::start(1);
         let t0 = now();
         prefill(&e);
         let t1 = now();
         let c = hooks::stop();
-        let r1 = rusage();
+        let r1 = posix::rusage();
         ru.push((r1.0 - r0.0, r1.1 - r0.1, r1.2 - r0.2));
         foreign = foreign.max(l.foreign());
         runs.push((rows_of(&c, &names), t0, t1));
@@ -783,17 +842,12 @@ fn gemm_attrib_shapes() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(15);
     if std::env::var("APEIRON_ATTRIB_NOTHP").is_ok() {
-        // SAFETY: `prctl(PR_SET_THP_DISABLE)` only changes this process's THP policy.
-        unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0) };
+        posix::set_thp_off();
     }
     // The engine keeps each call's outputs alive while other allocations sit above them, so the
     // heap is never trimmed between GEMM calls; without this, run_call's immediate drop trims and
     // the next call takes ~1400 page faults inside its tasks (measured: 2.8 ms vs 1.44 ms swiglu).
-    // SAFETY: `mallopt` only sets allocator parameters.
-    unsafe {
-        libc::mallopt(libc::M_TRIM_THRESHOLD, 1 << 30);
-        libc::mallopt(libc::M_TOP_PAD, 64 << 20);
-    }
+    posix::hold_heap();
     let rel = crate::engine::kern::gemm_probe::MODEL;
     let model = crate::engine::testdata::model_path(rel).expect("model present");
     let e = Engine::open(&model).expect("open model");
@@ -843,11 +897,12 @@ fn gemm_attrib_shapes() {
             let cols = take_k(&c.cols, k);
             let (qs, _) = rebuild(&cols);
             // `APEIRON_ATTRIB_COPY=huge|small`: run on a copy of the weights in a 2 MiB-aligned
-            // mapping with MADV_HUGEPAGE (`huge`) or MADV_NOHUGEPAGE (`small`).
-            let copied = std::env::var("APEIRON_ATTRIB_COPY").ok().map(|m| {
-                let huge = m == "huge";
-                let parts = c
-                    .parts
+            // mapping with MADV_HUGEPAGE (`huge`) or MADV_NOHUGEPAGE (`small`). Linux-only: the
+            // primitive is `mmap`, so elsewhere the switch names no copy and the arms we time are
+            // the arms on the live weights.
+            #[cfg(target_os = "linux")]
+            let copy_parts = |huge: bool| -> Vec<hooks::Part> {
+                c.parts
                     .iter()
                     .map(|p| {
                         let al = 2usize << 20;
@@ -886,18 +941,27 @@ fn gemm_attrib_shapes() {
                             }
                         }
                     })
-                    .collect();
-                hooks::Call {
-                    kind: c.kind,
-                    n_in: c.n_in,
-                    k: c.k,
-                    parts,
-                    cols: Vec::new(),
-                    ctr: [0; hooks::N_CTR],
-                    ok: false,
-                    ns: 0,
-                }
-            });
+                    .collect()
+            };
+            #[cfg(not(target_os = "linux"))]
+            let copy_parts = |_huge: bool| Vec::new();
+            let copied: Option<hooks::Call> =
+                std::env::var("APEIRON_ATTRIB_COPY").ok().and_then(|m| {
+                    let parts = copy_parts(m == "huge");
+                    if parts.is_empty() {
+                        return None;
+                    }
+                    Some(hooks::Call {
+                        kind: c.kind,
+                        n_in: c.n_in,
+                        k: c.k,
+                        parts,
+                        cols: Vec::new(),
+                        ctr: [0; hooks::N_CTR],
+                        ok: false,
+                        ns: 0,
+                    })
+                });
             let call = copied.as_ref().unwrap_or(c);
             let macs: f64 = c
                 .parts
@@ -924,7 +988,7 @@ fn gemm_attrib_shapes() {
                         let l = Load::begin();
                         v.clear();
                         let mut wall_sum = 0.0;
-                        let f0 = rusage().0;
+                        let f0 = posix::rusage().0;
                         for _ in 0..per {
                             hooks::start(1);
                             let t = Instant::now();
@@ -934,7 +998,7 @@ fn gemm_attrib_shapes() {
                             v.push(c[0].ns as f64 / 1e6);
                         }
                         last_wall = wall_sum / per as f64;
-                        last_faults = (rusage().0 - f0) as f64 / per as f64;
+                        last_faults = (posix::rusage().0 - f0) as f64 / per as f64;
                         let f = l.foreign();
                         last_f = f;
                         foreign = foreign.max(f);
