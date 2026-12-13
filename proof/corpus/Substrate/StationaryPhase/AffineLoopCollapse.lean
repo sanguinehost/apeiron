@@ -113,7 +113,7 @@ theorem affineLoopTower_eq_K_tower_state (A C p : ℝ) :
 
 /-- The affine-loop tower's derivative is zero everywhere —
     constant functions have zero derivative. The stationary
-    phase condition `d(B/U) = 0` holds globally, not just at
+    phase condition `d(state) = 0` holds globally, not just at
     isolated critical points.
 
     This is WHY the loop "collapses without iteration": the

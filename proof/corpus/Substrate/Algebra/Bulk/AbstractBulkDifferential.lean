@@ -8,7 +8,7 @@ import Mathlib.Tactic.Ring
 # Abstract Bulk Differential Decomposition
 @name The Quotient Rule Without the Calculus
 @child The rule for how a fraction changes — top times nothing, minus bottom times nothing, over bottom squared — works in any number-system at all, not just ordinary numbers. It's pure shape.
-@scientist The quotient-rule decomposition of `x = B/U` holds for *any* abstract derivation on *any* field, not just `deriv` on `ℝ→ℝ` — making "x = B/U" a structural (coalgebraic) claim.
+@scientist The quotient-rule decomposition of a ratio `x = B / U` holds for *any* abstract derivation on *any* field, not just `deriv` on `ℝ→ℝ` — a structural (coalgebraic) claim.
 @engineer `abstract_bulk_differential` proves `d(B/U) = (U·dB − B·dU)/U²` for any `Derivation R F F`; `abstract_stationary_phase` characterises critical points by `b·Da = a·Db`.
 
 This file lifts the universal equation `x = B / U` and its differential
@@ -18,9 +18,8 @@ decomposition holds for *any* abstract derivation on *any* field.
 
 ## Why this matters for the bulk basis
 
-The framework's rebasing places `x = B / U` as the generative equation, with
-the bulk as its unbound form. For that rebasing to be load-bearing, the
-equation's content must not depend on real analysis specifically — it must
+For the decomposition to be load-bearing, its
+content must not depend on real analysis specifically — it must
 hold in any algebraic setting where the operations make sense.
 
 This file proves precisely that. The quotient rule
@@ -30,7 +29,7 @@ is shown to hold for any `Derivation R F F` over any field `F` that is an
 becomes a specialisation of this abstract form to `(R, F) = (ℝ, ℝ)` with
 the derivation being Mathlib's `deriv` operator.
 
-This is what makes "x = B/U as the universal equation" a structural claim
+This is what makes the quotient-rule decomposition a structural claim
 about *coalgebraic shape* rather than a real-analysis fact. The shape is:
 a derivation on a field, applied to a ratio, producing a two-term signed
 decomposition that is the algebraic content of differentiation.
@@ -59,7 +58,7 @@ decomposition that is the algebraic content of differentiation.
   pointwise ratio of `ℝ → ℝ` functions, and `ℝ → ℝ` under pointwise operations is not a `Field`, so
   it is not an instance of a theorem hypothesising `[Field F]`. The two results are parallel, not
   nested.
-* **Anchor:** that this makes "`x = B/U` as the universal equation" a structural claim
+* **Anchor:** that this makes the quotient-rule decomposition a structural claim
   about coalgebraic shape rather than a real-analysis fact, and that the framework's
   per-candidate-amplitude filter is "the boundary-layer crystallisation of this critical-point
   condition". What is proved is the quotient rule for an abstract derivation; no bulk, no universe,

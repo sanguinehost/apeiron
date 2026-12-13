@@ -21,8 +21,8 @@
 //! everything else is the same shape: one op table, one module wrapper (the ELF-header analog),
 //! one reference the emitted code must match ([`op_ref`], the `Prog.eval` analog).
 //!
-//! The compute alphabet is ONE trinity {throne, select, accum} — the same {B, NB, B/U} as the
-//! table's merges — each face 3 core ops + 1 doorway. 3 × 4 = 12, closed.
+//! The compute alphabet is ONE set of faces {throne, select, accum}, the same three faces as the
+//! table's merges, each face 3 core ops + 1 doorway. 3 × 4 = 12, closed.
 //!
 //! Every SPIR-V word below is cited to the local Khronos grammar
 //! (`~/Workspace/SPIRV-Headers/include/spirv/unified1/spirv.core.grammar.json`, and
@@ -62,22 +62,22 @@ pub use dp4a::*;
 pub use gemv::*;
 pub use superblock::*;
 
-/// The three compute faces — the trinity, same as the table's merges.
+/// The three compute faces — the same split as the table's merges.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OpFace {
-    /// B — extremum / unit / compare: the throne face (the set/max merge on the metal).
+    /// extremum / unit / compare: the throne face (the set/max merge on the metal).
     Throne,
-    /// NB — the bit ops: the select face (the keep/bit merge on the metal).
+    /// the bit ops: the select face (the keep/bit merge on the metal).
     Select,
-    /// B/U — arithmetic / place: the accum face (the count merge on the metal).
+    /// arithmetic / place: the accum face (the count merge on the metal).
     Accum,
 }
 
-/// The 12 metal ops: each face's sub-trinity (3 core + 1 doorway). Mirrors song
+/// The 12 metal ops: each face's three core ops plus one doorway. Mirrors song
 /// `song/lean/Song/kernel/ISA.lean` `Op` exactly — same names, same split, same doorways.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
-    /// throne: max (the B merge).
+    /// throne: max (the set merge).
     TMax,
     /// throne: min.
     TMin,

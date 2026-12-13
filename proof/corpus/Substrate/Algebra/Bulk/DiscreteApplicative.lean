@@ -24,7 +24,7 @@ Two cases:
 At a single-level K-term, both collapse to direct algebraic recovery:
 
 * **`bool_K_inversion`** — given `B xor U = y`, the unique `U` is `B xor y` (XOR self-inverse).
-* **`zmod_K_inversion`** — given `B/U = y` with `B, y ≠ 0`, the unique `U` is `B/y`.
+* **`zmod_K_inversion`** — given `B / U = y` with `B, y ≠ 0`, the unique `U` is `B / y`.
 
 No stationary-phase analog is needed; the applicative is its own inverse-finder.
 
@@ -110,7 +110,7 @@ def zmodDiv (a b : ZMod p) : ZMod p := a / b
 @[simp] theorem zmodDiv_apply (a b : ZMod p) : zmodDiv a b = a / b := rfl
 
 /-- The state of a K-term over `ZMod p` with field-division applicative
-    is `B/U`. -/
+    is `B / U`. -/
 theorem K_state_zmod (B U : ZMod p) :
     (Term.K (α := ZMod p) B U).state zmodDiv = B / U := rfl
 

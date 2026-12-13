@@ -14,7 +14,7 @@
 //! [`crate::gpu::simt`] carries the alphabet (12 ops) and the one weight kernel (the GEMV fold, the
 //! carrier the dial). A transformer decode step is that GEMV at every projection (QKV, O,
 //! gate/up/down, lm_head, and attention's Q·Kᵀ / ·V — the same fold), plus a handful of small
-//! glue maps: the norm (`x = B/U`), the rotor (RoPE), the gate (SiLU·up), the monad residual
+//! glue maps: the norm (RMS), the rotor (RoPE), the gate (SiLU·up), the residual
 //! (add), the boost (softmax), the KV append, and the embed gather. This module emits those as
 //! hand-built SPIR-V 1.3 compute modules — same substrate, no glslang, no CUDA — each gated by
 //! `spirv-val` (tests/simt_nn.rs) and by a metal check against a CPU reference

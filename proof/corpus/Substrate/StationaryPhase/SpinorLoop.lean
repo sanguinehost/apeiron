@@ -15,7 +15,7 @@ import Mathlib.Tactic.Ring
 
 @name A Loop Is Really a Spinning Thing
 @child A "loop" — doing the same step over and over — isn't really repeating at all. It's one rotating object, and you can jump straight to where it ends up without taking every step. The answer is its resting balance point.
-@scientist A loop's state is an affine recurrence Sₜ = (γₜ·rₜ)·Sₜ₋₁ + Bₜ on a spinor (U(1)/SO(2)/Dirac tiers); it composes associatively so prefix-scan equals left-fold, and a constant loop has the closed-form fixed point x* = B/(1−A) = B/U — the universal equation itself.
+@scientist A loop's state is an affine recurrence Sₜ = (γₜ·rₜ)·Sₜ₋₁ + Bₜ on a spinor (U(1)/SO(2)/Dirac tiers); it composes associatively so prefix-scan equals left-fold, and a constant loop has the closed-form fixed point x* = B/(1−A).
 @engineer The monoid law (A₂,B₂) ⊕ (A₁,B₁) = (A₂·A₁, A₂·B₁ + B₂); the fixed point x* = B/(1−A) bridging to `AffineLoopCollapse`, dispatched in one collapse via the ZmodDiv HP marker; `aitken_exact` gets there from any three consecutive iterates exactly (`A ∉ {0,1}`), so the loop past the third value is optional. No `Y_Comb`.
 
 A loop is not a control-flow primitive. It is a spinor.
@@ -33,10 +33,9 @@ composes associatively under the monoid law
 so parallel-prefix scan equals sequential left-fold. For a CONSTANT
 recurrence (loop with fixed A and B) the closed-form fixed point is
 
-  x* = B / (1 - A) = B / U
+  x* = B / (1 - A)
 
-— exactly the universal equation `x = B/U` from
-`Substrate/Algebra/UniversalEquation`. The state is a K-tower per
+— the geometric-series remainder of the affine recurrence. The state is a K-tower per
 `Substrate/StationaryPhase/AffineLoopCollapse`.
 
 There IS no loop on the bulk. There IS a spinor at stationary phase.
@@ -53,8 +52,8 @@ A prior attempt (`LoopRecovery.lean`, commit `c7d09bc`, now removed)
 introduced a generic `LoopLandscape { transition, fixedPoint, is_fixed }`
 with a biased quadratic residual. That was a wrong-shape detour
 mirroring the FOLDING pattern. The bulk's actual loop primitive is far
-more specific: a spinor with affine recurrence, whose closed form IS
-the universal equation `x = B/U`. This file formalises that primitive
+more specific: a spinor with affine recurrence, whose closed form is
+the geometric-series remainder. This file formalises that primitive
 and the bridge to `AffineLoopCollapse`.
 
 ## The Tri-Tier structure (per the previous iteration’s equations appendix §9 (git history))
@@ -211,8 +210,7 @@ theorem constantStep_apply (A B S : ℝ) :
     (constantStep A B).apply S = A * S + B := rfl
 
 /-- **The closed form.** For `A ≠ 1`, the constant step has a unique
-    fixed point at `B / (1 - A)` — the universal equation `x = B/U`
-    with `U = 1 - A`.
+    fixed point at `B / (1 - A)`.
 
     Equationally: a state `x` satisfies `x = A·x + B` iff
     `x = B / (1 - A)`. -/
@@ -572,7 +570,7 @@ theorem cayley_factor_unit (θ : ℝ) :
 -- ── THE UNIFICATION — the conserved charge IS the Born density ────────────────────────────
 -- The two conservation laws of the framework's physics are the two channels of the ONE Madelung
 -- cell `ψ = R·e^{iφ}` (`MadelungCell.madelung_from_bulk`, one differentiation split in two):
---   • the REAL channel is `x = B/U` (quantum Hamilton–Jacobi); its lattice conservation is the
+--   • the REAL channel is the quantum Hamilton–Jacobi equation; its lattice conservation is the
 --     wave-sector divergence theorem `CellConservation.discrete_gauss` (flux through a closed
 --     boundary is zero);
 --   • the IMAGINARY channel is continuity of the Born density `ρ = |ψ|² = R²`
@@ -605,12 +603,12 @@ theorem cayley_conserves_born_density {n : ℕ}
 end UnitaryLoop
 
 -- ═══════════════════════════════════════════════════════════════════
--- §8. THE GOLDEN REFLEXIVE FIXED POINT — φ IS x = B/U CLOSED ON ITSELF
+-- §8. THE GOLDEN REFLEXIVE FIXED POINT — φ IS THE SELF-REFERENCE MAP'S ROOT
 -- ═══════════════════════════════════════════════════════════════════
--- §2 gave the AFFINE loop's rest point `x* = B/(1−A) = B/U` — the fixed point of `x ↦ A·x + B`.
+-- §2 gave the AFFINE loop's rest point `x* = B/(1−A)` — the fixed point of `x ↦ A·x + B`.
 -- §8 closes the loop on ITSELF: the reflexive fourth (`SanguinePath.self`, the `/∘/`), the map
--- that divides and re-adds the monad, `g(x) = 1 + 1/x = (x+1)/x`. This is `x = B/U` where the
--- numerator and denominator are BOTH the state — `B = x+1` (the successor), `U = x` (self). Its
+-- that divides and re-adds the unit, `g(x) = 1 + 1/x = (x+1)/x`, where the
+-- numerator and denominator are BOTH the state. Its
 -- rest point is the golden ratio `φ`: `φ = 1 + 1/φ`, i.e. `φ² = φ + 1`.
 --
 -- φ is EQUALLY the eigenvalue of the ONE fold. The Fibonacci recursor `Fₙ₊₁ = Fₙ + Fₙ₋₁` is the
@@ -625,18 +623,18 @@ end UnitaryLoop
 -- gives injectivity/balance). The golden-SPECIFIC properties — optimal equidistribution, the
 -- three-gap, the deterministic peeling — are absent because φ is treated as an arbitrary constant.
 -- §8 names what φ IS: the framework's own self-reference eigenvalue. Its continued fraction is the
--- monad repeated forever, `[1;1,1,…]` (each step is `1 + 1/·`, nothing but the unit), which by
+-- unit repeated forever, `[1;1,1,…]` (each step is `1 + 1/·`, nothing but the unit), which by
 -- Hurwitz makes it the worst-approximable real ⇒ the best equidistributor. The golden hash is not
--- Knuth's borrowed Fibonacci trick; it is `x = B/U` closed on itself, discretized.
+-- Knuth's borrowed Fibonacci trick; it is the self-reference map, discretized.
 
 namespace Golden
 
 open Real
 
-/-- **φ is the reflexive fixed point of `x = B/U` (the root).** The golden ratio solves
-    `x = 1 + 1/x` — the monad plus the reciprocal, `x = B/U` closed on itself (the `/∘/` reflexive
+/-- **φ is the reflexive fixed point (the root).** The golden ratio solves
+    `x = 1 + 1/x` — the unit plus the reciprocal (the `/∘/` reflexive
     fourth). Where `SpinorLoop.constantStep`'s AFFINE loop rests at `B/(1−A)`, the reflexive loop
-    rests at φ. Equivalently `φ = (φ+1)/φ`: `B = φ+1` (the successor), `U = φ` (self). -/
+    rests at φ. Equivalently `φ = (φ+1)/φ`. -/
 theorem golden_reflexive_fixed_point : goldenRatio = 1 + 1 / goldenRatio := by
   have h0 : goldenRatio ≠ 0 := ne_of_gt goldenRatio_pos
   have hmul : goldenRatio * goldenRatio = goldenRatio + 1 := by
@@ -655,8 +653,7 @@ theorem golden_is_fold_characteristic_root : goldenRatio ^ 2 - goldenRatio - 1 =
   have hsq : goldenRatio ^ 2 = goldenRatio + 1 := goldenRatio_sq
   linarith
 
-/-- **The golden root, bundled.** φ is the reflexive fixed point of `x = B/U` closed on itself
-    (`= 1 + 1/φ`) and the root of the one fold's characteristic polynomial (`φ² − φ − 1 = 0`, the
+/-- **The golden root, bundled.** φ is the reflexive fixed point (`= 1 + 1/φ`) and the root of the one fold's characteristic polynomial (`φ² − φ − 1 = 0`, the
     Fibonacci recursor's eigenvalue). One object at two levels — the reflexive division map and the
     linear recursor — and it is what `hashtrinity`'s fold multiplier `round(2^W/φ)` is: the
     framework's self-reference eigenvalue, not an arbitrary odd unit. The root the three-gap,
@@ -669,7 +666,7 @@ theorem golden_is_the_reflexive_root :
 -- The three-distance theorem: the golden rotation's N-point orbit partitions the SO(2) circle into
 -- arcs of at most THREE lengths. Its inductive ENGINE is the gap-splitting identity below, and that
 -- identity is φ's SPECIFIC gift: with ρ = 1/φ (the fractional part, ρ = φ−1), each gap is the sum of
--- the next two, `ρ^k = ρ^{k+1} + ρ^{k+2}`. Only the all-monads continued fraction [1;1,1,…]
+-- the next two, `ρ^k = ρ^{k+1} + ρ^{k+2}`. Only the all-units continued fraction [1;1,1,…]
 -- subdivides by a single power like this — the reason φ, not an arbitrary unit, is the optimal
 -- equidistributor. The full global ≤3-count is the combinatorial theorem this identity drives; here
 -- we land the mechanism, straight from `golden_reflexive_fixed_point`.
