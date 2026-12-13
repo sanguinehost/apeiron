@@ -5,14 +5,16 @@ import Substrate.Algebra.Bulk.BulkContains
 
 @name The Loop That Never Runs
 @child A loop that repeats a step over and over usually has to run all the way through. But if each step just multiplies and adds, you can jump straight to where it ends up, without taking a single step.
-@scientist An affine recurrence `x_{k+1} = A·x_k + C` has a fixed point `x* = C/(1−A)`; as a principal part the loop is the leaf whose symbol is fixed, `(1, 0, −A)`, with the outer curvature `C`, and that symbol is the same at every probe.
-@engineer `affineLoopEquation` sets A = 1, B = 0, C = −A; its symbol `2(1−A)x²` is what the recurrence's composition produces, and the fixed point `C/(1−A)` is its level. The leaf is `K_tower`-shaped: no `Y_Comb`, no iteration.
+@scientist An affine recurrence `x_{k+1} = A·x_k + C` has a fixed point `x* = C/(1−A)`; as a principal part the loop is the leaf `(2, 0, −2A)`, whose diagonal symbol `2(1−A)x²` is fixed at every probe.
+@engineer `affineLoopEquation` sets A = 2, B = 0, C = −2A; its symbol `2(1−A)x²` carries the recurrence's decay rate `A` as `1` minus half the coefficient, and is `K_tower`-shaped (purely quadratic in the probe). No `Y_Comb`, no iteration.
 
 An affine loop `x_{k+1} = A * x_k + C` has fixed point
 `x* = C / (1 - A)`. As a second-order principal part the loop is
-the leaf `A = 1`, `B = 0`, `C = -A`: its diagonal symbol is
-`2(1 - A)·x² + 2C·x²`, and the loop's fixed point is the level
-`C / (1 - A)`. This file proves that this leaf is the K-shape —
+the leaf `A = 2`, `B = 0`, `C = -2A`: its diagonal symbol is
+`2(1 - A)·x²`. The recurrence's additive injection `C` does not enter
+the leaf — a principal part has no constant term — and the fixed point
+`C / (1 - A)` is the recurrence's, not the leaf's. This file proves
+that this leaf is `K_tower`-shaped —
 the tower `K_tower` from `BulkContains.lean` (this said
 `BulkContainsK.lean`; the trio merged into `BulkContains` in
 `f7251be1`).
@@ -25,12 +27,14 @@ The existing chain is:
                                                       ↑
                                               (this file)
 
-The loop's leaf has constant coefficients, so its symbol is fixed
-at every probe (`affineLoopEquation_state`), and the stationary-phase
-condition `A·x + B·x = 0` holds at the loop's fixed level
-(`affineLoop_stationary_phase`). This is the formal content of "the
-loop collapses without iteration": the symbol has no non-trivial
-variational structure because its coefficients do not move.
+The loop's leaf has constant coefficients, so its symbol is the same at
+every probe (`affineLoopEquation_state`), and the stationary-phase
+condition `A·q₁ + B·q₂ = 0` holds exactly at `q₁ = 0`
+(`affineLoop_stationary_phase`) — the leaf's only critical probe. This is
+the formal content of "the loop collapses without iteration": the symbol
+has no non-trivial variational structure because its coefficients do not
+move. It does **not** say the condition holds at the fixed point; a
+quadratic has no constant level to hold a condition at.
 
 ## What this tells the translator
 
@@ -42,14 +46,15 @@ value directly.
 ## What is proved here vs what is read onto the loop
 
 * **Proved (native):** the affine leaf's symbol is `2(1 - A)·x²` at every probe
-  (`affineLoopEquation_state`), and the stationary-phase condition holds at the fixed level —
+  (`affineLoopEquation_state`), and the stationary-phase condition holds iff `q₁ = 0` —
   `affineLoop_stationary_phase`. Both are `rfl` or `simp`: the coefficients are constant by
   construction of `affineLoopEquation`, not a discovery about a recurrence.
-* **Proved (riding):** the leaf reads at the loop's fixed point — `affineLoopTower_eq_K_tower_state`
-  is `BulkContains.K_tower_state_at_one` at the point `1`, in the loop's clothing.
+* **Proved (native):** the leaf's diagonal is `K_tower`-shaped, purely quadratic in the probe
+  with no linear part (`affineLoopTower_eq_K_tower_state`). This is the shape; the level is the
+  loop's rate `2(1 - A)`, not its fixed point `C / (1 - A)`.
 * **Anchor:** that the recurrence `x_{k+1} = A · x_k + C` *is* this leaf
-  (`A = 1`, `B = 0`, `C = -A`) is the reading. No recurrence, iterate, or fixed point of one appears in
-  any statement in this file; the loop enters only through the names.
+  (`A = 2`, `B = 0`, `C = -2A`) is the reading. No recurrence, iterate, or fixed point of one
+  appears in any statement in this file; the loop enters only through the names.
 * **Anchor:** "no `Y_Comb`, no iteration", and that the K=4 evaluator reduces the
   emitted tower to the constant directly. No statement here mentions an evaluator, a step count,
   or a translator.

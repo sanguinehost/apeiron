@@ -7,10 +7,11 @@ import Mathlib.Algebra.Field.ZMod
 @name When the Math Just Becomes Ordinary Algebra
 @child If you plug in a simple combine-rule that already has an undo (like flipping a bit, which you undo by flipping again), the fancy machinery collapses to plain school algebra — and that's an honest dead end, not a magic crypto-breaker.
 @scientist At any discrete applicative with an algebraic inverse (groups, fields) the bulk's apparatus reduces to straight inversion — a sharp negative result for "stationary phase in the discrete setting," and the reason crypto primitives aren't `app(B,U)` for any group/field `app`.
-@engineer `bool_K_inversion` recovers `U = B xor y` (XOR self-inverse) and `zmod_K_inversion` recovers `U = B/y` in a prime field; `state_congr`/`map_state` transfer the K/S/ι structure but add no inversion mechanism over algebra.
+@engineer `bool_K_inversion` recovers `U = B xor y` (XOR self-inverse) and `zmod_K_inversion` recovers `U = B/y` in a prime field; `universe_syntax_evaluation_parametric` transfers the K/S/ι structure but adds no inversion
+mechanism over algebra.
 
 `Polymorphic.Term α` is parametric in any binary applicative `app : α → α → α`. The continuous
-setting (`α = ℝ → ℝ`, `app = pointwiseDiv`) located critical points of the lift. Path (ii) swaps
+setting (a leaf carrier with the diagonal read) located critical points of the lift. Path (ii) swaps
 in a discrete applicative and asks: does a discrete analog of stationary phase emerge, or does the
 discrete setting collapse to algebraic inversion?
 
@@ -32,7 +33,8 @@ No stationary-phase analog is needed; the applicative is its own inverse-finder.
 
 At any discrete applicative with an algebraic inverse (groups, fields), the bulk's apparatus
 reduces to standard algebra — a sharp negative result for "stationary phase in the discrete
-setting." The K/S/ι structure transfers (`state_congr`, `map_state`) but adds no inversion
+setting." The K/S/ι structure transfers (`universe_syntax_evaluation_parametric`, `map`) but adds
+no inversion
 mechanism over straight algebra.
 
 This closes path (ii) as a candidate for novel cryptographic inversion: cryptographic primitives

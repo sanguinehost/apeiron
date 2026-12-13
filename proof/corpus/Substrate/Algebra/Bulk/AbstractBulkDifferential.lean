@@ -8,8 +8,8 @@ import Mathlib.Tactic.Ring
 # Abstract Bulk Differential Decomposition
 @name The Quotient Rule Without the Calculus
 @child The rule for how a fraction changes — top times nothing, minus bottom times nothing, over bottom squared — works in any number-system at all, not just ordinary numbers. It's pure shape.
-@scientist The quotient-rule decomposition of a ratio `x = B / U` holds for *any* abstract derivation on *any* field, not just `deriv` on `ℝ→ℝ` — a structural (coalgebraic) claim.
-@engineer `abstract_bulk_differential` proves `d(B/U) = (U·dB − B·dU)/U²` for any `Derivation R F F`; `abstract_stationary_phase` characterises critical points by `b·Da = a·Db`.
+@scientist The quotient-rule decomposition of a ratio holds for *any* abstract derivation on *any* field, not just `deriv` on `ℝ→ℝ` — a structural (coalgebraic) claim, independent of the second-order principal part this corpus now carries.
+@engineer `abstract_bulk_differential` proves `d(a/b) = (b·da − a·db)/b²` for any `Derivation R F F`; `abstract_stationary_phase` characterises critical points by `b·Da = a·Db`.
 
 This file lifts the universal equation `x = B / U` and its differential
 decomposition from the real-analysis instance (`deriv` on `ℝ → ℝ`, proved in
@@ -22,12 +22,13 @@ For the decomposition to be load-bearing, its
 content must not depend on real analysis specifically — it must
 hold in any algebraic setting where the operations make sense.
 
-This file proves precisely that. The quotient rule
+This file proves precisely that. It is an abstract field-derivation theorem; it is **not**
+the differential of the corpus's current `UniversalEquation` (whose symbol is a quadratic in
+the probe, not a ratio) and nothing below specialises it back onto that object. The quotient rule
 $$d\!\left(\frac{B}{U}\right) = \frac{U \cdot dB - B \cdot dU}{U^2}$$
 is shown to hold for any `Derivation R F F` over any field `F` that is an
-`R`-algebra. The previous concrete result (`UniversalEquation.bulk_differential`)
-becomes a specialisation of this abstract form to `(R, F) = (ℝ, ℝ)` with
-the derivation being Mathlib's `deriv` operator.
+`R`-algebra. The retired route — a specialisation to `(R, F) = (ℝ, ℝ)` with
+`deriv` — is not taken and cannot be, for the reason given under "Retired" below.
 
 This is what makes the quotient-rule decomposition a structural claim
 about *coalgebraic shape* rather than a real-analysis fact. The shape is:
@@ -37,11 +38,9 @@ decomposition that is the algebraic content of differentiation.
 ## Structure
 
 * `Derivation.apply_inv`: the derivation-of-inverse formula, `D(b⁻¹) = -b⁻²·Db`.
-* `abstract_bulk_differential`: the quotient rule, the algebraic-level
-  version of `UniversalEquation.bulk_differential`.
+* `abstract_bulk_differential`: the quotient rule.
 * `abstract_stationary_phase`: critical points of `a/b` characterised by
-  `b · D a = a · D b`, the algebraic-level version of
-  `UniversalEquation.stationary_phase`.
+  `b · D a = a · D b`.
 
 ## What is proved here, and what "algebraic level" does and does not buy
 

@@ -75,8 +75,11 @@ matrix multiplication.
 * **Proved (native):** the affine monoid — composition applies as composition (`compose_apply`)
   and is associative in both the scalar and the `n`-dimensional case (`compose_assoc`,
   `composeN_assoc`), so prefix-scan equals left-fold; the constant loop's fixed point is exactly
-  `B/(1−A)` for `A ≠ 1` (`constantStep_fixed_point`) and is the affine leaf's own coefficient level
-  (`spinorLoop_eq_universalEquation_state`, `constantStep_fixed_point_eq_universalEquation_state`);
+  `B/(1−A)` for `A ≠ 1` (`constantStep_fixed_point`), and the recurrence's rate `A` is read off the
+  affine leaf's coefficient as `1 − c/2` (`spinorLoop_eq_universalEquation_state`,
+  `constantStep_fixed_point_eq_universalEquation_state`). That is a coefficient identity on the
+  leaf's constant: the fixed point itself is not a symbol value, because a quadratic symbol has no
+  constant level;
   tree-shape invariance and functorial transport of the spinor into `Polymorphic.Term`
   (`polyTerm_assoc`, `spinor_polyTerm_functorial_transport`); §7's unitarity — the skew cross-term
   has zero real part (`skew_re_zero`), a Cayley step is an isometry (`cayley_isometry`), the
@@ -371,11 +374,12 @@ end AffineStepN
 -- ═══════════════════════════════════════════════════════════════════
 -- §6. THE POLYMORPHIC.TERM BRIDGE — SPINOR AS A UNIVERSAL-APPLICATIVE INSTANCE
 -- ═══════════════════════════════════════════════════════════════════
--- The bulk's universal recursion shape (`Substrate/Ski/PolyIotaTermAlgebra`)
--- has three constructors —- `K B U`, `S_routeF prev outer`, `S_routeG outer
+-- The universal recursion shape (`Substrate/Ski/TermCore`) has three
+-- constructors —- `K B U`, `S_routeF prev outer`, `S_routeG outer
 -- prev` —- and evaluates to a `state` under any binary applicative
--- `app : α → α → α`. The bulk's instance is `α = (ℝ → ℝ)`,
--- `app = pointwiseDiv` (`B p / U p`); the spinor's instance is
+-- `app : α → α → α`. Over the bulk's carrier the constructors carry a
+-- principal part (`Substrate/Ski/PolyIotaTermAlgebra`); the spinor's
+-- instance is
 -- `α = AffineStepN n`, `app = AffineStepN.compose`. Same shape, same
 -- recursion, same parallel-prefix associativity —- only the applicative
 -- changes. This is the operational realisation of Polymorphic.map_state:

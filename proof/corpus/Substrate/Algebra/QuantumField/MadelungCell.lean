@@ -14,8 +14,8 @@ import Mathlib.Tactic.Ring
 /-!
 # The Madelung Phase Cell — the Quantum Potential is the curvature ratio `∇²R/R`
 @name Where Quantum Physics Is Our Rule
-@child A quantum wave has a size and a twist. Differentiate it and — exactly — out falls our one rule, the second-order principal part: the wave's curvature over the wave itself is its diagonal coefficient. The physics isn't bolted on; it's the same equation.
-@scientist Differentiating the phase cell ψ = R·e^{iφ} twice splits, channel by channel, into the two Madelung equations, and the quantum potential that appears is the curvature ratio ∇²R/R — the second-order principal part read at A = ∇²R and C = R.
+@child A quantum wave has a size and a twist. Differentiate it and — exactly — out fall the two Madelung equations, and the quantum potential they contain turns out to be a ratio of two curvatures. The physics is the same quadratic idea as the rest of our rule — a second-order operator read at the amplitude's curvature and the amplitude.
+@scientist Differentiating the phase cell ψ = R·e^{iφ} twice splits, channel by channel, into the two Madelung equations, and the quantum potential that appears is the curvature ratio ∇²R/R.
 @engineer `second_deriv_cell`: ψ'' = cellCurv · e^{iφ} via a genuine `HasDerivAt` chain; the amplitude channel gives the quantum-potential term ∇²R/R, the curvature-to-amplitude ratio. One phase = one rotor plane = one cell.
 
 The rotor moves, and the bulk operator is read off its curvature. The second
@@ -54,11 +54,14 @@ Hamilton–Jacobi, continuity), with `∇²R/R` in the quantum-potential slot.
   `HasDerivAt` calculus for twice-differentiable `R, φ`); the channel extractions
   `cellCurv_re`, `cellCurv_im`; `quantum_potential_is_curvature_ratio`;
   `continuity_is_current_divergence`.
+* **Open:** the connection from `amplitudeBulk` to the quantum potential. `amplitudeBulk` is
+  declared and unused: its symbol is the sum `(ddR + R)·x²`, and no theorem here derives
+  `ddR/R` from it. What is proved about the potential is the division identity alone.
 * **Anchor:** that `ψ = R·e^{iφ}` is *the* state and the
   Schrödinger split is read off `ψ''` this way (the `−ħ²/2m`, `V` prefactors
   cited); that `ρ = |ψ|²` is the Born density. The algebra — quantum potential
-  `= R''/R`, continuity `= (R²φ')'` — is native; the reading of the ratio as the
-  amplitude operator's `A`/`C` coefficients is the assignment.
+  `= R''/R`, continuity `= (R²φ')'` — is native; the reading that this ratio is built from
+  the amplitude operator's `A` and `C` coefficients is the assignment, and it is not a theorem.
 
 -/
 
@@ -74,7 +77,7 @@ namespace MadelungCell
 -- ═══════════════════════════════════════════════════════════════════
 
 /-- **The Madelung phase cell** `ψ(y) = R(y)·exp(i·φ(y))` — one rotor plane.
-    `R` is the amplitude (the drag `U`), `φ` the phase (the rotor). -/
+    `R` is the amplitude, `φ` the phase (the rotor). -/
 def cell (R φ : ℝ → ℝ) : ℝ → ℂ :=
   fun y => (R y : ℂ) * Complex.exp (Complex.I * (φ y : ℂ))
 
@@ -177,18 +180,20 @@ theorem cellCurv_im (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ) :
 -- REAL CHANNEL: QUANTUM HAMILTON–JACOBI, QUANTUM POTENTIAL = R''/R
 -- ═══════════════════════════════════════════════════════════════════
 
-/-- **The amplitude operator.** The second-order operator whose principal part is the amplitude's
-    curvature: `A = ddR`, `B = 0`, `C = R`, so its `A` and `C` coefficients are the curvature and
-    the amplitude and its symbol reads both. -/
+/-- **The amplitude operator.** The second-order operator carrying the amplitude and its curvature
+    as its two diagonal coefficients: `A = ddR`, `B = 0`, `C = R`. Its symbol is
+    `ddR x·x² + R x·x² = (ddR x + R x)·x²` — a sum, not a ratio. The quantum potential
+    `∇²R/R` below is **not** this operator's symbol, its `diagonal` or its `discriminant`; the
+    ratio is a separate arithmetic fact about `R` and `R''`, and no theorem here connects the two.
+    The operator records which pair of quantities the potential is built from. -/
 def amplitudeBulk (R ddR : ℝ → ℝ) : Sanguine.UniversalEquation :=
   { A := ddR, B := fun _ => 0, C := R }
 
 /-- **The quantum potential is the amplitude curvature over the amplitude (headline).** The real
     channel, normalized by `R`, is the Quantum Hamilton–Jacobi form `x − (φ')²`, where
-    `x = R''/R` is the curvature-to-amplitude ratio, and `x = (amplitudeBulk).state` only at the
-    point whose coefficients it names. The proof is the division
-    `(R'' − R(φ')²)/R = R''/R − (φ')²`: the quotient of two curvature quantities, not the state of
-    a second-order symbol. -/
+    `x = R''/R` is the curvature-to-amplitude ratio. The proof is the division
+    `(R'' − R(φ')²)/R = R''/R − (φ')²`: the quotient of two curvature quantities. It is not a
+    statement about `amplitudeBulk`'s symbol. -/
 theorem quantum_potential_is_curvature_ratio (R dR ddR dφ ddφ : ℝ → ℝ) (y : ℝ)
     (hR : R y ≠ 0) :
     (cellCurv R dR ddR dφ ddφ y).re / R y = ddR y / R y - (dφ y) ^ 2 := by
