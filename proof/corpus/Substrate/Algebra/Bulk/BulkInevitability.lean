@@ -28,8 +28,8 @@ witness `base (fun _ => c) (fun _ => 1)` and closes on `c / 1 = c`.
 S is not — `state_stepB` and `state_stepU` are FIELDS of the
 `BulkAlgebra` structure, so "any bulk algebra MUST realize S" holds
 because realizing S is what the signature is DEFINED to mean. The
-forcing anyone would want sits one level up — that `x = B/U` compels
-this signature — and no theorem here or downstream states it;
+forcing anyone would want sits one level up — that the recursive division
+form compels this signature — and no theorem here or downstream states it;
 `fromBulkTower` is the only model exhibited.
 
 ## Contents
@@ -67,7 +67,7 @@ this signature — and no theorem here or downstream states it;
   consequences of it. "Any structure satisfying the bulk recursion MUST realize S" is true because
   realizing S is what `BulkAlgebra` is DEFINED to mean.
 * **Open:** that "the combinator structure ... is forced by the bulk equation's
-  recursive signature itself", i.e. that `BulkAlgebra` is what `x = B/U` compels. `BulkAlgebra` is
+  recursive signature itself", i.e. that `BulkAlgebra` is what the recursion compels. `BulkAlgebra` is
   a hand-written structure with three chosen constructor operations and three chosen state axioms;
   no derivation of that signature from the equation occurs here, and no theorem states it is the
   only such signature. `fromBulkTower` is the sole model exhibited, so "any bulk algebra" quantifies
@@ -90,8 +90,8 @@ namespace Sanguine
     three constructor operations and a state evaluator, satisfying
     the bulk axioms that tie state to constructors via division.
 
-    Any concrete implementation of the universal equation
-    `x = B/U` with recursive composition is a `BulkAlgebra`. The
+    Any concrete implementation of the recursive division form
+    with recursive composition is a `BulkAlgebra`. The
     axioms enforce that:
     * `base B U`'s state is `B x / U x` pointwise.
     * `stepB prev U_outer`'s state is `prev.state x / U_outer x`

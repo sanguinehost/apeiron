@@ -264,12 +264,12 @@ pub fn escore_module(nh: u32, nkv: u32, hd: u32, tmax: u32, scale: f32, blk: u32
 }
 
 /// **The SELECTOR, select stage — the three faces {sink, local, content} and the DERIVED cut.**
-/// One WG per q-head. The keep set is the forced trinity (`SparseAttentionBudget.
+/// One WG per q-head. The keep set is three disjoint regions (`SparseAttentionBudget.
 /// sparse_attention_route_derived`, `Polymorphic.three_constructor_exhaustiveness`):
-///   • **sink (NB)** — the first `n_sink` blocks (the softmax-mass drain, position 0), kept always;
-///   • **local (B, the monad)** — the last `n_local` blocks (the residual/self/recent home,
-///     `home(c)=c`, on neither side of the bound), kept always — never the bound's to judge;
-///   • **content (B/U)** — the tail between them, judged by the DERIVED heavy cut.
+///   • **sink** — the first `n_sink` blocks (the softmax-mass drain, position 0), kept always;
+///   • **local** — the last `n_local` blocks (the residual/self/recent home,
+///     `home(c)=c`), kept always — never the bound's to judge;
+///   • **content** — the tail between them, judged by the DERIVED heavy cut.
 /// The content budget is NOT a dialed band. It is the participation-ratio heavy cut
 /// (`heavy_count_le_PR`, `budget_ceil_ppl_valid`): keep block `i` iff its softmax prob `p_i ≥
 /// ∑ p_j²`, the heavy set whose count is `≤ PR = 1/∑p²` — read off the geometry, self-adjusting to
@@ -280,7 +280,7 @@ pub fn escore_module(nh: u32, nkv: u32, hd: u32, tmax: u32, scale: f32, blk: u32
 /// we reuse the scan's whole-cone max. `cut=false` keeps every content block ⇒ the list-fold is
 /// byte-identical to dense (the equivalence gate). MEASURED (superseded band, 2026-07-08): pure
 /// ub-ranking evicted the current-token block (`ub_rank_is_not_score_rank`) because the bound is a
-/// content instrument reaching into the monad face; the local exemption is that face made explicit.
+/// content instrument reaching into the local face; the local exemption is that face made explicit.
 /// Bindings: 0=pmax 1=ub 2=params 3=kept(u32 nh·nblocks) 4=nkept(u32 nh). Dispatch (nh,1).
 pub fn theta_select_module(
     nh: u32,

@@ -157,7 +157,7 @@ theorem K_tower_organization (c : ℝ) : (K_tower c).organization = 0 := by
     `S_bulk f g x = (f x) / (g x)`. The combinatory shape of S —
     take a parameter `x`, distribute it to two functional paths
     `f` and `g`, combine the results — specialized to the binary
-    operation the bulk equation `x = B/U` already commits to:
+    operation the bulk signature commits to:
     division.
 
     Same function as `Polymorphic.pointwiseDiv` (`PolyIotaTermAlgebra`),
