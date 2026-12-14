@@ -177,7 +177,7 @@ pub fn fused_rope_kv_fold_module(
                            // Vq[(kvh·tmax + pos)·(hd/4) + w]. Otherwise f16 at hd per position.
     let vc = if v8 { k.ssbo_u(2) } else { k.ssbo_f16(2) };
     let params = k.ssbo_u(3);
-    let sk = k.ssbo_f(4); // per-token K absmax scale sk[kvh·tmax + pos]
+    let sk = k.ssbo_f(4); // per-8-block K absmax scales sk[((kvh·NB)+b)·tmax + pos], NB = hd/8 (1 when hd % 8 != 0)
                           // SparseSelection KNOT = (centroid c, covering radius ρ) per block — the ball bound
                           // `⟪q,k⟫ ≤ ⟪q,c⟫ + ‖q‖ρ` (`dot_ball_bound`), tighter than the axis box by ~√hd (L2 vs L1).
     let bx = (blk > 0).then(|| k.ssbo_f16(5)); // centroid c: bx[(kvh·hd+i)·nblocks+b] (dim-major-by-block)
@@ -432,37 +432,103 @@ pub fn fused_rope_kv_fold_module(
                 });
                 k.wg_barrier(); // centroid/ρ writes done before the int8 pack (below) re-reads bx
             }
-            // int8 K chart: the whole k-head WG reduces the roped-k absmax → per-token scale sk,
-            // then lanes lane<hd/4 pack 4 codes/word into the DP4A K cache (word-i-major). The
-            // roped k is the register `kval` (workgroup memory carries it to the pack), not a fresh
-            // read of the storage word.
-            k.absmax_reduce_reg(kval, red, redp, hd, lane);
-            let c0b = k.cu(0);
-            let amax = k.shared_load(red, redp, c0b);
-            let inv127 = k.cf_bits(0x3c01_0204);
-            let sc = k.fmul(amax, inv127); // amax ≥ 1e-12 (floored) ⇒ nonzero scale
-            let isz = k.e(OP_IEQ, k.bool_t, &[lane, c0b]);
-            k.iff(isz, |mut k| {
-                let skrow = k.imul(kvh, ct);
-                let skidx = k.iadd(skrow, pos);
-                k.store_f(sk, skidx, sc);
-                k
-            });
+            // int8 K chart: the k-head WG reduces the roped-k absmax → per-8-block scales sk
+            // (`NB` blocks of 8 dims when `hd % 8 == 0`, one whole-head scale otherwise — a
+            // single per-token scale lets one outlier dim, |k| to ~130 on Qwen, set the quantum
+            // for all 64 dims, and the score collapses on exactly the pairs whose attention is
+            // decided by the small dims), then lanes lane<hd/4 pack 4 codes/word into the DP4A
+            // K cache (word-i-major). The roped k is the register `kval` (workgroup memory
+            // carries it to the pack), not a fresh read of the storage word.
+            let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
             let chd4 = k.cu(hd / 4);
             let inpack = k.ult(lane, chd4);
-            k.shared_store(sval, svalp, lane, kval);
-            k.wg_barrier();
-            k.iff(inpack, |mut k| {
-                let c4 = k.cu(4);
-                let l4 = k.imul(lane, c4);
-                let word = k.pack_int8_shared(sval, svalp, l4, sc);
-                let wrow0 = k.imul(kvh, chd4);
-                let wrow = k.iadd(wrow0, lane);
-                let w1 = k.imul(wrow, ct);
-                let kidx = k.iadd(w1, pos);
-                k.store_u(kcq, kidx, word);
-                k
-            });
+            if nb == 1 {
+                k.absmax_reduce_reg(kval, red, redp, hd, lane);
+                let c0b = k.cu(0);
+                let amax = k.shared_load(red, redp, c0b);
+                let inv127 = k.cf_bits(0x3c01_0204);
+                let sc = k.fmul(amax, inv127); // amax ≥ 1e-12 (floored) ⇒ nonzero scale
+                let isz = k.e(OP_IEQ, k.bool_t, &[lane, c0b]);
+                k.iff(isz, |mut k| {
+                    let skrow = k.imul(kvh, ct);
+                    let skidx = k.iadd(skrow, pos);
+                    k.store_f(sk, skidx, sc);
+                    k
+                });
+                k.shared_store(sval, svalp, lane, kval);
+                k.wg_barrier();
+                k.iff(inpack, |mut k| {
+                    let c4 = k.cu(4);
+                    let l4 = k.imul(lane, c4);
+                    let word = k.pack_int8_shared(sval, svalp, l4, sc);
+                    let wrow0 = k.imul(kvh, chd4);
+                    let wrow = k.iadd(wrow0, lane);
+                    let w1 = k.imul(wrow, ct);
+                    let kidx = k.iadd(w1, pos);
+                    k.store_u(kcq, kidx, word);
+                    k
+                });
+            } else {
+                // Blockwise: |kval| into `red`, each lane folds its own 8-block serially from
+                // shared (max is exact, so the fold order is free), the block leader stores the
+                // scale to `sk[((kvh·NB)+b)·tmax + pos]`, and `red[lane]` then carries the scale
+                // to the pack lane of each word. The barrier between fold and scale publish
+                // keeps lane A's `red` overwrite from landing while lane B still folds it.
+                let c0b = k.cu(0);
+                let c8w = k.cu(8);
+                let f = k.float;
+                let g = k.glsl;
+                let av = k.e(OP_EXT_INST, f, &[g, GLSL_FABS, kval]);
+                let tiny = k.cf_bits(0x2b8c_bccc);
+                let am = k.ext2(GLSL_FMAX, av, tiny);
+                k.shared_store(red, redp, lane, am);
+                k.wg_barrier();
+                let cwb = k.cu((hd / 4) / nb);
+                let blk = k.udiv(lane, c8w);
+                let b32 = k.imul(blk, c8w);
+                let acc = k.fvar_f();
+                k.store_var(acc, tiny);
+                k.loop_u(c0b, c8w, |mut k, j| {
+                    let idx = k.iadd(b32, j);
+                    let v = k.shared_load(red, redp, idx);
+                    let a0 = k.load_var_f(acc);
+                    let m1 = k.ext2(GLSL_FMAX, a0, v);
+                    k.store_var(acc, m1);
+                    k
+                });
+                let inv127 = k.cf_bits(0x3c01_0204);
+                let am = k.load_var_f(acc);
+                let sc = k.fmul(am, inv127);
+                let lmod = k.umod(lane, c8w);
+                let islead = k.e(OP_IEQ, k.bool_t, &[lmod, c0b]);
+                k.iff(islead, |mut k| {
+                    let cnb = k.cu(nb);
+                    let r0 = k.imul(kvh, cnb);
+                    let r1 = k.iadd(r0, blk);
+                    let r2 = k.imul(r1, ct);
+                    let skidx = k.iadd(r2, pos);
+                    k.store_f(sk, skidx, sc);
+                    k
+                });
+                k.wg_barrier();
+                k.shared_store(red, redp, lane, sc);
+                k.shared_store(sval, svalp, lane, kval);
+                k.wg_barrier();
+                k.iff(inpack, |mut k| {
+                    let wb = k.udiv(lane, cwb);
+                    let sidx = k.imul(wb, c8w);
+                    let scw = k.shared_load(red, redp, sidx);
+                    let c4 = k.cu(4);
+                    let l4 = k.imul(lane, c4);
+                    let word = k.pack_int8_shared(sval, svalp, l4, scw);
+                    let wrow0 = k.imul(kvh, chd4);
+                    let wrow = k.iadd(wrow0, lane);
+                    let w1 = k.imul(wrow, ct);
+                    let kidx = k.iadd(w1, pos);
+                    k.store_u(kcq, kidx, word);
+                    k
+                });
+            }
             // int8 selector chart: re-pack THIS block's f16 CENTROID → one SDot plane + per-block
             // scale (old blocks are immutable). Same-WG as the centroid fold; the barrier above
             // ordered the cross-lane centroid writes. theta_scan reads this plane for ⟪q,c⟫.

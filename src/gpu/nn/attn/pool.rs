@@ -16,7 +16,8 @@
 //!
 //! The three planes are copied in their OWN layouts, which differ and are not negotiable:
 //! K is word-i-major `kcq[(kvh·(hd/4) + w)·tmax + pos]` (the DP4A plane `fused_rope_kv` packs),
-//! V is row-major `vc[(kvh·tmax + pos)·hd + i]`, and the K absmax scale is `sk[kvh·tmax + pos]`.
+//! V is row-major `vc[(kvh·tmax + pos)·hd + i]`, and the per-8-block K absmax scales are
+//! `sk[((kvh·NB)+b)·tmax + pos]`.
 //! The pool mirrors each with `tmax → pblocks·blk`, so the only change is the stride: a fill is a
 //! pure copy and cannot alter a value.
 
@@ -163,15 +164,25 @@ pub fn pool_fill_module(
                 k.store_u(pv, di, v);
             });
 
-            // the per-token K absmax — `blk` contiguous floats, and the score is wrong without it
-            let ssb = k.iadd(vsb0, spos0);
-            let sdb = k.iadd(vdb0, dpos0);
-            k.loop_step(tid, cblk, cstride, |k, off| {
-                let si = k.iadd(ssb, off);
-                let di = k.iadd(sdb, off);
-                let v = k.load_f(sk, si);
-                k.store_f(psk, di, v);
-            });
+            // the per-8-block K absmax scales — `blk` contiguous floats per block plane
+            // (`((kvh·NB)+b)` pitch on both sides), and the score is wrong without them
+            let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+            let cnb = k.cu(nb);
+            let kb0 = k.imul(kvh, cnb);
+            for b in 0..nb {
+                let cbq = k.cu(b);
+                let cb = k.iadd(kb0, cbq);
+                let sst = k.imul(cb, ctm);
+                let ssb = k.iadd(sst, spos0);
+                let sdt = k.imul(cb, cpb);
+                let sdb = k.iadd(sdt, dpos0);
+                k.loop_step(tid, cblk, cstride, |k, off| {
+                    let si = k.iadd(ssb, off);
+                    let di = k.iadd(sdb, off);
+                    let v = k.load_f(sk, si);
+                    k.store_f(psk, di, v);
+                });
+            }
             k
         });
         k

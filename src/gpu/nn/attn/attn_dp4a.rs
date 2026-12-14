@@ -156,9 +156,12 @@ impl Kb {
         self.wg_barrier();
         self.tree_reduce(red, redp, wg, tid, true);
     }
-    /// The integer q·k for position `s`: `Σ_w OpSDot(qq[w], Kq[(kbase_w+w)·ct+s])` → i32 → f32.
-    /// `qq` is the shared packed-int8 query, `kcq` the packed-int8 K cache (word-i-major). This
+    /// The integer q·k for position `s` over words `w0 .. w0+nwords`:
+    /// `Σ OpSDot(qq[w], Kq[(kbase_w+w)·ct+s])` → i32 → f32. `qq` is the shared
+    /// packed-int8 query, `kcq` the packed-int8 K cache (word-i-major). This
     /// is the gemv's `SealChartFold` on the SCORE — 4 code·MACs/instruction, K one byte not two.
+    /// The word range is one 8-dim K-scale block when the caller scores blockwise
+    /// (`w0 = b·2`, `nwords = 2` at any `hd` divisible by 8), the whole head otherwise.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn dp4a_score(
         &mut self,
@@ -168,6 +171,7 @@ impl Kb {
         kbase_w: u32,
         s: u32,
         ct: u32,
+        w0: u32,
         nwords: u32,
     ) -> u32 {
         self.dp4a = true;
@@ -176,8 +180,8 @@ impl Kb {
         let z = self.sconst0();
         self.store_var(iacc, z);
         let c0 = self.cu(0);
-        let cnw = self.cu(nwords);
-        self.loop_u(c0, cnw, |mut k, w| {
+        self.loop_u(c0, nwords, |mut k, j| {
+            let w = k.iadd(w0, j);
             let qw = k.shared_load_u(qq, qqp, w);
             let krow = k.iadd(kbase_w, w);
             let kw1 = k.imul(krow, ct);

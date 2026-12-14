@@ -341,6 +341,7 @@ impl LayerW {
             None
         };
         let (kn, nkv, tmax) = (c.kn() as usize, c.nkv as usize, c.tmax as usize);
+        let nb = (if c.hd % 8 == 0 { c.hd / 8 } else { 1 }) as usize;
         Ok(LayerW {
             ln1: g.up_f32(&dq(gguf, &n("attn_norm.weight"))?),
             ln2: g.up_f32(&dq(gguf, &n("ffn_norm.weight"))?),
@@ -362,7 +363,7 @@ impl LayerW {
             dn_w: g.up_u32(&dn.words),
             dn_dm: g.up_u32(&dn.dm),
             kcq: g.dev_maybe_zeroed(kn * tmax),
-            sk: g.dev_maybe_zeroed(nkv * tmax * 4),
+            sk: g.dev_maybe_zeroed(nkv * nb * tmax * 4),
             vc: g.dev_maybe_zeroed(kn * tmax * 2),
         })
     }
