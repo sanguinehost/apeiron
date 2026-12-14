@@ -22,8 +22,9 @@
 //     S = Q K^T         fp16 x fp16 -> f32, M16N16K16, Q fragments held in registers for the whole walk
 //     m, alpha, P       f32 softmax on the S tile through shared memory (two lanes per row)
 //     O = alpha O + P V' fp16 x fp16 -> f32, P = exp(S - m) rounded to fp16, V' = vs[s] * vcode
-// The KV cache holds int8 codes as f32 (`qkv_rope_batch_module`) with a per-(key, kv head) scale: K
-// codes are exact in fp16, the K scale (times 1/sqrt(hd)) is applied to S in f32, and the V scale is
+// The KV cache holds int8 codes as f32 (`qkv_rope_batch_module`) with a per-(key, kv head,
+// 8-block) scale: each block's K scale (times 1/sqrt(hd)) folds into the staged K codes, so
+// the 16-wide MMA partials add already scaled, and the V scale is
 // folded into V' so P stays in [0, 1] (no fp16 underflow of exp * vs).
 //
 // Constants: NH, NKV, QKVM, TMAX, SCALE, DPW are specialization constants (patched in the binary by
@@ -731,6 +732,7 @@ void main() {
 #define BK 64
 #define BR (16 * NSG)
 #define NT (32 * NSG)
+#define NBK (HD / 8)
 // row strides of the fp16 tiles in f16vec4 units (72 halves = 144 B: 16-byte multiple, bank-skewed)
 #define ST4 18u
 #define SSTR 68u
@@ -760,7 +762,6 @@ shared f16vec4 sK[HD * ST4]; // [d][key]
 shared f16vec4 sV[BK * ST4]; // [key][d]
 shared float sS[BR * SSTR];  // S tile, then the O tile for the epilogue
 shared float sAl[BR];        // per-row alpha, then per-row denominator
-shared float sKs[BK];        // ks[key] * SCALE of the slab
 shared float sQs[BR * 2];    // per-(row, 32-block) chart scale of the epilogue
 
 #define FRAG_F coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>
@@ -820,13 +821,23 @@ void main() {
 
     for (uint t0 = 0u; t0 < maxlen; t0 += BK) {
         barrier();
-        // K slab: dim-major cache, four consecutive keys per load, f32 code -> fp16
+        // K slab: dim-major cache, four consecutive keys per load, f32 code -> fp16.
+        // The per-8-block scale (x SCALE) folds into the codes here: an MMA fragment
+        // is 16 dims wide and spans two blocks, so no per-block partial exists to
+        // scale after the fact; the code x scale fp16 rounding is the same order as
+        // the Q fragment's own fp16 rounding, and accumulation stays f32.
         [[unroll]] for (uint it = 0u; it < (HD * BK / 4u) / NT; ++it) {
             uint idx = tid + it * NT;
             uint d = idx >> 4;
             uint q = idx & 15u;
             uint s4 = min(t0 + 4u * q, TMAX - 4u);
-            sK[d * ST4 + q] = f16vec4(kc4[((kvh * HD + d) * TMAX + s4) / 4u]);
+            const uint blk = d >> 3u;
+            vec4 sc4 = vec4(
+                ks[((s4 + 0u) * NKV + kvh) * NBK + blk] * SCALE,
+                ks[((s4 + 1u) * NKV + kvh) * NBK + blk] * SCALE,
+                ks[((s4 + 2u) * NKV + kvh) * NBK + blk] * SCALE,
+                ks[((s4 + 3u) * NKV + kvh) * NBK + blk] * SCALE);
+            sK[d * ST4 + q] = f16vec4(kc4[((kvh * HD + d) * TMAX + s4) / 4u] * sc4);
         }
         // V' slab: code * vs[s], zero past the written window (0 * NaN would poison the row)
         [[unroll]] for (uint it = 0u; it < (BK * HD / 4u) / NT; ++it) {
@@ -838,32 +849,39 @@ void main() {
             vec4 v = vc4[((kvh * TMAX + sm) * HD) / 4u + q] * vs[sm * NKV + kvh];
             sV[j * ST4 + q] = f16vec4(s < maxlen ? v : vec4(0.0));
         }
-        if (tid < BK) {
-            sKs[tid] = ks[min(t0 + tid, TMAX - 1u) * NKV + kvh] * SCALE;
-        }
         barrier();
 
         if (t0 < sub_len) {
-            // S = Q K^T
-            FRAG_F sc[BK / 16];
+            // S = Q K^T: one MMA pass per 16-dim fragment; the per-8-block scales are
+            // already folded into the staged K codes above, so partials add unscaled.
+            float aS[32];
+            [[unroll]] for (uint j = 0u; j < 32u; ++j) {
+                aS[j] = 0.0;
+            }
             [[unroll]] for (uint nb = 0u; nb < BK / 16u; ++nb) {
-                sc[nb] = FRAG_F(0.0);
                 [[unroll]] for (uint kk = 0u; kk < HD / 16u; ++kk) {
                     FRAG_B kb;
                     coopMatLoad(kb, sK, kk * 16u * ST4 + nb * 4u, ST4, gl_CooperativeMatrixLayoutRowMajor);
-                    sc[nb] = coopMatMulAdd(qa[kk], kb, sc[nb]);
+                    FRAG_F scb = coopMatMulAdd(qa[kk], kb, FRAG_F(0.0));
+                    coopMatStore(scb, sS, sg * 16u * SSTR + nb * 16u, SSTR, gl_CooperativeMatrixLayoutRowMajor);
+                    subgroupMemoryBarrierShared();
+                    subgroupBarrier();
+                    [[unroll]] for (uint j = 0u; j < 32u; ++j) {
+                        uint c = hf * 32u + j;
+                        float add = ((c >> 4u) == nb) ? sS[lr * SSTR + c] : 0.0;
+                        aS[j] += add;
+                    }
+                    subgroupMemoryBarrierShared();
+                    subgroupBarrier();
                 }
-                coopMatStore(sc[nb], sS, sg * 16u * SSTR + nb * 16u, SSTR, gl_CooperativeMatrixLayoutRowMajor);
             }
-            subgroupMemoryBarrierShared();
-            subgroupBarrier();
 
-            // online softmax of this lane's row over its 32 keys of the slab
+            // online softmax of this lane's row over its 32 keys of the slab (already scaled)
             float v[32];
             float mx = NEG;
             [[unroll]] for (uint j = 0u; j < 32u; ++j) {
                 uint c = hf * 32u + j;
-                float x = sS[lr * SSTR + c] * sKs[c];
+                float x = aS[j];
                 x = (t0 + c < len) ? x : NEG;
                 v[j] = x;
                 mx = max(mx, x);

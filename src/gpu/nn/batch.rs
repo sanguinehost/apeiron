@@ -1017,11 +1017,12 @@ fn sg_fmax(k: &mut Kb, v: u32) -> u32 {
 ///
 /// Bindings: 0 = qkv (f32, `qkvm` per position, read-write), 1 = bias (f32 `qkvm`; unread when
 /// `bias = false`), 2 = qg, 3 = kg (f32 `hd` QK-norm gains; unread when `qknorm = false`),
-/// 4 = kc (f32 `[(kvh·hd+d)·tmax + s]`), 5 = ks (f32 `[s·nkv + kvh]`), 6 = vc (f32
+/// 4 = kc (f32 `[(kvh·hd+d)·tmax + s]`), 5 = ks (f32 K scales `[((s·nkv)+kvh)·NB + b]`, NB =
+/// `hd/8` 8-blocks), 6 = vc (f32
 /// `[(kvh·tmax+s)·hd + d]`), 7 = vs (f32 `[s·nkv + kvh]`), 8 = params (`params[0]` = `pos0`),
-/// 9 = kout (f32 `[(i·nkv+kvh)·hd + d]`), 10 = ksout (f32 `[i·nkv+kvh]`), 11 = vout, 12 = vsout,
+/// 9 = kout (f32 `[(i·nkv+kvh)·hd + d]`), 10 = ksout (f32 `[((i·nkv)+kvh)·NB + b]`), 11 = vout, 12 = vsout,
 /// 13 = kcq (u32 decode K `[(kvh·(hd/4)+w)·tmax + s]`, 4 int8 codes/word),
-/// 14 = sk (f32 decode K scale `[kvh·tmax + s]`), 15 = vdec (f16 decode V `[(kvh·tmax+s)·hd + d]`,
+/// 14 = sk (f32 decode K scales `[((kvh·NB)+b)·tmax + s]`), 15 = vdec (f16 decode V `[(kvh·tmax+s)·hd + d]`,
 /// `code·scale`). 13–15 are the [`super::prefill_glue::kv_seed_module`] decode layout, written here
 /// from the same `code`/`sc` arithmetic so the standalone seed node is not needed; the K packing
 /// gathers codes through the workgroup `red` array.
@@ -1268,6 +1269,7 @@ pub fn qkv_rope_batch_module(
             }
             m
         };
+        let nb = hd / 8;
         let inv127 = k.cf(1.0 / 127.0);
         let sc0 = k.fmul(amax, inv127);
         let zf = k.cf(0.0);
@@ -1275,8 +1277,52 @@ pub fn qkv_rope_batch_module(
         let bt = k.bool_t;
         let posv = k.e(OP_FORD_GREATER_THAN, bt, &[sc0, zf]);
         let sc = k.e(OP_SELECT, f, &[posv, sc0, one]);
-        let code_lo = k.int8_code_f(lo_f, sc);
-        let code_hi = k.int8_code_f(hi_f, sc);
+        // K is quantized per 8-dim block, V keeps the whole-head scale above: the absmax
+        // of a 32-lane subgroup (subgroupMax) spans four blocks, so |lo|/|hi| are staged into
+        // this row's `red` slice (the code staging below reuses the same slots, after the
+        // barrier that follows the fold) and each lane folds its own 8-block serially —
+        // max is exact, so the fold order is free. A single whole-head K scale lets one
+        // outlier dim set the quantum for every dim.
+        let rl0 = k.iadd(rbase, lane);
+        let rh0 = k.iadd(rl0, chalf_off);
+        k.shared_store(red, redp, rl0, al);
+        k.shared_store(red, redp, rh0, ah);
+        k.wg_barrier();
+        let c8w = k.cu(8);
+        let blk16 = k.udiv(lane, c8w);
+        let b16 = k.imul(blk16, c8w);
+        let acc_lo = k.fvar_f();
+        k.store_var(acc_lo, zf);
+        let acc_hi = k.fvar_f();
+        k.store_var(acc_hi, zf);
+        k.loop_u(c0b, c8w, |mut k, j| {
+            let dlo = k.iadd(b16, j);
+            let ilo = k.iadd(rbase, dlo);
+            let vlo = k.shared_load(red, redp, ilo);
+            let a0 = k.load_var_f(acc_lo);
+            let m1 = k.ext2(GLSL_FMAX, a0, vlo);
+            k.store_var(acc_lo, m1);
+            let dhi = k.iadd(dlo, chalf_off);
+            let ihi = k.iadd(rbase, dhi);
+            let vhi = k.shared_load(red, redp, ihi);
+            let a1 = k.load_var_f(acc_hi);
+            let m2 = k.ext2(GLSL_FMAX, a1, vhi);
+            k.store_var(acc_hi, m2);
+            k
+        });
+        k.wg_barrier();
+        let am_lo = k.load_var_f(acc_lo);
+        let am_hi = k.load_var_f(acc_hi);
+        let sc_lo0 = k.fmul(am_lo, inv127);
+        let sc_hi0 = k.fmul(am_hi, inv127);
+        let pos_lo = k.e(OP_FORD_GREATER_THAN, bt, &[sc_lo0, zf]);
+        let sc_lo = k.e(OP_SELECT, f, &[pos_lo, sc_lo0, one]);
+        let pos_hi = k.e(OP_FORD_GREATER_THAN, bt, &[sc_hi0, zf]);
+        let sc_hi = k.e(OP_SELECT, f, &[pos_hi, sc_hi0, one]);
+        let sel_lo = k.e(OP_SELECT, f, &[is_v, sc, sc_lo]);
+        let sel_hi = k.e(OP_SELECT, f, &[is_v, sc, sc_hi]);
+        let code_lo = k.int8_code_f(lo_f, sel_lo);
+        let code_hi = k.int8_code_f(hi_f, sel_hi);
         let kvh_k = k.e(OP_ISUB, k.uint, &[slot, cnh]);
         let kvh_v = k.e(OP_ISUB, k.uint, &[slot, cnhk]);
         let u = k.uint;
@@ -1306,9 +1352,25 @@ pub fn qkv_rope_batch_module(
                 k.store_f(kout, ocidx, code_lo);
                 k.store_f(kc, kidx_hi, code_hi);
                 k.store_f(kout, ocidx_hi, code_hi);
-                k.iff(is0, |mut k| {
-                    k.store_f(ks, sidx, sc);
-                    k.store_f(ksout, orow, sc);
+                // 8-block leaders publish their two blocks' scales: ks/ksout slot
+                // `((pos·nkv)+kvh)·NB + b`, b = lane/8 (lo) and lane/8 + 4·nsg (hi)
+                let c8k = k.cu(8);
+                let sgik = k.udiv(lane, c8k);
+                let sglk = k.umod(lane, c8k);
+                let isleadk = k.e(OP_IEQ, k.bool_t, &[sglk, c0b]);
+                k.iff(isleadk, |mut k| {
+                    let cnb = k.cu(nb);
+                    let cnsg = k.cu(4 * nsg);
+                    let base = k.imul(sidx, cnb);
+                    let blo = k.iadd(base, sgik);
+                    let bhi = k.iadd(blo, cnsg);
+                    k.store_f(ks, blo, sc_lo);
+                    k.store_f(ks, bhi, sc_hi);
+                    let obase = k.imul(orow, cnb);
+                    let olo = k.iadd(obase, sgik);
+                    let ohi = k.iadd(olo, cnsg);
+                    k.store_f(ksout, olo, sc_lo);
+                    k.store_f(ksout, ohi, sc_hi);
                     k
                 });
                 k
@@ -1347,10 +1409,25 @@ pub fn qkv_rope_batch_module(
                     k.store_u(kcq, dst, word);
                     k
                 });
-                // decode K scale, transposed `[kvh·tmax + s]` (lane 0; `sc` is uniform)
-                k.iff(is0, |mut k| {
-                    let di = k.iadd(kvt, pos);
-                    k.store_f(sk, di, sc);
+                // decode K scales, transposed `[((kvh·NB)+b)·tmax + s]` (8-block leaders;
+                // `sc_lo`/`sc_hi` are block-uniform)
+                let c8d = k.cu(8);
+                let sgid = k.udiv(lane, c8d);
+                let sgld = k.umod(lane, c8d);
+                let islead_d = k.e(OP_IEQ, k.bool_t, &[sgld, c0b]);
+                k.iff(islead_d, |mut k| {
+                    let cnb = k.cu(nb);
+                    let cnsg = k.cu(4 * nsg);
+                    let base = k.imul(kvt, cnb);
+                    let lot0 = k.imul(sgid, ct);
+                    let lot = k.iadd(lot0, pos);
+                    let lo = k.iadd(base, lot);
+                    let sghi = k.iadd(sgid, cnsg);
+                    let hit0 = k.imul(sghi, ct);
+                    let hit = k.iadd(hit0, pos);
+                    let hi = k.iadd(base, hit);
+                    k.store_f(sk, lo, sc_lo);
+                    k.store_f(sk, hi, sc_hi);
                     k
                 });
                 k

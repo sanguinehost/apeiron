@@ -317,15 +317,16 @@ impl PrefillStack {
         let bcap = (bp * kmax / 32).next_power_of_two();
         let (xq, xsc, xsm) = (z(qcap), z(bcap), z(bcap));
         let dummy = g.up_f32(&[0f32]);
+        let nb_u = if hd_u % 8 == 0 { hd_u / 8 } else { 1 };
         let (kc_p, ks_p, vc_p, vs_p) = (
             z(nkv_u * hd_u * tmax_u),
-            z(tmax_u * nkv_u),
+            z(tmax_u * nkv_u * nb_u),
             z(nkv_u * tmax_u * hd_u),
             z(tmax_u * nkv_u),
         );
         let (kout, ksout, vout, vsout) = (
             z(maxb * nkv_u * hd_u),
-            z(maxb * nkv_u),
+            z(maxb * nkv_u * nb_u),
             z(maxb * nkv_u * hd_u),
             z(maxb * nkv_u),
         );

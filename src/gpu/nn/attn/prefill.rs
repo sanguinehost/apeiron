@@ -87,32 +87,47 @@ pub fn attn_prefill_module(
     let qv = k.load_f(qkv, qi);
     k.shared_store(qs, qsp, lane, qv);
     k.wg_barrier();
-    // the score of key `s`: Σ_d q[d]·kc[(kvh·hd+d)·tmax + s], dim-ascending, ×ks[s]·scale
+    // the score of key `s`: Σ_b ks[s,b]·(Σ_{d∈b} q[d]·kc[(kvh·hd+d)·tmax + s]), dim-ascending
+    // per 8-block, ×scale. A whole-head `ks[s]` fold (nb == 1) is the same chain.
     let score = move |k: &mut Kb, s: u32| -> u32 {
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        let bsz = hd / nb;
         let acc = k.fvar_f();
         let z = k.cf(0.0);
         k.store_var(acc, z);
-        let chdb = k.cu(hd);
-        let c0b = k.cu(0);
-        k.loop_u(c0b, chdb, |mut k, d| {
-            let qd = k.shared_load(qs, qsp, d);
-            let kr0 = k.iadd(kdim0, d);
-            let kr1 = k.imul(kr0, ct);
-            let kidx = k.iadd(kr1, s);
-            let kv = k.load_f(kc, kidx);
-            let pr = k.fmul(qd, kv);
+        for b in 0..nb {
+            let bacc = k.fvar_f();
+            k.store_var(bacc, z);
+            let d0 = k.cu(b * bsz);
+            let d1 = k.cu((b + 1) * bsz);
+            k.loop_u(d0, d1, |mut k, d| {
+                let qd = k.shared_load(qs, qsp, d);
+                let kr0 = k.iadd(kdim0, d);
+                let kr1 = k.imul(kr0, ct);
+                let kidx = k.iadd(kr1, s);
+                let kv = k.load_f(kc, kidx);
+                let pr = k.fmul(qd, kv);
+                let a0 = k.load_var_f(bacc);
+                let a1 = k.fadd(a0, pr);
+                k.store_var(bacc, a1);
+                k
+            });
+            let srow = k.imul(s, cnkv);
+            let sbase = k.iadd(srow, kvh);
+            let cnb = k.cu(nb);
+            let sbn = k.imul(sbase, cnb);
+            let cb = k.cu(b);
+            let sidx = k.iadd(sbn, cb);
+            let skv = k.load_f(ks, sidx);
+            let braw = k.load_var_f(bacc);
+            let term = k.fmul(braw, skv);
             let a0 = k.load_var_f(acc);
-            let a1 = k.fadd(a0, pr);
+            let a1 = k.fadd(a0, term);
             k.store_var(acc, a1);
-            k
-        });
+        }
         let raw = k.load_var_f(acc);
-        let srow = k.imul(s, cnkv);
-        let sidx = k.iadd(srow, kvh);
-        let skv = k.load_f(ks, sidx);
         let csc = k.cf(scale);
-        let t0 = k.fmul(raw, skv);
-        k.fmul(t0, csc)
+        k.fmul(raw, csc)
     };
     // ── pass 1: the global max
     let lmax = k.fvar_f();
@@ -566,17 +581,32 @@ pub fn attn_prefill_tiled_module_m(
     // falls. The CALLER stages chunk 0 (`barrier, load_chunk(·,0), barrier`) before this call; the
     // remaining chunks are staged here, so `kp == 1` emits the one-chunk form verbatim.
     let scores = |k: &mut Kb, t0: u32| -> Vec<u32> {
-        let accs: Vec<u32> = (0..rts * ct)
+        // One accumulator set per 8-dim K-scale block (`nb == 1` is the whole-head
+        // degeneration): the block partials are scaled by their own ks[s, b] at the end, so
+        // a chunk must not straddle a block boundary.
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        let bsz = hd / nb;
+        assert!(
+            dchunk % bsz == 0,
+            "the K dim chunk must align with a K-scale block"
+        );
+        let bpc = dchunk / bsz; // K-scale blocks per staged chunk
+        let accs: Vec<Vec<u32>> = (0..nb)
             .map(|_| {
-                let v = k.fvar_f();
-                k.store_var(v, zf);
-                v
+                (0..rts * ct)
+                    .map(|_| {
+                        let v = k.fvar_f();
+                        k.store_var(v, zf);
+                        v
+                    })
+                    .collect()
             })
             .collect();
-        let score_chunk = |k: &mut Kb, p: u32| {
+        let score_span = |k: &mut Kb, p: u32, bb: u32, accs_b: &[u32]| {
             let pbase = k.cu(p * dchunk);
-            let cend = k.cu((p + 1) * dchunk);
-            k.loop_u(pbase, cend, |mut k, d| {
+            let d0 = k.cu(p * dchunk + bb * bsz);
+            let d1 = k.cu(p * dchunk + (bb + 1) * bsz);
+            k.loop_u(d0, d1, |mut k, d| {
                 let dl = if kp == 1 {
                     d
                 } else {
@@ -596,39 +626,58 @@ pub fn attn_prefill_tiled_module_m(
                     let qv = k.shared_load(qs, qsp, qb);
                     for c in 0..ct as usize {
                         let pr = k.fmul(qv, kvv[c]);
-                        let a0 = k.load_var_f(accs[j * ct as usize + c]);
+                        let a0 = k.load_var_f(accs_b[j * ct as usize + c]);
                         let a1 = k.fadd(a0, pr);
-                        k.store_var(accs[j * ct as usize + c], a1);
+                        k.store_var(accs_b[j * ct as usize + c], a1);
                     }
                 }
                 k
             });
         };
-        score_chunk(k, 0);
-        for p in 1..kp {
-            k.wg_barrier();
-            load_chunk(k, t0, p);
-            k.wg_barrier();
-            score_chunk(k, p);
+        for p in 0..kp {
+            if p > 0 {
+                k.wg_barrier();
+                load_chunk(k, t0, p);
+                k.wg_barrier();
+            }
+            for bb in 0..bpc {
+                score_span(k, p, bb, &accs[(p * bpc + bb) as usize]);
+            }
         }
-        // ×ks[s]·scale, in `attn_prefill_module`'s multiply order
-        let ksv: Vec<u32> = (0..ct)
-            .map(|c| {
-                let cc = k.cu(c);
-                let s0 = k.iadd(t0, kcol);
-                let s = k.iadd(s0, cc);
-                let sm = clampk(k, s);
-                let r = k.imul(sm, c_nkv);
-                let idx = k.iadd(r, kvh);
-                k.load_f(ksb, idx)
+        // ×ks[s, b] per block, summed over blocks, ×scale — `attn_prefill_module`'s order
+        // (the nb == 1 case is its single term verbatim)
+        let ksv: Vec<Vec<u32>> = (0..nb)
+            .map(|b| {
+                (0..ct)
+                    .map(|c| {
+                        let cc = k.cu(c);
+                        let s0 = k.iadd(t0, kcol);
+                        let s = k.iadd(s0, cc);
+                        let sm = clampk(k, s);
+                        let r = k.imul(sm, c_nkv);
+                        let base = k.iadd(r, kvh);
+                        let cnb2 = k.cu(nb);
+                        let basen = k.imul(base, cnb2);
+                        let cb2 = k.cu(b);
+                        let idx = k.iadd(basen, cb2);
+                        k.load_f(ksb, idx)
+                    })
+                    .collect()
             })
             .collect();
         let mut out = Vec::with_capacity((rts * ct) as usize);
         for j in 0..rts as usize {
             for c in 0..ct as usize {
-                let raw = k.load_var_f(accs[j * ct as usize + c]);
-                let t1 = k.fmul(raw, ksv[c]);
-                out.push(k.fmul(t1, c_scale));
+                let mut tot: Option<u32> = None;
+                for b in 0..nb {
+                    let raw = k.load_var_f(accs[b as usize][j * ct as usize + c]);
+                    let term = k.fmul(raw, ksv[b as usize][c]);
+                    tot = Some(match tot {
+                        None => term,
+                        Some(t) => k.fadd(t, term),
+                    });
+                }
+                out.push(k.fmul(tot.unwrap(), c_scale));
             }
         }
         out

@@ -73,9 +73,10 @@ pub fn embed_chart_batch_module(
 /// **KV re-layout, prefill cache -> decode cache** — one layer, positions `pos0 .. pos0+B`.
 ///
 /// Prefill layout ([`qkv_rope_batch_module`]): `kc` f32 codes `[(kvh·hd+d)·tmax + s]`, `ks` f32
-/// `[s·nkv + kvh]`, `vc` f32 codes `[(kvh·tmax+s)·hd + d]`, `vs` f32 `[s·nkv + kvh]`.
+/// per-8-block scales `[((s·nkv)+kvh)·NB + b]` (NB = hd/8, 1 when hd % 8 != 0), `vc` f32 codes
+/// `[(kvh·tmax+s)·hd + d]`, `vs` f32 `[s·nkv + kvh]`.
 /// Decode layout ([`fused_rope_kv_fold_module`], `v8 = false`): `kcq` u32, 4 int8 codes along the
-/// dim axis per word `[(kvh·(hd/4)+w)·tmax + s]`; `sk` f32 `[kvh·tmax + s]`; `vdec` f16
+/// dim axis per word `[(kvh·(hd/4)+w)·tmax + s]`; `sk` f32 `[((kvh·NB)+b)·tmax + s]`; `vdec` f16
 /// `[(kvh·tmax+s)·hd + d]` holding `code·vs`.
 ///
 /// Bindings: 0 = kc, 1 = ks, 2 = vc, 3 = vs, 4 = params (`params[0]` = `pos0`), 5 = kcq, 6 = sk,
@@ -135,9 +136,22 @@ pub fn kv_seed_module(nkv: u32, hd: u32, tmax: u32) -> Vec<u32> {
     });
     let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
     k.iff(is0, |mut k| {
-        let s = k.load_f(ks, sidx);
-        let di = k.iadd(kvt, pos);
-        k.store_f(sk, di, s);
+        // per-block scales: ks[((pos·nkv)+kvh)·NB + b] → sk[((kvh·NB)+b)·tmax + pos]
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        for b in 0..nb {
+            let cnb = k.cu(nb);
+            let snb = k.imul(sidx, cnb);
+            let cb = k.cu(b);
+            let si = k.iadd(snb, cb);
+            let s = k.load_f(ks, si);
+            let cnb2 = k.cu(nb);
+            let kvnb = k.imul(kvh, cnb2);
+            let cb2 = k.cu(b);
+            let kb = k.iadd(kvnb, cb2);
+            let kbt = k.imul(kb, ct);
+            let di = k.iadd(kbt, pos);
+            k.store_f(sk, di, s);
+        }
         k
     });
     // V: f16(code · scale)

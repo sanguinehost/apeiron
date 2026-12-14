@@ -228,7 +228,10 @@ pub fn escore_module(nh: u32, nkv: u32, hd: u32, tmax: u32, scale: f32, blk: u32
         });
         k.wg_barrier();
         let kbase_w = k.imul(kvh, chd4);
-        let skrow = k.imul(kvh, ct);
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        let cnb = k.cu(nb);
+        let nct = k.imul(cnb, ct);
+        let skrow = k.imul(kvh, nct); // (kvh·NB)·tmax: block b at skrow + b·tmax
         let blkm1 = k.cu(blk - 1);
         let lp = k.iadd(len, blkm1);
         let nba = k.udiv(lp, cblk);
@@ -241,13 +244,28 @@ pub fn escore_module(nh: u32, nkv: u32, hd: u32, tmax: u32, scale: f32, blk: u32
             let over = k.ult(len, s0e);
             let s1 = k.e(OP_SELECT, k.uint, &[over, len, s0e]);
             k.loop_u(s0, s1, |mut k, s| {
-                let fsum = k.dp4a_score(kcq, qq, qqp, kbase_w, s, ct, hd4);
-                let skidx = k.iadd(skrow, s);
-                let skv = k.load_f(sk, skidx);
+                let wblk = hd4 / nb;
+                let acc = k.fvar_f();
+                let zf = k.cf(0.0);
+                k.store_var(acc, zf);
+                for b in 0..nb {
+                    let w0b = k.cu(b * wblk);
+                    let wbn = k.cu(wblk);
+                    let part = k.dp4a_score(kcq, qq, qqp, kbase_w, s, ct, w0b, wbn);
+                    let cb = k.cu(b);
+                    let bct = k.imul(cb, ct);
+                    let skt = k.iadd(skrow, bct);
+                    let skidx = k.iadd(skt, s);
+                    let skv = k.load_f(sk, skidx);
+                    let t1 = k.fmul(sq, skv);
+                    let term = k.fmul(t1, part);
+                    let a0 = k.load_var_f(acc);
+                    let a1 = k.fadd(a0, term);
+                    k.store_var(acc, a1);
+                }
                 let csc = k.cf(scale);
-                let t0 = k.fmul(csc, sq);
-                let t1 = k.fmul(t0, skv);
-                let sc = k.fmul(t1, fsum);
+                let raw = k.load_var_f(acc);
+                let sc = k.fmul(csc, raw);
                 let m0 = k.load_var_f(bmax);
                 let m1 = k.ext2(GLSL_FMAX, m0, sc);
                 k.store_var(bmax, m1);
@@ -644,7 +662,7 @@ pub fn flash_partial_module(
     let pm = k.ssbo_f(4);
     let pl = k.ssbo_f(5);
     let params = k.ssbo_u(6);
-    let sk = k.ssbo_f(7); // per-token K absmax scale sk[kvh·tmax + pos]
+    let sk = k.ssbo_f(7); // per-8-block K absmax scales sk[((kvh·NB)+b)·tmax + s], NB = hd/8 (1 when hd % 8 != 0)
     let kept = knot.then(|| k.ssbo_u(8)); // the selector's compacted block list kept[h·nblocks+j]
     let nkeptb = knot.then(|| k.ssbo_u(9)); // list length nkept[h]
                                             // COMPACT: the pool slot holding kept[h·nblocks+j], same shape as `kept`. Written by the
@@ -696,6 +714,10 @@ pub fn flash_partial_module(
         let sq = k.fmul(qamax, inv127);
         let chd4 = k.cu(hd / 4);
         let kbase_w = k.imul(kvh, chd4); // K word-row base: (kvh·(hd/4)+w)·tmax + s
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        let cnb = k.cu(nb);
+        let nct = k.imul(cnb, ct);
+        let skbase = k.imul(kvh, nct); // (kvh·NB)·tmax: block b at skbase + b·tmax
         k.loop_step(lane, chd4, cwg, |k, w| {
             let c4 = k.cu(4);
             let w4 = k.imul(w, c4);
@@ -872,14 +894,28 @@ pub fn flash_partial_module(
                 let (s, soff, valid) = key_of(k, v);
                 // the score dot in the DP4A chart: ⟨qq, Kq[·,s]⟩ integer, ×scale·sq·sk[s] (4×
                 // throughput + K one byte not two). `fold_in_the_seed_chart` on the SCORE.
-                let fsum = k.dp4a_score(kcq, qq, qqp, kbase_w, s, ct, hd / 4);
-                let skrow = k.imul(kvh, ct);
-                let skidx = k.iadd(skrow, s);
-                let skv = k.load_f(sk, skidx);
+                let wblk = (hd / 4) / nb;
+                let acc = k.fvar_f();
+                let zf = k.cf(0.0);
+                k.store_var(acc, zf);
+                for b in 0..nb {
+                    let w0b = k.cu(b * wblk);
+                    let wbn = k.cu(wblk);
+                    let part = k.dp4a_score(kcq, qq, qqp, kbase_w, s, ct, w0b, wbn);
+                    let cb = k.cu(b);
+                    let bct = k.imul(cb, ct);
+                    let skt = k.iadd(skbase, bct);
+                    let skidx = k.iadd(skt, s);
+                    let skv = k.load_f(sk, skidx);
+                    let t1 = k.fmul(sq, skv);
+                    let term = k.fmul(t1, part);
+                    let a0 = k.load_var_f(acc);
+                    let a1 = k.fadd(a0, term);
+                    k.store_var(acc, a1);
+                }
                 let csc = k.cf(scale);
-                let t0 = k.fmul(csc, sq);
-                let t1 = k.fmul(t0, skv);
-                let sc0 = k.fmul(t1, fsum);
+                let raw = k.load_var_f(acc);
+                let sc0 = k.fmul(csc, raw);
                 let sc = if let Some(vd) = valid {
                     let neg9 = k.cf(-1.0e30);
                     k.e(OP_SELECT, k.float, &[vd, sc0, neg9])
@@ -1043,6 +1079,43 @@ fn absmax_reduce_shared(
     k.tree_reduce(red, redp, wg, tid, true);
 }
 
+/// Per-8-block K scales of a **Workgroup-shared** f32 array into `red[0..nb]`
+/// (`red[b] = max_{8b ≤ i < 8b+8} |src[i]| / 127`, floored at 1e-12 like
+/// [`absmax_reduce_shared`]). Every lane folds every block serially from shared —
+/// `nb·8` shared loads per lane, exact because max is order-free — and lane 0 stores
+/// the scales (the caller barriers before any read). `nb = 1` degenerates to the
+/// whole-array absmax scale in `red[0]`.
+fn k_block_scales_shared(k: &mut Kb, src: u32, srcp: u32, red: u32, redp: u32, nb: u32, lane: u32) {
+    let inv127 = k.cf_bits(0x3c01_0204);
+    let tiny = k.cf(1.0e-12);
+    let c8w = k.cu(8);
+    let c0 = k.cu(0);
+    for b in 0..nb {
+        let acc = k.fvar_f();
+        k.store_var(acc, tiny);
+        let b32 = k.cu(b * 8);
+        k.loop_u(c0, c8w, |mut k, j| {
+            let idx = k.iadd(b32, j);
+            let v = k.shared_load(src, srcp, idx);
+            let f = k.float;
+            let g = k.glsl;
+            let av = k.e(OP_EXT_INST, f, &[g, GLSL_FABS, v]);
+            let a0 = k.load_var_f(acc);
+            let m1 = k.ext2(GLSL_FMAX, a0, av);
+            k.store_var(acc, m1);
+            k
+        });
+        let am = k.load_var_f(acc);
+        let sc = k.fmul(am, inv127);
+        let is0 = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
+        k.iff(is0, |mut k| {
+            let cb = k.cu(b);
+            k.shared_store(red, redp, cb, sc);
+            k
+        });
+    }
+}
+
 /// Pack 4 f32 values `src[base..base+4]` of a **Workgroup-shared** array into one int8 word with
 /// `scale` — [`Kb::pack_int8_global`]'s shared-memory twin (identical `int8_code`).
 fn pack_int8_shared(k: &mut Kb, src: u32, srcp: u32, base: u32, scale: u32) -> u32 {
@@ -1162,17 +1235,26 @@ fn rope_shared(
     });
 }
 
-/// The integer q·k of the **in-shared** current position: `Σ_w OpSDot(qq[w], kqs[w])` — identical
+/// The integer q·k of the **in-shared** current position over words `w0 .. w0+nwords`:
+/// `Σ OpSDot(qq[w], kqs[w])` — identical
 /// to [`Kb::dp4a_score`]'s sum over the cache words (`Σ` is over `i32`, so the grouping is exact).
-fn dp4a_score_shared(k: &mut Kb, qq: u32, qqp: u32, kqs: u32, kqsp: u32, nwords: u32) -> u32 {
+fn dp4a_score_shared(
+    k: &mut Kb,
+    qq: u32,
+    qqp: u32,
+    kqs: u32,
+    kqsp: u32,
+    w0: u32,
+    nwords: u32,
+) -> u32 {
     k.dp4a = true;
     let sint = k.sint_ty();
     let iacc = k.fvar_s();
     let z = k.sconst0();
     k.store_var(iacc, z);
     let c0 = k.cu(0);
-    let cnw = k.cu(nwords);
-    k.loop_u(c0, cnw, |mut k, w| {
+    k.loop_u(c0, nwords, |mut k, j| {
+        let w = k.iadd(w0, j);
         let qw = k.shared_load_u(qq, qqp, w);
         let kw = k.shared_load_u(kqs, kqsp, w);
         let d4 = k.e(OP_SDOT, sint, &[qw, kw, PACKED_VEC_4X8]);
@@ -1367,8 +1449,12 @@ pub fn flash_partial_fold_module(
         let v1 = k.e(OP_SELECT, k.uint, &[vover, len, v0e]);
         let kbase_w = k.imul(kvh, chd4);
         let vbase0 = k.imul(kvh, ct);
-        // the WG whose slice holds `pos` recomputes that position's K/V in shared; the first
-        // q-head of the KV group (`h % group == 0`) is the designated cache writer.
+        let nb = if hd % 8 == 0 { hd / 8 } else { 1 };
+        let wblk = (hd / 4) / nb;
+        let cnb = k.cu(nb);
+        let skbase = k.imul(vbase0, cnb); // (kvh·NB)·tmax: block b at skbase + b·tmax
+                                          // the WG whose slice holds `pos` recomputes that position's K/V in shared; the first
+                                          // q-head of the KV group (`h % group == 0`) is the designated cache writer.
         let posge = k.e(OP_UGE, k.bool_t, &[pos, v0]);
         let poslt = k.ult(pos, v1);
         let covering = k.e(OP_LOGICAL_AND, k.bool_t, &[posge, poslt]);
@@ -1400,7 +1486,16 @@ pub fn flash_partial_fold_module(
             k.loop_step(lane, chd4, cwg, |k, w| {
                 let c4 = k.cu(4);
                 let l4 = k.imul(w, c4);
-                let word = pack_int8_shared(k, ksh, kshp, l4, skpos);
+                let scw = if nb == 1 {
+                    skpos
+                } else {
+                    // word `w` lies in block `w/wblk`; its scale is `red[w/wblk]` (published by
+                    // `k_block_scales_shared` before this pack runs)
+                    let cwb = k.cu(wblk);
+                    let sidx = k.udiv(w, cwb);
+                    k.shared_load(red, redp, sidx)
+                };
+                let word = pack_int8_shared(k, ksh, kshp, l4, scw);
                 k.shared_store_u(kqs, kqsp, w, word);
                 k.iff(designated, |mut k| {
                     let wrow0 = k.imul(kvh, chd4);
@@ -1416,9 +1511,20 @@ pub fn flash_partial_fold_module(
             let isz = k.e(OP_IEQ, k.bool_t, &[lane, c0]);
             let st = k.e(OP_LOGICAL_AND, k.bool_t, &[designated, isz]);
             k.iff(st, |mut k| {
-                let skrow = k.imul(kvh, ct);
-                let skidx = k.iadd(skrow, pos);
-                k.store_f(sk, skidx, skpos);
+                if nb == 1 {
+                    let skidx = k.iadd(vbase0, pos);
+                    k.store_f(sk, skidx, skpos);
+                } else {
+                    let cnb = k.cu(nb);
+                    k.loop_u(c0, cnb, |mut k, b| {
+                        let scb = k.shared_load(red, redp, b);
+                        let bct = k.imul(b, ct);
+                        let skt = k.iadd(skbase, bct);
+                        let skidx = k.iadd(skt, pos);
+                        k.store_f(sk, skidx, scb);
+                        k
+                    });
+                }
                 k
             });
         };
@@ -1480,18 +1586,46 @@ pub fn flash_partial_fold_module(
                 k.shared_store_u(qq, qqp, w, word);
             });
             k.iff(covering, |mut k| {
+                if nb > 1 {
+                    k_block_scales_shared(&mut k, ksh, kshp, red, redp, nb, lane);
+                    k.wg_barrier();
+                }
                 store_sk(&mut k, skpos);
                 pack_k(&mut k, skpos);
                 k
             });
             k.wg_barrier();
             k.iff(covering, |mut k| {
-                let fsum_pos = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, hd / 4);
-                let csc = k.cf(scale);
-                let t0 = k.fmul(csc, sq);
-                let t1 = k.fmul(t0, skpos);
-                let scpv = k.fmul(t1, fsum_pos);
-                k.store_var(scposv, scpv);
+                if nb == 1 {
+                    let cz = k.cu(0);
+                    let wbn = k.cu(wblk);
+                    let fsum_pos = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, cz, wbn);
+                    let csc = k.cf(scale);
+                    let t0 = k.fmul(csc, sq);
+                    let t1 = k.fmul(t0, skpos);
+                    let scpv = k.fmul(t1, fsum_pos);
+                    k.store_var(scposv, scpv);
+                } else {
+                    let accp = k.fvar_f();
+                    let zp = k.cf(0.0);
+                    k.store_var(accp, zp);
+                    for b in 0..nb {
+                        let w0b = k.cu(b * wblk);
+                        let wbn = k.cu(wblk);
+                        let part = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, w0b, wbn);
+                        let cb2 = k.cu(b);
+                        let scb = k.shared_load(red, redp, cb2);
+                        let t1 = k.fmul(sq, scb);
+                        let term = k.fmul(t1, part);
+                        let a0 = k.load_var_f(accp);
+                        let a1 = k.fadd(a0, term);
+                        k.store_var(accp, a1);
+                    }
+                    let cscp = k.cf(scale);
+                    let rawp = k.load_var_f(accp);
+                    let scpv = k.fmul(cscp, rawp);
+                    k.store_var(scposv, scpv);
+                }
                 k
             });
             sq
@@ -1526,18 +1660,48 @@ pub fn flash_partial_fold_module(
                 k.wg_barrier();
                 k.loop_step(lane, chd, cwg, fold_v);
                 k.wg_barrier();
-                absmax_reduce_shared(&mut k, ksh, kshp, red, redp, hd, WG, lane);
-                let skamax = k.shared_load(red, redp, c0);
-                let skpos = k.fmul(skamax, inv127);
+                let skpos = if nb == 1 {
+                    absmax_reduce_shared(&mut k, ksh, kshp, red, redp, hd, WG, lane);
+                    let skamax = k.shared_load(red, redp, c0);
+                    k.fmul(skamax, inv127)
+                } else {
+                    k_block_scales_shared(&mut k, ksh, kshp, red, redp, nb, lane);
+                    k.wg_barrier();
+                    k.cf(0.0)
+                };
                 store_sk(&mut k, skpos);
                 pack_k(&mut k, skpos);
                 k.wg_barrier();
-                let fsum_pos = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, hd / 4);
-                let csc = k.cf(scale);
-                let t0 = k.fmul(csc, sq);
-                let t1 = k.fmul(t0, skpos);
-                let scpv = k.fmul(t1, fsum_pos);
-                k.store_var(scposv, scpv);
+                if nb == 1 {
+                    let cz = k.cu(0);
+                    let wbn = k.cu(wblk);
+                    let fsum_pos = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, cz, wbn);
+                    let csc = k.cf(scale);
+                    let t0 = k.fmul(csc, sq);
+                    let t1 = k.fmul(t0, skpos);
+                    let scpv = k.fmul(t1, fsum_pos);
+                    k.store_var(scposv, scpv);
+                } else {
+                    let accp = k.fvar_f();
+                    let zp = k.cf(0.0);
+                    k.store_var(accp, zp);
+                    for b in 0..nb {
+                        let w0b = k.cu(b * wblk);
+                        let wbn = k.cu(wblk);
+                        let part = dp4a_score_shared(&mut k, qq, qqp, kqs, kqsp, w0b, wbn);
+                        let cb2 = k.cu(b);
+                        let scb = k.shared_load(red, redp, cb2);
+                        let t1 = k.fmul(sq, scb);
+                        let term = k.fmul(t1, part);
+                        let a0 = k.load_var_f(accp);
+                        let a1 = k.fadd(a0, term);
+                        k.store_var(accp, a1);
+                    }
+                    let cscp = k.cf(scale);
+                    let rawp = k.load_var_f(accp);
+                    let scpv = k.fmul(cscp, rawp);
+                    k.store_var(scposv, scpv);
+                }
                 k
             });
             sq
@@ -1576,13 +1740,27 @@ pub fn flash_partial_fold_module(
                 let soff = k.e(OP_ISUB, k.uint, &[v, v0]);
                 let is_pos = k.e(OP_IEQ, k.bool_t, &[v, pos]);
                 let s_addr = k.e(OP_SELECT, k.uint, &[is_pos, dummy, v]);
-                let fsum = k.dp4a_score(kcq, qq, qqp, kbase_w, s_addr, ct, hd / 4);
-                let skidx = k.iadd(vbase0, s_addr);
-                let skv = k.load_f(sk, skidx);
+                let acc = k.fvar_f();
+                let zf = k.cf(0.0);
+                k.store_var(acc, zf);
+                for b in 0..nb {
+                    let w0b = k.cu(b * wblk);
+                    let wbn = k.cu(wblk);
+                    let part = k.dp4a_score(kcq, qq, qqp, kbase_w, s_addr, ct, w0b, wbn);
+                    let cb = k.cu(b);
+                    let bct = k.imul(cb, ct);
+                    let skt = k.iadd(skbase, bct);
+                    let skidx = k.iadd(skt, s_addr);
+                    let skv = k.load_f(sk, skidx);
+                    let t1 = k.fmul(sq, skv);
+                    let term = k.fmul(t1, part);
+                    let a0 = k.load_var_f(acc);
+                    let a1 = k.fadd(a0, term);
+                    k.store_var(acc, a1);
+                }
                 let csc = k.cf(scale);
-                let t0 = k.fmul(csc, sq);
-                let t1 = k.fmul(t0, skv);
-                let sc0 = k.fmul(t1, fsum);
+                let raw = k.load_var_f(acc);
+                let sc0 = k.fmul(csc, raw);
                 let sc = k.e(OP_SELECT, k.float, &[is_pos, scpos, sc0]);
                 k.shared_store(psh, pshp, soff, sc);
                 let m0 = k.load_var_f(lmax);
