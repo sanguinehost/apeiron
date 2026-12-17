@@ -365,30 +365,47 @@ impl CountFold {
     /// `O(order)` expected time.
     #[must_use]
     pub fn read(&self, symbol: u8) -> Option<f64> {
+        let ladder = self.ladder(symbol)?;
+        Some(ladder[self.filled.min(self.order - 1)])
+    }
+
+    /// The interpolated probability at every context depth, shortest first.
+    ///
+    /// `out[d]` is the read that stops backing off after `d` bytes of history, so `out[0]` is the
+    /// smoothed unigram and `out[order - 1]` is `read`. Entries above the current context length
+    /// repeat the last filled depth.
+    ///
+    /// # Complexity
+    ///
+    /// `O(order)` expected time.
+    #[must_use]
+    pub fn ladder(&self, symbol: u8) -> Option<[f64; MAX_ORDER]> {
         if u32::from(symbol) >= self.vocab {
             return None;
         }
+        let mut out = [0.0f64; MAX_ORDER];
         let unigram = &self.levels[0];
         let count = table_get(&unigram.counts, u64::from(symbol));
         let mut probability =
             (count as f64 + self.alpha) / (self.total as f64 + self.alpha * f64::from(self.vocab));
+        out[0] = probability;
         let depth_max = self.filled.min(self.order - 1);
         let contexts = self.context_keys(depth_max);
         for (depth, &key) in contexts.iter().enumerate().take(depth_max + 1).skip(1) {
             let level = &self.levels[depth];
             let context = self.cell_context(depth, key);
             let total = table_get(&level.totals, context);
-            if total <= 0 {
-                continue;
+            if total > 0 {
+                let seen = table_get(&level.counts, context << 8 | u64::from(symbol));
+                let types = table_get(&level.types, context);
+                let discount = level.discount;
+                let kept = (seen as f64 - discount).max(0.0) / total as f64;
+                let backoff = discount * types as f64 / total as f64;
+                probability = kept + backoff * probability;
             }
-            let seen = table_get(&level.counts, context << 8 | u64::from(symbol));
-            let types = table_get(&level.types, context);
-            let discount = level.discount;
-            let kept = (seen as f64 - discount).max(0.0) / total as f64;
-            let backoff = discount * types as f64 / total as f64;
-            probability = kept + backoff * probability;
+            out[depth] = probability;
         }
-        Some(probability)
+        Some(out)
     }
 
     /// The read over every symbol in the alphabet, `symbol = 0..vocab`.
