@@ -1,7 +1,7 @@
 import Learn.Grad.DenseNorm
 
 /-!
-# Refinement of `src/learn/grad/dense.rs::rmsnorm_bwd` loop 1
+# Refinement of `nous/src/learn/grad/dense.rs::rmsnorm_bwd` loop 1
 
 `DenseNorm.lean` closes `silu_deriv`, `swiglu_bwd`, `rmsnorm_fwd`, `inv_rms` and the `rmsnorm_bwd`
 loop-0 accumulator. This module carries the `rmsnorm_bwd` loop-1 refinement (the `r`/`S` output

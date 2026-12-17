@@ -14,8 +14,8 @@ GGUF that `tools/nq_convert.py` writes from the same base model:
 
 The bit convention needs no flip, but not because the two agree. `pack_binary_gemv`
 (`src/nanoquant/kernel/utils.py:48`) stores `+1 → 0`, `-1 → 1`; this crate's `U`/`V` plane stores
-bit `1 → +1`, bit `0 → -1` (`src/format/nq.rs`, `PackedLinear::u`), and its kernel evaluates
-`Σ(1 − 2·bit)·t`, i.e. reads every stored plane inverted (`src/engine/kern/nq.rs`, `sign_dot!`,
+bit `1 → +1`, bit `0 → -1` (`nous/src/format/nq.rs`, `PackedLinear::u`), and its kernel evaluates
+`Σ(1 − 2·bit)·t`, i.e. reads every stored plane inverted (`nous/src/engine/kern/nq.rs`, `sign_dot!`,
 module doc "Bit convention"). Copying the words verbatim therefore stores `−U` and `−V`, and the
 served matrix `s_post ⊙ U·diag(s_mid)·V·s_pre` is unchanged because `(−U)(−V)ᵀ = U·Vᵀ`. `s_pre`
 and `s_post` are row magnitudes (`scale_pre = |B_final|.mean(dim=0)`, `admm_nq.py:245`) and carry
@@ -23,7 +23,7 @@ no sign. A residual plane is read once and its dot negated, so it would *not* be
 converter writes none.
 
 The pack is version 2 (no residual, no group), one section per `(layer, kind)` in
-`q, k, v, o, gate, up, down` order, the order `src/format/nq.rs` requires.
+`q, k, v, o, gate, up, down` order, the order `nous/src/format/nq.rs` requires.
 """
 
 import argparse

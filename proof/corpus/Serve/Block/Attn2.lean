@@ -2,7 +2,7 @@
 Serving-path refinement of the extracted single-token attention head, loop by loop
 (map `serve3-map.md` stage 6).
 
-The Rust body is `src/engine/attn.rs` (`KvState::attn_head` 1053-1263); the extracted kernel
+The Rust body is `nous/src/engine/attn.rs` (`KvState::attn_head` 1053-1263); the extracted kernel
 is `attn.KvState.attn_head` in `proof/ApeironWord.lean:10448`, reached through the public
 wrapper `apeiron_word.word_attn_head` (`ApeironWord.lean:102829`). This module adds the
 per-loop specifications the composition needs: the four score/softmax/weight/output loops
@@ -42,7 +42,7 @@ module's conclusion.
 
 Trust boundary: the evidence reaches the extracted kernels above, conditionally on the
 `KvPlane::deref` equations that name the plane words. It does not cover rustc/LLVM codegen of
-`src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, the `unsafe` container, or the plane
+`nous/src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, the `unsafe` container, or the plane
 representation behind `deref`.
 -/
 import Serve.Block.Attn
@@ -56,7 +56,7 @@ noncomputable section
 /-! ## Loop 0: the score stage over the causal prefix -/
 
 /-- The extracted key row `j` of the plane: the `hd` values at `first + j·hd`
-(`src/engine/attn.rs`, `stride = hd`, `base = first + s·stride`, `&kplane[base..base + hd]`).
+(`nous/src/engine/attn.rs`, `stride = hd`, `base = first + s·stride`, `&kplane[base..base + hd]`).
 `kwords` is the `deref` result of the plane, a `Slice I64`. -/
 def attn2_Row (kwords : Slice I64) (hd first : Usize) (j : ℕ) : List I64 :=
   kwords.val.slice (first.val + j * hd.val) (first.val + j * hd.val + hd.val)

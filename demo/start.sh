@@ -21,7 +21,7 @@ export APEIRON_THREADS="$THREADS"
 PORT=${DEMO_PORT:-8080}
 LOG=${DEMO_LOG:-/tmp/opencode/nq-demo-serve.log}
 PIDFILE=${DEMO_PIDFILE:-/tmp/opencode/nq-demo.pid}
-BIN="$ROOT/serve/target/release/nq-serve"
+BIN="$ROOT/nous/serve/target/release/nq-serve"
 GUARD=/home/lucas/Workspace/tools/agent-guard
 
 if curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
@@ -29,7 +29,7 @@ if curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
   exit 0
 fi
 if [ ! -x "$BIN" ]; then
-  echo "missing $BIN; build it with: (cd serve && cargo build --release)" >&2
+  echo "missing $BIN; build it with: (cd nous/serve && cargo build --release)" >&2
   exit 1
 fi
 if [ ! -r "$MODEL" ] || [ ! -r "$TOKENIZER" ]; then

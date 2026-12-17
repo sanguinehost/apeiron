@@ -76,19 +76,19 @@ structure hashtrinity.freq.FreqMap (K : Type) (V : Type) where
   _k : core.marker.PhantomData K
 
 /-- [apeiron_token::token_kn::Keying]
-    Source: '../../src/token_kn.rs', lines 64:0-73:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 64:0-73:1 -/
 @[discriminant isize]
 inductive token_kn.Keying where
 | Packed : Std.U32 → token_kn.Keying
 | Hashed : token_kn.Keying
 
 /-- [apeiron_token::token_kn::GOLDEN]
-    Source: '../../src/token_kn.rs', lines 76:0-76:42 -/
+    Source: '../../nous/src/token_kn.rs', lines 76:0-76:42 -/
 @[global_simps, irreducible]
 def token_kn.GOLDEN : Std.U64 := 11400714819323198485#u64
 
 /-- [apeiron_token::token_kn::mix]:
-    Source: '../../src/token_kn.rs', lines 80:0-84:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 80:0-84:1 -/
 def token_kn.mix (context : Std.U64) (symbol : Std.U64) : Result Std.U64 := do
   let i ← lift (core.num.U64.wrapping_mul symbol token_kn.GOLDEN)
   let i1 ← lift (context ^^^ i)
@@ -96,7 +96,7 @@ def token_kn.mix (context : Std.U64) (symbol : Std.U64) : Result Std.U64 := do
   ok (core.num.U64.wrapping_mul i2 13787848793156543929#u64)
 
 /-- [apeiron_token::token_kn::ContextStat]
-    Source: '../../src/token_kn.rs', lines 99:0-108:1
+    Source: '../../nous/src/token_kn.rs', lines 99:0-108:1
     Visibility: public -/
 structure token_kn.ContextStat where
   n1 : Std.U32
@@ -105,7 +105,7 @@ structure token_kn.ContextStat where
   total : Std.U32
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::ContextStat}::increment]:
-    Source: '../../src/token_kn.rs', lines 117:4-130:5
+    Source: '../../nous/src/token_kn.rs', lines 117:4-130:5
     Visibility: public -/
 def token_kn.ContextStat.increment
   (self : token_kn.ContextStat) (count : Std.U32) :
@@ -137,7 +137,7 @@ def token_kn.ContextStat.increment
       token_kn.ContextStat residual
 
 /-- [apeiron_token::token_kn::HeadTable]
-    Source: '../../src/token_kn.rs', lines 144:0-150:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 144:0-150:1 -/
 structure token_kn.HeadTable where
   keys : alloc.vec.Vec Std.U64
   values : alloc.vec.Vec Std.U32
@@ -146,7 +146,7 @@ structure token_kn.HeadTable where
   tombs : Std.Usize
 
 /-- [apeiron_token::token_kn::finalize]:
-    Source: '../../src/token_kn.rs', lines 547:0-551:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 547:0-551:1 -/
 def token_kn.finalize (z : Std.U64) : Result Std.U64 := do
   let i ← z >>> 30#i32
   let i1 ← lift (z ^^^ i)
@@ -158,7 +158,7 @@ def token_kn.finalize (z : Std.U64) : Result Std.U64 := do
   ok (z2 ^^^ i4)
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::HeadTable}::index]:
-    Source: '../../src/token_kn.rs', lines 181:4-184:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 181:4-184:5 -/
 def token_kn.HeadTable.index
   (self : token_kn.HeadTable) (key : Std.U64) : Result Std.Usize := do
   let i := alloc.vec.Vec.len self.keys
@@ -168,7 +168,7 @@ def token_kn.HeadTable.index
   ok (UScalar.cast .Usize i2)
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::HeadTable}::get]: loop body 0:
-    Source: '../../src/token_kn.rs', lines 190:8-202:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 190:8-202:5 -/
 @[rust_loop_body]
 def token_kn.HeadTable.get_loop.body
   (v : alloc.vec.Vec Std.U64) (v1 : alloc.vec.Vec Std.U32)
@@ -209,7 +209,7 @@ def token_kn.HeadTable.get_loop.body
       else ok (ControlFlow.cont (iter1, index1))
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::HeadTable}::get]: loop 0:
-    Source: '../../src/token_kn.rs', lines 190:8-202:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 190:8-202:5 -/
 @[rust_loop]
 def token_kn.HeadTable.get_loop
   (iter : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec Std.U64)
@@ -223,7 +223,7 @@ def token_kn.HeadTable.get_loop
     (iter, index)
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::HeadTable}::get]:
-    Source: '../../src/token_kn.rs', lines 187:4-202:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 187:4-202:5 -/
 def token_kn.HeadTable.get
   (self : token_kn.HeadTable) (key : Std.U64) : Result (Option Std.U32) := do
   let slots := alloc.vec.Vec.len self.keys
@@ -232,7 +232,7 @@ def token_kn.HeadTable.get
     self.keys self.values self.occupied key slots index
 
 /-- [apeiron_token::token_kn::PairTable]
-    Source: '../../src/token_kn.rs', lines 295:0-307:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 295:0-307:1 -/
 structure token_kn.PairTable where
   keys : alloc.vec.Vec Std.U64
   codes : alloc.vec.Vec Std.U8
@@ -240,14 +240,14 @@ structure token_kn.PairTable where
   len : Std.Usize
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::PairTable}::code]:
-    Source: '../../src/token_kn.rs', lines 367:4-369:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 367:4-369:5 -/
 def token_kn.PairTable.code
   (self : token_kn.PairTable) (index : Std.Usize) : Result Std.U8 := do
   alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8)
     self.codes index
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::PairTable}::index]:
-    Source: '../../src/token_kn.rs', lines 391:4-394:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 391:4-394:5 -/
 def token_kn.PairTable.index
   (self : token_kn.PairTable) (key : Std.U64) : Result Std.Usize := do
   let i := alloc.vec.Vec.len self.keys
@@ -259,7 +259,7 @@ def token_kn.PairTable.index
   ok (UScalar.cast .Usize i4)
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::PairTable}::get]: loop body 0:
-    Source: '../../src/token_kn.rs', lines 401:8-419:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 401:8-419:5 -/
 @[rust_loop_body]
 def token_kn.PairTable.get_loop.body
   (v : alloc.vec.Vec Std.U64) (v1 : alloc.vec.Vec Std.U8)
@@ -298,7 +298,7 @@ def token_kn.PairTable.get_loop.body
         else ok (ControlFlow.cont (iter1, index1))
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::PairTable}::get]: loop 0:
-    Source: '../../src/token_kn.rs', lines 401:8-419:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 401:8-419:5 -/
 @[rust_loop]
 def token_kn.PairTable.get_loop
   (iter : core.ops.range.Range Std.Usize) (v : alloc.vec.Vec Std.U64)
@@ -312,7 +312,7 @@ def token_kn.PairTable.get_loop
     (iter, index)
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::PairTable}::get]:
-    Source: '../../src/token_kn.rs', lines 398:4-419:5 -/
+    Source: '../../nous/src/token_kn.rs', lines 398:4-419:5 -/
 def token_kn.PairTable.get
   (self : token_kn.PairTable) (key : Std.U64) : Result Std.U32 := do
   let slots := alloc.vec.Vec.len self.keys
@@ -321,14 +321,14 @@ def token_kn.PairTable.get
     self.keys self.codes self.overflow self.len key slots index
 
 /-- [apeiron_token::token_kn::Level]
-    Source: '../../src/token_kn.rs', lines 556:0-563:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 556:0-563:1 -/
 structure token_kn.Level where
   counts : token_kn.PairTable
   stats : hashtrinity.freq.FreqMap Std.U64 token_kn.ContextStat
   discount : Array F64 3#usize
 
 /-- [apeiron_token::token_kn::entry_key]:
-    Source: '../../src/token_kn.rs', lines 617:0-622:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 617:0-622:1 -/
 def token_kn.entry_key
   (context : Std.U64) (token : Std.U32) (keying : token_kn.Keying) :
   Result Std.U64
@@ -343,14 +343,14 @@ def token_kn.entry_key
     token_kn.mix context i
 
 /-- [apeiron_token::token_kn::KnContext]
-    Source: '../../src/token_kn.rs', lines 629:0-632:1
+    Source: '../../nous/src/token_kn.rs', lines 629:0-632:1
     Visibility: public -/
 structure token_kn.KnContext where
   history : Array Std.U32 8#usize
   filled : Std.Usize
 
 /-- [apeiron_token::token_kn::KnView]
-    Source: '../../src/token_kn.rs', lines 723:0-728:1
+    Source: '../../nous/src/token_kn.rs', lines 723:0-728:1
     Visibility: public -/
 structure token_kn.KnView where
   stat : Array token_kn.ContextStat 8#usize
@@ -359,7 +359,7 @@ structure token_kn.KnView where
   depth_max : Std.Usize
 
 /-- [apeiron_token::token_kn::TokenKn]
-    Source: '../../src/token_kn.rs', lines 779:0-815:1
+    Source: '../../nous/src/token_kn.rs', lines 779:0-815:1
     Visibility: public -/
 structure token_kn.TokenKn where
   order : Std.Usize
@@ -377,7 +377,7 @@ structure token_kn.TokenKn where
   cont_total : Std.U64
 
 /-- [apeiron_token::token_kn::shard_of]:
-    Source: '../../src/token_kn.rs', lines 822:0-824:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 822:0-824:1 -/
 def token_kn.shard_of
   (key : Std.U64) (mask : Std.Usize) : Result Std.Usize := do
   let i ← lift (core.num.U64.wrapping_mul key token_kn.GOLDEN)
@@ -386,13 +386,13 @@ def token_kn.shard_of
   ok (i2 &&& mask)
 
 /-- [apeiron_token::token_kn::table_get]:
-    Source: '../../src/token_kn.rs', lines 2394:0-2396:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 2394:0-2396:1 -/
 def token_kn.table_get
   (map : token_kn.PairTable) (key : Std.U64) : Result Std.U32 := do
   token_kn.PairTable.get map key
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]: loop body 0:
-    Source: '../../src/token_kn.rs', lines 1970:8-2005:5
+    Source: '../../nous/src/token_kn.rs', lines 1970:8-2005:5
     Visibility: public -/
 @[rust_loop_body]
 def token_kn.TokenKn.read_exact_count_at_loop.body
@@ -450,7 +450,7 @@ def token_kn.TokenKn.read_exact_count_at_loop.body
       ok (ControlFlow.done (count, total1))
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]: loop 0:
-    Source: '../../src/token_kn.rs', lines 1970:8-2005:5
+    Source: '../../nous/src/token_kn.rs', lines 1970:8-2005:5
     Visibility: public -/
 @[rust_loop]
 def token_kn.TokenKn.read_exact_count_at_loop
@@ -467,7 +467,7 @@ def token_kn.TokenKn.read_exact_count_at_loop
     depth
 
 /-- [apeiron_token::token_kn::{apeiron_token::token_kn::TokenKn}::read_exact_count_at]:
-    Source: '../../src/token_kn.rs', lines 1960:4-2005:5
+    Source: '../../nous/src/token_kn.rs', lines 1960:4-2005:5
     Visibility: public -/
 def token_kn.TokenKn.read_exact_count_at
   (self : token_kn.TokenKn) (view : token_kn.KnView) (token : Std.U32)

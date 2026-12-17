@@ -1,7 +1,7 @@
 /-
   `Serve/Block/R4/Ffn6.lean` — closes the residual of `Serve/Block/R4/Ffn5.lean`: the block loop
   `chart.quant_act_grouped_loop0`, the driver `chart.quant_act`, and `chart.QuantAct.dequantizes` with its
-  two nested loops (`src/engine/chart/mod.rs:250`).
+  two nested loops (`nous/src/engine/chart/mod.rs:250`).
 
   Group coverage:
   * §1 `chart.quant_act_grouped_loop0` — the block loop: a `loop.spec_decr_nat` over the block counter with a
@@ -39,7 +39,7 @@ open Aeneas Aeneas.Std Result ControlFlow Error
 
 /-! ## §1 · The block loop `chart.quant_act_grouped_loop0`
 
-`src/engine/chart/mod.rs:256`. The extracted loop carries `(scales, codes, block, ok)` and stops when
+`nous/src/engine/chart/mod.rs:256`. The extracted loop carries `(scales, codes, block, ok)` and stops when
 `block` reaches `blocks` or when the running flag clears. The reference `ffn5Blocks` iterates a
 per-block turn `turnOf` over the counter with the same early stop. -/
 
@@ -516,7 +516,7 @@ example : (ffn5Blocks (ffn6BlockTurnOf (Slice.new Std.I64) (fun _ => (true, 0#i8
 
 /-! ## §2 · `chart.QuantAct.dequantizes` and its two nested loops
 
-`src/engine/chart/mod.rs:120`. The driver rounds the code count up to blocks and walks the block
+`nous/src/engine/chart/mod.rs:120`. The driver rounds the code count up to blocks and walks the block
 counter while each block's `scale·127` bound (or, when that bound leaves `i64`, each lane's
 `scale·code`) keeps the running flag. The reference `ffn6DequantBlocks` states the given block
 count's flag; `ffn6DequantBlockFlag` states one block's. -/
@@ -988,7 +988,7 @@ example : ffn6DequantBlockFlag [1#i64] [3#i8, 4#i8] 0 = true ∧
 
 /-! ## §3 · The driver `chart.quant_act`
 
-`src/engine/chart/mod.rs:250`. The driver rounds the code count up to blocks, runs the block loop from
+`nous/src/engine/chart/mod.rs:250`. The driver rounds the code count up to blocks, runs the block loop from
 a fresh `with_capacity` state, and returns the `QuantAct` of the pushed scales and codes only when the
 block flag and the dequant block flag both stay set. The reference `ffn6QuantActRef` is the block
 reference gated by the dequant block reference over the pushed code count. -/

@@ -1,5 +1,5 @@
-//! Extraction unit for the fold statistics (`src/learn/fold/stats/`) and the closed-form weight-fit
-//! steps (`src/learn/fold/fit/`). Each module is reached through its real `mod.rs` by `#[path]`, so
+//! Extraction unit for the fold statistics (`nous/src/learn/fold/stats/`) and the closed-form weight-fit
+//! steps (`nous/src/learn/fold/fit/`). Each module is reached through its real `mod.rs` by `#[path]`, so
 //! the extracted bodies are the real sources; each `word_*` wrapper fixes the monomorphic root and
 //! calls the real function, restating no formula.
 //!
@@ -31,8 +31,8 @@
 //! }
 //! ```
 //!
-//! `src/learn/fold/fit/steps.rs` also reads `crate::engine::{fwht_fixed, HadamardError}`, the real
-//! `src/engine/mod.rs` re-exports; the engine mirror adds those two names.
+//! `nous/src/learn/fold/fit/steps.rs` also reads `crate::engine::{fwht_fixed, HadamardError}`, the real
+//! `nous/src/engine/mod.rs` re-exports; the engine mirror adds those two names.
 //!
 //! # Boundary
 //!
@@ -45,14 +45,14 @@
 //! `break` out of an outer loop. Their callees that are clean are still reached through the roots
 //! below.
 
-/// The real `src/learn/fold/fit/`: the corrector and its eigendecomposition, the closed-form
+/// The real `nous/src/learn/fold/fit/`: the corrector and its eigendecomposition, the closed-form
 /// `c`/`r`/`d` steps, the hierarchical quantisers and the `-nb` post-pass.
-#[path = "../../src/learn/fold/fit/mod.rs"]
+#[path = "../../nous/src/learn/fold/fit/mod.rs"]
 pub mod fit;
 
-/// The real `src/learn/fold/stats/`: the activation Grams, the shrinkage intensities and the
+/// The real `nous/src/learn/fold/stats/`: the activation Grams, the shrinkage intensities and the
 /// `f64` forward the transfer consumes.
-#[path = "../../src/learn/fold/stats/mod.rs"]
+#[path = "../../nous/src/learn/fold/stats/mod.rs"]
 pub mod stats;
 
 /// Mirror of `crate::learn` for the extraction unit: the real `learn` sources name

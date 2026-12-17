@@ -4,7 +4,7 @@
 Usage:
     python3 tools/quality-gap.py --dir <dir> [--items <item-dir>]
 
-`<dir>` holds `nq-<task>.jsonl` and `q4-<task>.jsonl` as `examples/quality` writes them: one line
+`<dir>` holds `nq-<task>.jsonl` and `q4-<task>.jsonl` as `nous/examples/quality` writes them: one line
 per item with `ll` (sum of ln p over the continuation), `n_tok`, `norm_len`, `gold` and `item`.
 The primary metric per task is lm-eval's: `acc` on boolq and winogrande, `acc_norm` on the other
 four. A candidate's score is `ll` (acc) or `ll / norm_len` (acc_norm); the gold margin is

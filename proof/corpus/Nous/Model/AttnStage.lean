@@ -46,7 +46,7 @@ global bound; no domain restriction is needed.
 Kernel-checked `ℝ`/`ℤ` algebra plus the `denseAttnReal`/`idealScoreList` denotations of
 `Numeric.Engine.Attn`. No claim here reaches the extracted `word_attn_head` body any more;
 see "Dropped with the attention-downstream move" above. Does not cover rustc/LLVM codegen
-of `src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, or the `unsafe` container. The `B` conjunct of
+of `nous/src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, or the `unsafe` container. The `B` conjunct of
 the domain is a restriction carried for the caller's uniform `δ` bound; it is not used by the
 Lipschitz proof.
 -/

@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Without a physical GPU / Vulkan ICD, all GPU tests in apeiron::gpu must skip cleanly.
+      # Without a physical GPU / Vulkan ICD, all GPU tests in nous::gpu must skip cleanly.
       VK_ICD_FILENAMES: /nonexistent
     steps:
       - name: Checkout repository
@@ -112,7 +112,8 @@ jobs:
           cargo check --lib --no-default-features --features hashtrinity --locked
           cargo check --lib --no-default-features --features table --locked
           cargo check --lib --no-default-features --features hash --locked
-          cargo check --lib --no-default-features --features engine --locked
+          cargo check -p nous --lib --no-default-features --features count --locked
+          cargo check -p nous --lib --no-default-features --features engine --locked
 
   structure:
     name: Tree structure (the tree note.toml)

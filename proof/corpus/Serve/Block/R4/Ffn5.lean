@@ -1,6 +1,6 @@
 /-
   `Serve/Block/R4/Ffn5.lean` — the block body `chart.quant_act_grouped_loop0.body` of the Q8
-  activation quantiser `chart.quant_act` (`src/engine/chart/mod.rs:284`), composed from the lane
+  activation quantiser `chart.quant_act` (`nous/src/engine/chart/mod.rs:284`), composed from the lane
   loop of `Serve/Block/Ffn4.lean`, the absmax/scale references of `Serve/Block/Ffn3.lean` and the
   grouped part loop `chart.quant_act_grouped_loop0_loop1` at `group = 1`.
 
@@ -132,7 +132,7 @@ theorem ffn5BlockStep_eq (scales : List Std.I64) (codes : List Std.I8) (scale : 
 
 /-! ## §1b · The part loop `chart.quant_act_grouped_loop0_loop1` at `run = 1`
 
-`src/engine/chart/mod.rs:315-349`. The part loop pushes one scale per part and runs the lane loop
+`nous/src/engine/chart/mod.rs:315-349`. The part loop pushes one scale per part and runs the lane loop
 over each part's block. At `run = 1` it is one `cont` turn from part `0`: push the scale, run the
 lane loop over `[block·ACT_QK, block·ACT_QK + take)` with `take = min ACT_QK (len x - block·ACT_QK)`,
 advance to part `1`, and stop. -/
@@ -249,7 +249,7 @@ theorem ffn5_loop1_single (x : Slice Std.I64) (scales1 : alloc.vec.Vec Std.I64)
 
 /-! ## §2 · The block body `chart.quant_act_grouped_loop0.body`
 
-`src/engine/chart/mod.rs:284-352`. On `block < blocks` with the running flag set the body computes
+`nous/src/engine/chart/mod.rs:284-352`. On `block < blocks` with the running flag set the body computes
 `run = min group (blocks - block)` (one, at `group = 1`), `base = block · ACT_QK`,
 `end = min ((block + run) · ACT_QK) (len x)`, the absmax of the segment, the scale, and — when the
 scale does not exceed `|i64::MIN|` — runs the part loop, which pushes the scale and the lane codes and

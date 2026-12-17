@@ -133,13 +133,13 @@ A stage that misses its gate stops the chain; the fix is the stage, not the next
 ### S0 — instrument (this change)
 
 `phase_split --prefix N` appends N untraced tokens before the traced decode. Receipt
-`1795170568`. Files: `examples/phase_split.rs`. Gate: prefix 0 and 1,827 runs print their prefix and
+`1795170568`. Files: `nous/examples/phase_split.rs`. Gate: prefix 0 and 1,827 runs print their prefix and
 the dominant term. **Done.**
 
 ### S1 — int8 KV, kv-head-major, GQA group read (0.6B)
 
-Files: `src/engine/attn.rs`, `src/engine/attn/i8.rs` (new), `src/engine/step/softmax.rs`,
-`examples/ppl.rs`, tests. A `KvCarrier` dial `Q32 | F32 | I8`; the I8 plane stores
+Files: `nous/src/engine/attn.rs`, `nous/src/engine/attn/i8.rs` (new), `nous/src/engine/step/softmax.rs`,
+`nous/examples/ppl.rs`, tests. A `KvCarrier` dial `Q32 | F32 | I8`; the I8 plane stores
 `(layer, kv_head, position, dim)` signed codes plus one binary32 scale per
 `(layer, kv_head, position, K|V)`. The attention task becomes `(layer, kv_head)` and writes G
 query-head outputs; under I8 one pass reads each K and V code row once for the whole group. The I8
@@ -177,8 +177,8 @@ on this host.
 
 ### S2 — head into the pack (0.6B, local rehearsal)
 
-Files: `src/format/nq.rs` (reserved head section), `src/engine/loader/nq.rs`, `src/engine/step.rs`
-(head slot), `examples/nq_fit.rs`. Rank 1,200 at 1.18 b/w, 23.0 MB, fitted against the final hidden
+Files: `nous/src/format/nq.rs` (reserved head section), `nous/src/engine/loader/nq.rs`, `nous/src/engine/step.rs`
+(head slot), `nous/examples/nq_fit.rs`. Rank 1,200 at 1.18 b/w, 23.0 MB, fitted against the final hidden
 state with the Gram diagonal.
 
 Gate: head bytes ≤ 25 MB, PPL within 1.01× the Q8_0 head on the same pack, head phase ≤ 2 ms at
@@ -191,8 +191,8 @@ Receipt advances Q1, T1. This is the rehearsal for the 8B S6.
 
 ### S3 — selection at 32k (0.6B)
 
-Files: `src/engine/attn/select.rs` (new; the certificate in `cert.rs` stays exact and Q32-only),
-`src/engine/attn.rs`, `src/engine/step/`. Block seal at 256; per-block mean key in int8 with a
+Files: `nous/src/engine/attn/select.rs` (new; the certificate in `cert.rs` stays exact and Q32-only),
+`nous/src/engine/attn.rs`, `nous/src/engine/step/`. Block seal at 256; per-block mean key in int8 with a
 per-block scale; exact softmax on the support; a dense-int8 reference behind a flag. No cold file
 yet: 32k int8 KV is 1.94 GB and fits.
 
@@ -202,7 +202,7 @@ fixed term); a 4k-position support with block 256 is 242 MB = 8.4 ms. Receipt ad
 
 ### S4 — int8 activation dot (shared kernel)
 
-Files: `src/engine/kern/nq.rs`, the projection call sites. One byte plane on the activation, 8
+Files: `nous/src/engine/kern/nq.rs`, the projection call sites. One byte plane on the activation, 8
 instructions per 32 signs versus the four-plane 24. The scalar twin and the equality test over the
 boundary lengths stay. This is the 8B's dominant-term change; it runs here because the 0.6B's 1M
 budget needs the pack term down.
@@ -212,8 +212,8 @@ and the 8B projection total ≤ half of 227.7 ms. Receipt advances T1.
 
 ### S5 — cold file and 1M (0.6B)
 
-Files: `src/engine/step/cold_store.rs` (wire it), `src/engine/attn/cold.rs` (new),
-`src/engine/attn.rs`, `src/engine/step/softmax.rs`. Sparse file per model run, one `write_all_at`
+Files: `nous/src/engine/step/cold_store.rs` (wire it), `nous/src/engine/attn/cold.rs` (new),
+`nous/src/engine/attn.rs`, `nous/src/engine/step/softmax.rs`. Sparse file per model run, one `write_all_at`
 per sealed record, one `pread` per gathered block, `MADV_DONTNEED` on the released hot region,
 tmpfs refused. Two-level mean-key tree, 512 MB block cache.
 
@@ -253,14 +253,14 @@ Gate: ≥20 tok/s at 200k, ≥20 at 1M with S9, resident ≤1 GiB, NIAH ≥90% a
 A restricted-head 0.6B draft (shortlist ~4k head rows, ~4 ms/token) drafts k = 2; the 8B verifies
 both columns in one pass over the pack and the selected KV. Verify is the same loop with two
 activation columns. Output is greedy-exact by the existing speculative rule
-(`src/engine/step/spec.rs`).
+(`nous/src/engine/step/spec.rs`).
 
 Gate: acceptance ≥0.7, ≥20 tok/s at 2k and ≥16 at 200k, top-1 agreement 100% with greedy. Receipt
 advances T1.
 
 ### S10 — serve and Intent
 
-`serve/` gets the cold tier and the pack; `../intent` drives a real coding turn; I1/I2 receipts.
+`nous/serve/` gets the cold tier and the pack; `../intent` drives a real coding turn; I1/I2 receipts.
 This is the only stage that touches the listener.
 
 ## 5. What the ceilings refuse

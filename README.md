@@ -50,23 +50,25 @@ integer accounting (Q32.32 fixed-point on the token path).
 | arithmetic | Q32.32 integer path; `Cell<i64>` word bodies refined in Lean 4 | floating-point and quantised tensors; no formal refinement | C/C++ floating-point and quantised kernels; no formal refinement |
 | maturity | research crate; not yet a llama.cpp replacement | established Rust ML ecosystems | production baseline for local GGUF inference |
 
-`apeiron` keeps the algebra, hash tables, quantiser, context method, and CPU/Vulkan kernels in one
-tree so arithmetic bounds hold end to end. It is not a training framework, not a general tensor
+The repository holds two crates. `apeiron` is the algebra, hash tables, crypto, policy kernels and
+proof stack. `nous` depends on `apeiron` and owns the count/LM layer, GGUF and NanoQuant formats,
+the Q32.32 inference engine, the quantiser/training path and the Vulkan/SPIR-V GPU stack. The same
+tree keeps the arithmetic bounds end to end. It is not a training framework, not a general tensor
 library, and not yet a llama.cpp replacement.
 
 ## Use
 
-Clone and build (optional features: `--features gpu` for runtime-loaded Vulkan, `--features derive`
-for `Coord` and `Packed`):
+Clone and build the workspace (`gpu` enables the runtime-loaded Vulkan backend; `derive` enables
+`Coord`/`Packed`):
 
 ```sh
 git clone https://github.com/sanguinehost/apeiron
 cd apeiron
-cargo build --lib
+cargo build --lib --workspace
 ```
 
-The default `full` feature is every module. A consumer that needs one component turns the default
-off and names it, so a hashing-only build fetches no crates at all:
+`apeiron`'s default `full` feature is every core module. A consumer that needs one component turns
+the default off and names it, so a hashing-only build fetches no crates at all:
 
 ```toml
 [dependencies]
@@ -79,12 +81,18 @@ apeiron = { path = "../apeiron", default-features = false, features = ["hashtrin
 | `hashtrinity` | `algebra` plus the hashtrinity `freq` face (`Table`, `CoordMap`, `FreqMap`) | none |
 | `table` | `algebra` plus the flat/spill `table`, `coord`, `fold`, `keystore`, `merge`, `pepper`, `map::count` | none |
 | `hash` | `hashtrinity` and `table` | none |
-| `count` | `hashtrinity` plus the count folds, streams, token bank, caches and session | none |
 | `crypto` | `crypto` | none |
 | `experiments` | `algebra` plus `attn_cut`, `carrier`, `exchange`, `kepler`, `policy` | none |
-| `engine` | `hash` plus `format`, `engine`, `learn`, `numeric`, the SPIR-V builders | `libc` on Linux |
-| `gpu` | `engine` plus the Vulkan runtime | none |
 | `derive` | the `Coord`/`Packed` derives | `syn`, `quote`, `proc-macro2` (build) |
+
+`nous` depends on `apeiron` with `hash`. Its `full` default is `count` plus `engine`; `gpu` is off
+by default:
+
+| feature | modules | dependencies |
+|---|---|---|
+| `count` | count folds, streams, token bank, caches and session reads | `apeiron` (`hash`) |
+| `engine` | `format` (GGUF, quant unpacking, BPE), `engine`, `learn`, `numeric`, the SPIR-V builders | `apeiron`, `libc` on Linux |
+| `gpu` | `engine` plus the Vulkan runtime | `apeiron` |
 
 Multiply cells on a chosen face, or aggregate keys in the deterministic flat/spill table:
 
@@ -106,29 +114,30 @@ assert_eq!(counts.len(), 3);
 Build and test the book:
 
 ```sh
+cargo build --lib --locked -p apeiron -p nous
 mdbook build book && mdbook test book -L target/debug/deps
 ```
 
-Run a model on the CPU (add `--pack <model.nqp>` for a NanoQuant pack; `serve/` is a sibling
-workspace that builds `nq-serve`, an OpenAI-compatible HTTP endpoint, keeping `src/` and `examples/`
-socket-free):
+Run a model on the CPU (add `--pack <model.nqp>` for a NanoQuant pack; `nous/serve/` is a sibling
+workspace that builds `nq-serve`, an OpenAI-compatible HTTP endpoint, keeping the library and
+examples socket-free):
 
 ```sh
 python3 tools/nq_convert.py --source <model-nq.gguf> --out-dir <out-dir>
-cargo run --release --locked --example generate -- \
+cargo run -p nous --release --locked --example generate -- \
   --model <model.gguf> --tokenizer <tokenizer.json> --chat --prompt "What is 17 times 23?"
-cargo run --release --locked --example ppl -- \
+cargo run -p nous --release --locked --example ppl -- \
   --model <model.gguf> --tokenizer <tokenizer.json> --data <wiki.test.raw> --tokens 2048 --ctx 512
-cargo run --release --locked --example prefix_solve -- \
+cargo run -p nous --release --locked --example prefix_solve -- \
   --model <model.gguf> --tokenizer <tokenizer.json> --pack <model.nqp> --len 1827 --differ 205 --decode 16
-cargo run --release --locked --example phase_split -- --model <model.gguf> --pack <model.nqp>
-cd serve && cargo build --release && ./target/release/nq-serve \
+cargo run -p nous --release --locked --example phase_split -- --model <model.gguf> --pack <model.nqp>
+cd nous/serve && cargo build --release && ./target/release/nq-serve \
   --model <skeleton.gguf> --pack <model.nqp> --tokenizer <tokenizer.json> --bind 127.0.0.1:8080
 ```
 
 GGUF models, `.nqp` packs, `tokenizer.json`, and evaluation text (`wiki.test.raw`) are not in the
 repository. Receipts in `bench/cpu/` and `bench/gpu/` name every file by SHA-256; only
-`tests/fixtures/qwen35-prompt2.ids` is tracked in-tree.
+`nous/tests/fixtures/qwen35-prompt2.ids` is tracked in-tree.
 
 ## Status
 
@@ -183,8 +192,8 @@ with a 200,000-token context and at least 2 GiB free memory. **That goal is open
 | SPIR-V fragment header check | proved | `Spirv.checkFragment_header` |
 | the HashDoS cap on the `u64`/`i64` table: the extracted probe limit is at most `PROBE_CAP = 16`, a successful probe reaches only `.Blocked`/`.Vacant` outcomes below it, and an AVL overflow of `n` entries has height at most `2·log2(n+1)+1` | proved | `extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`, `avl_height_le`, `capped_build_cost_le` in `proof/corpus/Security/HashDosCapped.lean`; `#audit` in `proof/corpus/AxiomAudit/Core.lean`; the examination count is the model `exams` (`exams_le_cap`), and the key-stream AVL induction is open |
 | `Cell`, tables, engine, and SPIR-V checker boundaries | tested | `cargo test --workspace --all-features --locked` |
-| CPU throughput against llama.cpp | measured | `cargo run --release --locked --example engine_profile`, receipts in `bench/cpu/` |
-| GPU throughput against llama.cpp (RTX 4090) | measured | `cargo test --release --locked --features gpu --test gpu_gemv_match`, receipts in `bench/gpu/` |
+| CPU throughput against llama.cpp | measured | `cargo run -p nous --release --locked --example engine_profile`, receipts in `bench/cpu/` |
+| GPU throughput against llama.cpp (RTX 4090) | measured | `cargo test -p nous --release --locked --features gpu --test gpu_gemv_match`, receipts in `bench/gpu/` |
 | executed `freq::Table` (`Stored<u64>`, `Regen<u64>`) refines `Apeiron.Table` on the constructors, last-write insert, `execBuild` fold and reachable read path | proved | `new_mapRep`, `with_capacity_mapRep`, `coordinate_with_capacity_mapRep`, `build_refines`, `coord_build_refines`, `insert_refines`, `coord_insert_refines`, `executed_get_refines_canonical_get_total`, `coord_executed_get_refines_canonical_get_total` in `proof/corpus/Map/`; the insert and build refinements are partial correctness (`= ok s`), and generic `<K, V>`, `FreqMap`, the arbitrary-merge insert and `Table::remove` are not extracted |
 | full SPIR-V checker; 7B/200k laptop goal | open | |
 

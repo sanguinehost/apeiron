@@ -7,7 +7,7 @@ import Numeric.MoeRouter
 import Learn.Grad.DenseNormSpec
 
 /-!
-# Refinement of the extracted dense backward passes (`src/learn/grad/dense.rs`)
+# Refinement of the extracted dense backward passes (`nous/src/learn/grad/dense.rs`)
 
 The Rust bodies are extracted into `ApeironWord.lean` as `learn_port.dense.*` (namespace
 `apeiron_word`), rooted at `crate::learn_port::word_<module>_<fn>` (`proof/extract/learn_port.rs`).

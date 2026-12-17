@@ -3,7 +3,7 @@ import Mathlib.Tactic
 /-!
 # Modified Kneser–Ney: the three-discount read normalizes at every depth
 
-`src/token_kn.rs` reads a token with modified Kneser–Ney: one discount per count bucket
+`nous/src/token_kn.rs` reads a token with modified Kneser–Ney: one discount per count bucket
 (`D1` for a successor seen once, `D2` for twice, `D3` for three or more), and a backoff mass
 `(D1·n1 + D2·n2 + D3·n3)/N` handed to the next-shorter context. `KneserNey.lean` proves the
 one-discount normalization. This file proves the three-discount one, and then proves that a
@@ -338,7 +338,7 @@ theorem singleton_read (c : Fin V → ℕ) (pLower : Fin V → ℝ) (D1 D2 D3 : 
 
 /-! ## The histogram update
 
-`ContextStat::increment` (`src/token_kn.rs`) is the integer transition below. These lemmas connect
+`ContextStat::increment` (`nous/src/token_kn.rs`) is the integer transition below. These lemmas connect
 it to the count function the read is defined over: observing `w` once moves `w`'s old bucket to the
 next and leaves every other successor's bucket alone; the total rises by one. -/
 

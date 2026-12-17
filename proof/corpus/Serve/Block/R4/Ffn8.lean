@@ -1,6 +1,6 @@
 /-
   `Serve/Block/R4/Ffn8.lean` — restates the lane loop `chart.quant_act_grouped_loop0_loop1_loop0`
-  (`src/engine/chart/mod.rs:250`) with a **value-indexed** per-lane code, discharging the hypothesis
+  (`nous/src/engine/chart/mod.rs:250`) with a **value-indexed** per-lane code, discharging the hypothesis
   that `Serve/Block/R4/Ffn7.lean` refuted.
 
   `Serve/Block/R4/Ffn6.lean` (and `Serve/Block/Ffn4.lean` before it) state the loop spec with a

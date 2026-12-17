@@ -15,7 +15,7 @@ open Aeneas Aeneas.Std Result ControlFlow
 /-!
 # Serving kernel group `kern.matmat` (part 5): `fast_family` and `per_column`
 
-`src/engine/kern/matmat.rs:549-635` carries two drivers of the `matmat_q8act` route:
+`nous/src/engine/kern/matmat.rs:549-635` carries two drivers of the `matmat_q8act` route:
 
 * `fast_family` (`:595-635`) decides whether every activation column can take the fast kernel: a
   `Q8_0`/`Q5_0`/`Q4_K`/`Q6_K` type, a whole number of `32`-wide blocks, a non-empty column vector of

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack in-tree `NqFactor` files into an `APNQPK01` pack plus a frozen skeleton.
 
-`tests/learn_nanoquant.rs::nq_fit` writes `l{l}.{kind}-nq{tag}.nqf` (the ADMM factor's signs and
+`nous/tests/learn_nanoquant.rs::nq_fit` writes `l{l}.{kind}-nq{tag}.nqf` (the ADMM factor's signs and
 two scale vectors) and the dense `-nq{tag}.i64`. This tool turns that factor set into the pair the
 engine serves: `model.nqp` (version 2, no salient term and no residual) and `skeleton.gguf` (the
 source's metadata and every non-linear tensor). A kind with no `.nqf` is left out of the pack; if

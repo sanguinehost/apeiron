@@ -3,16 +3,17 @@
 Instructions for contributors and for coding agents. Human contributors also read
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-apeiron is `R[x]/(x² − σ)`, its `Cell<i64>` word kernel, the flat/spill tables, and an inference
-engine. The Rust is extracted to Lean with Aeneas and Charon; the Lean theorems link the extracted
-bodies to the canonical definitions in `proof/canonical/`. The [book](book/src/introduction.md) is
-the reader's documentation.
+apeiron is `R[x]/(x² − σ)`, its `Cell<i64>` word kernel, the flat/spill tables, and the proof
+stack. The neural, count-memory and machine-learning stack lives in the workspace member `nous`,
+which depends on `apeiron`. The Rust is extracted to Lean with Aeneas and Charon; the Lean theorems
+link the extracted bodies to the canonical definitions in `proof/canonical/`. The
+[book](book/src/introduction.md) is the reader's documentation.
 
 ## The goal
 
 Run a 7B-class model on the 6.6 GiB laptop at about 20 tok/s on the CPU with a 200,000-token
 context, leaving at least 2 GiB available for four or five coding-agent sessions. Serve it through
-`serve/` into `../intent`, replace DeepSeek usage to a measured degree, and ship the quantiser, the
+`nous/serve/` into `../intent`, replace DeepSeek usage to a measured degree, and ship the quantiser, the
 context method and the Vulkan/SPIR-V kernels as open source, with the kernels formally verified
 through Aeneas and Lean.
 
@@ -137,7 +138,7 @@ guest run is a GPU run only when its `vulkaninfo --summary` lists `NVIDIA GeForc
 result from the guest is evidence for the CUDA path, not for a Vulkan kernel.
 
 The guest holds `glslc` v2026.4, built from the pinned shaderc tag into `/usr/local/bin` (SPIRV-Tools
-v2026.4 `ef96ed76`, glslang `e1b562a8`), and it reproduces all 20 committed `src/gpu/spirv` images
+v2026.4 `ef96ed76`, glslang `e1b562a8`), and it reproduces all 20 committed `nous/src/gpu/spirv` images
 byte-for-byte with the flags in `tools/provenance.toml`. The guest is CPU-only, so that is the
 byte check and not a device test. Windows has no `glslc`; a Windows GPU run needs it there, and the
 `vulkaninfo --summary` on Windows, not the guest's, names a Vulkan device. The tree is synced
@@ -263,8 +264,8 @@ mdbook build book && mdbook test book -L target/debug/deps
 ```
 
 On this laptop run clippy with `-j 1` (the derived cap terminates `-j 2`). A mixed-feature
-`target/` makes `mdbook test` fail with `E0464` (several `apeiron` rlibs); build once into a clean
-`CARGO_TARGET_DIR` with `cargo build --lib --all-features --locked` and point `-L` at its
+`target/` makes `mdbook test` fail with `E0464` (several `apeiron`/`nous` rlibs); build once into a clean
+`CARGO_TARGET_DIR` with `cargo build --lib --all-features --locked -p apeiron -p nous` and point `-L` at its
 `debug/deps`. Neither is a code defect; a receipt says which directory the result came from.
 
 On the box (§ Resource discipline) the same commands run under `~/bin/adg run --`. The box has no
@@ -278,11 +279,11 @@ Vulkan device, so the device tests run on Windows with a Vulkan SDK `glslc`. `md
 needs its own target directory on the box, for the reason above:
 
 ```sh
-CARGO_TARGET_DIR=$HOME/apeiron-mdbook cargo build --lib --all-features --locked
+CARGO_TARGET_DIR=$HOME/apeiron-mdbook cargo build --lib --all-features --locked -p apeiron -p nous
 mdbook test book -L $HOME/apeiron-mdbook/debug/deps
 ```
 
-**Device correctness gate** (any change under `src/gpu/` or `src/engine/` that the Vulkan path runs;
+**Device correctness gate** (any change under `nous/src/gpu/` or `nous/src/engine/` that the Vulkan path runs;
 needs a Vulkan device, so it runs on Windows and not in CI):
 
 ```sh
@@ -395,7 +396,7 @@ measured before the target is chosen, not after the number disappoints. The ceil
 inherits is `1/(1 − share)`: a phase at 18% cannot exceed 1.22× however fast its kernel becomes.
 
 ```sh
-cargo run --release --locked --example phase_split -- \
+cargo run -p nous --release --locked --example phase_split -- \
   --model <gguf> [--pack <nqp>] [--target <phase>]
 ```
 
@@ -495,7 +496,7 @@ nonzero exit, an `admm_loss` outside the reference band, or a CPU-only build sto
 fit at a smaller T is a shape test, not a preflight: the 7B T=2 campaign ran **6.63 h** after layer
 0 had printed v/o losses of **9,094/10,546**, and the one-layer smoke refuses in about a second. A
 fit whose forward cannot run is not an upper bound. The campaign runs `nq_fit --require-device`;
-the flag exits 1 when the binary was built without `--features gpu` or no cooperative-matrix device
+the flag exits 1 when the binary was built without `nous`'s `gpu` feature or no cooperative-matrix device
 loads.
 
 ## Context is two tiers
@@ -508,7 +509,7 @@ design is settled and the 1M path is only through the second tier; the port is t
   1,827 positions the 0.6B reads 229,376 B/position of F32 KV and `attn.core` owns 49.8% of the
   token — the replacement targets attention, not the head (`bench/cpu/1795170568-nq06-context-split.md`).
 - **Cold.** Sealed block rows live outside the dense plane, one record per `(layer, kv-head, block)`,
-  in the canonical flat/spill `Table` (`src/engine/step/cold_store.rs`), and are gathered by block. A
+  in the canonical flat/spill `Table` (`nous/src/engine/step/cold_store.rs`), and are gathered by block. A
   block the store does not hold is a refusal, never a read of the plane the rows came from. The
   record format exists and is re-exported; it is **not** wired into the step path and has no test
   yet. PLAN S5 is that wiring plus the file tier, S8 repeats it on the 8B. Do not report C1 from the
@@ -551,7 +552,7 @@ zero, not that a sign-only block is exact — plus the 200k/1M NIAH gate
   three runs with the observed spread. A change inside the spread seen on unchanged code is not a
   change. Rebuild before a timed run (`touch src/lib.rs`) so the binary matches the source.
 - A speed change names the traced phase it targets and that phase's share on the unmodified tree;
-  `examples/phase_split --target` exits 0 there. A change to a phase that is not the dominant term is
+  `nous/examples/phase_split --target` exits 0 there. A change to a phase that is not the dominant term is
   refused, whatever its local ratio.
 - The change states what it does not cover: rustc and LLVM code generation, the kernel ABI, Vulkan
   drivers and the GPU, and the `unsafe` container.
@@ -574,6 +575,6 @@ zero, not that a sign-only block is exact — plus the 200k/1M NIAH gate
 - A change touches the files its task names. If it needs another file, sequence it separately.
 - Build products (`target/`, `proof/.lake/`, `proof/corpus/.lake/`) are not tracked and are not
   shared between incompatible toolchains.
-- No network listener, server or client in `src/` or `examples/`. A change that adds one is
+- No network listener, server or client in `src/`, `nous/src/`, `examples/` or `nous/examples/`. A change that adds one is
   security-relevant; see `SECURITY.md`.
 - Vendored third-party code is limited to benchmark and comparison fixtures.

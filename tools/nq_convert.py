@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert an arelath `nq_*` GGUF into an `APNQPK01` pack and a frozen-tensor skeleton.
 
-Legacy conversion, not the quality path: `examples/nq_fit.rs --diag-dir` fits a pack from a GGUF
+Legacy conversion, not the quality path: `nous/examples/nq_fit.rs --diag-dir` fits a pack from a GGUF
 teacher and now writes its dense residual planes in the same call (`--residual`). This tool remains
 to reproduce the 8B packs whose receipts cite it, and to build a skeleton from a source GGUF. A new
 quality point is `nq_fit`, not this converter.
@@ -10,7 +10,7 @@ The source carries one binary sign-rank linear per `attn_qkv`, `attn_output`, `f
 `ffn_up` and `ffn_down`, plus the embedding, head and norms. This tool writes:
 
   model.nqp       the fitted layers' seven linears (`q`, `k`, `v`, `o`, `gate`, `up`, `down`) in
-                  the format `src/format/nq.rs` reads. The fused `attn_qkv` factor is split by
+                  the format `nous/src/format/nq.rs` reads. The fused `attn_qkv` factor is split by
                   output row into its q/k/v sections. `--share-qkv` writes version 4: the `q`
                   section carries `V`, `s_pre`, `s_mid` and the salient indices, and the `k`/`v`
                   members bind to it, so the split is exact and the block is stored once.

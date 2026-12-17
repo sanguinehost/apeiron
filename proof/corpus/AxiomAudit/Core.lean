@@ -830,7 +830,7 @@ elab "#audit_kvstate " id:ident : command => do
 #audit Sanguine.KneserNey.kn_normalizes
 
 -- Modified KN read (`Substrate/Algebra/Neural/ModifiedKneserNey.lean`) and the extracted
--- histogram update (`TokenKnRefine.lean`, `Count/TokenKn.lean`; source `src/token_kn.rs`).
+-- histogram update (`TokenKnRefine.lean`, `Count/TokenKn.lean`; source `nous/src/token_kn.rs`).
 -- `increment_spec` is over the generated body; `increment_refines_histogram` is the bridge to
 -- the count function.
 #audit Sanguine.ModifiedKneserNey.discountedMass_eq
@@ -856,8 +856,8 @@ elab "#audit_kvstate " id:ident : command => do
 #audit Apeiron.TokenKn.read_exact_count_at_spec
 #audit Apeiron.TokenKn.read_exact_count_at_oov
 
--- The count model's conditioning state (`Count/CountState.lean`; sources `src/doc_cache.rs`,
--- `src/token_kn.rs`). The bag-plus-suffix state is invariant under permutation of the prefix;
+-- The count model's conditioning state (`Count/CountState.lean`; sources `nous/src/doc_cache.rs`,
+-- `nous/src/token_kn.rs`). The bag-plus-suffix state is invariant under permutation of the prefix;
 -- the witness pair has one state and two event orders, so no state-only decoder is
 -- plot-coherent on both, and the event tape does not factor through the state.
 #audit Apeiron.CountState.stateOf_eq_of_perm

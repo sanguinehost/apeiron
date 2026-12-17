@@ -26,7 +26,7 @@ comparability.
 2. Build and run the contributor gate from the repository root:
 
 ```sh
-cargo build --lib
+cargo build --lib --workspace
 cargo test --workspace --all-features --locked
 cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
 cargo fmt --all -- --check
@@ -62,8 +62,8 @@ CI runs the same checks.
 
 ### Code owners
 
-`.github/CODEOWNERS` gives each security surface its own entry: the GGUF reader (`src/format/`), the
-engine (`src/engine/`), the GPU path (`src/gpu/`), the tables (`src/map/`), the cryptography
+`.github/CODEOWNERS` gives each security surface its own entry: the GGUF reader (`nous/src/format/`), the
+engine (`nous/src/engine/`), the GPU path (`nous/src/gpu/`), the tables (`src/map/`), the cryptography
 (`src/crypto/`), the proofs (`proof/`), CI (`.github/`) and the governance files.
 
 ## Before you write code

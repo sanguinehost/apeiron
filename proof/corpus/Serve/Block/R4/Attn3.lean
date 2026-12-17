@@ -24,7 +24,7 @@ contents are the appended rows; those are the caller's witness, not this module'
 
 Trust boundary: the evidence reaches the extracted kernels and the integer references,
 conditionally on the `KvPlane::deref` equation that names the value words. It does not cover
-rustc/LLVM codegen of `src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, the `unsafe`
+rustc/LLVM codegen of `nous/src/engine/attn.rs`, the kernel ABI, GPU/SPIR-V, the `unsafe`
 container, or the plane representation behind `deref`. The real-valued
 `attn_head_refines_v2` bound is not touched here.
 -/

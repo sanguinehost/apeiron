@@ -748,7 +748,7 @@ import Gpu.Handoff
 #audit apeiron_word.linear_bwd_weight_witness_empty
 #audit apeiron_word.linear_bwd_weight_witness_shape
 #audit apeiron_word.linear_bwd_weight_witness_overflow
--- The extracted RoPE passes `learn_port.attn.rope_fwd`/`rope_bwd` (`src/learn/grad/attn.rs`) refine
+-- The extracted RoPE passes `learn_port.attn.rope_fwd`/`rope_bwd` (`nous/src/learn/grad/attn.rs`) refine
 -- the `rotHeadsState` head content and the `ropeBwdPrefix` transpose (`Learn/Grad/Rope.lean`).
 #audit apeiron_rope.rope_elem_bwd_spec_lo
 #audit apeiron_rope.rope_elem_bwd_spec_hi

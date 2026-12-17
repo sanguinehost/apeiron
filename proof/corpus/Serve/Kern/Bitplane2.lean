@@ -1,5 +1,5 @@
 /-
-Refinement of the extracted bit-plane serving kernels (`src/engine/kern/bitplane.rs`) to stated Lean
+Refinement of the extracted bit-plane serving kernels (`nous/src/engine/kern/bitplane.rs`) to stated Lean
 references. Round 2 of the `Serve/Bitplane` lane; the extracted bodies are
 `apeiron_word.kern.bitplane.*` in `proof/ApeironWord.lean`. `Serve/Bitplane.lean` (round 1) holds
 the layout constants, `decode_f16`, the nibble-dot references and the code window `block`.

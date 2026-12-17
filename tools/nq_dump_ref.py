@@ -2,7 +2,7 @@
 """Write the source NanoQuant factor's dense reconstruction for each layer linear.
 
 The output is `{out}/l{l}.{kind}-nqref.i64`: an `out`, `inn` little-endian `u64` header and the
-`out × inn` Q32.32 words, the layout `tests/learn_nanoquant.rs::read_words` and `cmp_line` read.
+`out × inn` Q32.32 words, the layout `nous/tests/learn_nanoquant.rs::read_words` and `cmp_line` read.
 `recon_rows` includes the factor's sparse salient term, so this is the source's served
 reconstruction, not the rank factor alone.
 

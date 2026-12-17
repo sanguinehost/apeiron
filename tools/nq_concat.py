@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Concatenate single-layer `APNQPK01` packs into one layer-major pack.
 
-`examples/nq_fit` fits and writes one layer per run when a per-layer rank table is wanted; the
+`nous/examples/nq_fit` fits and writes one layer per run when a per-layer rank table is wanted; the
 sections are independent and the v2 format is layer-major, so the full pack is the concatenation of
 the per-layer section blocks with the global `linears` word patched. No factor is refit and no
 section is rewritten: every section header and payload is copied byte for byte.

@@ -1,6 +1,6 @@
 /-
   `Serve/Ffn4.lean` — `chart.quant_act_grouped_loop0_loop1_loop0` (the one-lane q8 code loop of `chart.quant_act`,
-  `src/engine/chart/mod.rs:287`): its turn arm, closed by a reduction that does not fight the
+  `nous/src/engine/chart/mod.rs:287`): its turn arm, closed by a reduction that does not fight the
   pair-bind of the extracted body, and its lane-loop spec over the reference `ffn4LaneStep`.
 
   `Serve/Ffn3.lean` §3 proved the two *stopping* arms (`ffn3_lane_body_done_lane`,
@@ -54,7 +54,7 @@ open Aeneas Aeneas.Std Result ControlFlow Error
 
 /-! ## §1 · The turn arm of `chart.quant_act_grouped_loop0_loop1_loop0`
 
-`src/engine/chart/mod.rs:287`. One lane `lane < take` with the flag set reads `x[base + lane]`,
+`nous/src/engine/chart/mod.rs:287`. One lane `lane < take` with the flag set reads `x[base + lane]`,
 computes the lane's code from the `chart.act_quot_rem` pair, pushes it and advances the counter.
 The reference code a lane contributes is `ffn3LaneCodeRef` (`Serve/Ffn3.lean` §3). -/
 

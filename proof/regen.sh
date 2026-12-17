@@ -127,7 +127,7 @@ echo "== source =="
 SOURCE_FILES="
 $REPO_DIR/src/scalar.rs
 $REPO_DIR/src/cell.rs
-$REPO_DIR/src/stream.rs
+$REPO_DIR/nous/src/stream.rs
 $REPO_DIR/src/exchange.rs
 $REPO_DIR/src/carrier.rs
 $REPO_DIR/src/map/table.rs
@@ -143,51 +143,51 @@ $REPO_DIR/src/map/table/keyrep.rs
 $REPO_DIR/src/map/table/partition.rs
 $REPO_DIR/src/map/table/resources.rs
 $REPO_DIR/src/map/table/parallel.rs
-$REPO_DIR/src/numeric/fixed_exp.rs
-$REPO_DIR/src/numeric/register.rs
-$REPO_DIR/src/numeric/fixed_rsqrt.rs
-$REPO_DIR/src/numeric/fixed_trig.rs
-$REPO_DIR/src/format/gguf.rs
-$REPO_DIR/src/format/quant.rs
-$REPO_DIR/src/format/packing.rs
-$REPO_DIR/src/format/nq.rs
-$REPO_DIR/src/engine/mod.rs
-$REPO_DIR/src/engine/num/value.rs
-$REPO_DIR/src/engine/ops/silu.rs
-$REPO_DIR/src/engine/ops/norm.rs
-$REPO_DIR/src/engine/ops/rope.rs
-$REPO_DIR/src/engine/error.rs
-$REPO_DIR/src/engine/num/f32_convert.rs
-$REPO_DIR/src/engine/num/dequant.rs
-$REPO_DIR/src/engine/ops/matvec.rs
-$REPO_DIR/src/engine/attn.rs
-$REPO_DIR/src/engine/mixer.rs
-$REPO_DIR/src/engine/ops/lm_head.rs
-$REPO_DIR/src/engine/ops/sampler.rs
-$REPO_DIR/src/engine/ops/hadamard.rs
-$REPO_DIR/src/engine/ops/ffn.rs
-$REPO_DIR/src/engine/ops/moe.rs
-$REPO_DIR/src/engine/ops/fused.rs
-$REPO_DIR/src/engine/ops/par.rs
-$REPO_DIR/src/engine/kern/pow2.rs
-$REPO_DIR/src/engine/kern/nq.rs
-$REPO_DIR/src/engine/kern/nq/code.rs
-$REPO_DIR/src/engine/kern/nq/dot.rs
-$REPO_DIR/src/engine/kern/nq/ffn_fused.rs
-$REPO_DIR/src/engine/kern/nq/lut.rs
-$REPO_DIR/src/engine/kern/nq/pooled.rs
-$REPO_DIR/src/engine/kern/nq/prologue.rs
-$REPO_DIR/src/engine/kern/nq/tile.rs
-$REPO_DIR/src/gpu/spirv/mod.rs
-$REPO_DIR/src/gpu/spirv/check.rs
+$REPO_DIR/nous/src/numeric/fixed_exp.rs
+$REPO_DIR/nous/src/numeric/register.rs
+$REPO_DIR/nous/src/numeric/fixed_rsqrt.rs
+$REPO_DIR/nous/src/numeric/fixed_trig.rs
+$REPO_DIR/nous/src/format/gguf.rs
+$REPO_DIR/nous/src/format/quant.rs
+$REPO_DIR/nous/src/format/packing.rs
+$REPO_DIR/nous/src/format/nq.rs
+$REPO_DIR/nous/src/engine/mod.rs
+$REPO_DIR/nous/src/engine/num/value.rs
+$REPO_DIR/nous/src/engine/ops/silu.rs
+$REPO_DIR/nous/src/engine/ops/norm.rs
+$REPO_DIR/nous/src/engine/ops/rope.rs
+$REPO_DIR/nous/src/engine/error.rs
+$REPO_DIR/nous/src/engine/num/f32_convert.rs
+$REPO_DIR/nous/src/engine/num/dequant.rs
+$REPO_DIR/nous/src/engine/ops/matvec.rs
+$REPO_DIR/nous/src/engine/attn.rs
+$REPO_DIR/nous/src/engine/mixer.rs
+$REPO_DIR/nous/src/engine/ops/lm_head.rs
+$REPO_DIR/nous/src/engine/ops/sampler.rs
+$REPO_DIR/nous/src/engine/ops/hadamard.rs
+$REPO_DIR/nous/src/engine/ops/ffn.rs
+$REPO_DIR/nous/src/engine/ops/moe.rs
+$REPO_DIR/nous/src/engine/ops/fused.rs
+$REPO_DIR/nous/src/engine/ops/par.rs
+$REPO_DIR/nous/src/engine/kern/pow2.rs
+$REPO_DIR/nous/src/engine/kern/nq.rs
+$REPO_DIR/nous/src/engine/kern/nq/code.rs
+$REPO_DIR/nous/src/engine/kern/nq/dot.rs
+$REPO_DIR/nous/src/engine/kern/nq/ffn_fused.rs
+$REPO_DIR/nous/src/engine/kern/nq/lut.rs
+$REPO_DIR/nous/src/engine/kern/nq/pooled.rs
+$REPO_DIR/nous/src/engine/kern/nq/prologue.rs
+$REPO_DIR/nous/src/engine/kern/nq/tile.rs
+$REPO_DIR/nous/src/gpu/spirv/mod.rs
+$REPO_DIR/nous/src/gpu/spirv/check.rs
 $REPO_DIR/src/policy/mod.rs
 $REPO_DIR/src/policy/decide.rs
-$REPO_DIR/src/engine/loader.rs
-$REPO_DIR/src/engine/step.rs
-$REPO_DIR/src/engine/chart/mod.rs
-$REPO_DIR/src/engine/kern/mod.rs
-$REPO_DIR/src/engine/trace.rs
-$REPO_DIR/src/numeric/fixed_ln.rs
+$REPO_DIR/nous/src/engine/loader.rs
+$REPO_DIR/nous/src/engine/step.rs
+$REPO_DIR/nous/src/engine/chart/mod.rs
+$REPO_DIR/nous/src/engine/kern/mod.rs
+$REPO_DIR/nous/src/engine/trace.rs
+$REPO_DIR/nous/src/numeric/fixed_ln.rs
 $REPO_DIR/src/crypto/keccak.rs
 $REPO_DIR/src/crypto/sha256.rs
 $REPO_DIR/src/crypto/chacha.rs
@@ -202,27 +202,27 @@ $REPO_DIR/src/map/hashtrinity/tregex.rs
 $REPO_DIR/src/map/hashtrinity/par.rs
 $REPO_DIR/src/map/hashtrinity/face.rs
 $REPO_DIR/src/map/hashtrinity/crypto.rs
-$REPO_DIR/src/learn/grad/dense.rs
-$REPO_DIR/src/learn/grad/attn.rs
-$REPO_DIR/src/learn/grad/head.rs
-$REPO_DIR/src/learn/grad/model.rs
-$REPO_DIR/src/learn/gguf.rs
-$REPO_DIR/src/learn/solve/q32.rs
-$REPO_DIR/src/learn/solve/syrk.rs
-$REPO_DIR/src/learn/solve/gemm.rs
-$REPO_DIR/src/learn/solve/chol.rs
-$REPO_DIR/src/learn/solve/inv.rs
-$REPO_DIR/src/learn/solve/eig.rs
-$REPO_DIR/src/learn/fold/stats/mod.rs
-$REPO_DIR/src/learn/fold/stats/capture.rs
-$REPO_DIR/src/learn/fold/stats/heldout.rs
-$REPO_DIR/src/learn/fold/stats/hocapture.rs
-$REPO_DIR/src/learn/fold/stats/kldbase.rs
-$REPO_DIR/src/learn/fold/stats/parts.rs
-$REPO_DIR/src/learn/fold/fit/mod.rs
-$REPO_DIR/src/learn/fold/fit/corrector.rs
-$REPO_DIR/src/learn/fold/fit/eigh.rs
-$REPO_DIR/src/learn/fold/fit/quant.rs
+$REPO_DIR/nous/src/learn/grad/dense.rs
+$REPO_DIR/nous/src/learn/grad/attn.rs
+$REPO_DIR/nous/src/learn/grad/head.rs
+$REPO_DIR/nous/src/learn/grad/model.rs
+$REPO_DIR/nous/src/learn/gguf.rs
+$REPO_DIR/nous/src/learn/solve/q32.rs
+$REPO_DIR/nous/src/learn/solve/syrk.rs
+$REPO_DIR/nous/src/learn/solve/gemm.rs
+$REPO_DIR/nous/src/learn/solve/chol.rs
+$REPO_DIR/nous/src/learn/solve/inv.rs
+$REPO_DIR/nous/src/learn/solve/eig.rs
+$REPO_DIR/nous/src/learn/fold/stats/mod.rs
+$REPO_DIR/nous/src/learn/fold/stats/capture.rs
+$REPO_DIR/nous/src/learn/fold/stats/heldout.rs
+$REPO_DIR/nous/src/learn/fold/stats/hocapture.rs
+$REPO_DIR/nous/src/learn/fold/stats/kldbase.rs
+$REPO_DIR/nous/src/learn/fold/stats/parts.rs
+$REPO_DIR/nous/src/learn/fold/fit/mod.rs
+$REPO_DIR/nous/src/learn/fold/fit/corrector.rs
+$REPO_DIR/nous/src/learn/fold/fit/eigh.rs
+$REPO_DIR/nous/src/learn/fold/fit/quant.rs
 $EXTRACT_DIR/fold_port.rs
 $EXTRACT_DIR/learn_port.rs
 $EXTRACT_DIR/solve_port.rs
@@ -232,17 +232,17 @@ $EXTRACT_DIR/ports/format_port.rs
 $EXTRACT_DIR/coord_port.rs
 $EXTRACT_DIR/ports/crypto_port.rs
 $EXTRACT_DIR/ports/fold_finish_port.rs
-$REPO_DIR/src/learn/fold/run/convert.rs
+$REPO_DIR/nous/src/learn/fold/run/convert.rs
 $EXTRACT_DIR/ports/table_port.rs
-$REPO_DIR/src/engine/kern/limb.rs
+$REPO_DIR/nous/src/engine/kern/limb.rs
 $EXTRACT_DIR/ports/limb_port.rs
-$REPO_DIR/src/gpu/mod.rs
-$REPO_DIR/src/gpu/simt/mod.rs
-$REPO_DIR/src/gpu/nn/mod.rs
-$REPO_DIR/src/gpu/nn/glue.rs
+$REPO_DIR/nous/src/gpu/mod.rs
+$REPO_DIR/nous/src/gpu/simt/mod.rs
+$REPO_DIR/nous/src/gpu/nn/mod.rs
+$REPO_DIR/nous/src/gpu/nn/glue.rs
 $EXTRACT_DIR/ports/gpu_port.rs
 $EXTRACT_DIR/ports/gpu_nn_port.rs
-$REPO_DIR/src/gpu/runtime.rs
+$REPO_DIR/nous/src/gpu/runtime.rs
 $EXTRACT_DIR/ports/gpu_runtime_port.rs
 $REPO_DIR/src/map/hashtrinity/side.rs
 $REPO_DIR/src/map/hashtrinity/overflow.rs
@@ -302,10 +302,10 @@ SERVING_OPAQUE=(
     --opaque 'crate::chart::ffn::swiglu_f32_avx2_8_into' # simd-twin: scalar swiglu_f32
     --opaque 'crate::mixer::delta_head_step_fast' # simd-intrinsic
     --opaque 'crate::par::matvec_rows_chunked' # thread
-    --opaque 'crate::solve_port::gemm::block_rows_pool' # thread: engine-pool dispatch over disjoint row ranges, src/learn/solve/gemm.rs
-    --opaque 'crate::solve_port::syrk::block_rows_pool' # thread: engine-pool dispatch over disjoint row ranges, src/learn/solve/syrk.rs
-    --opaque 'crate::solve_port::chol::trailing_update_pool' # thread: engine-pool dispatch over disjoint row ranges, src/learn/solve/chol.rs
-    --opaque 'crate::solve_port::inv::invert_columns_pool' # thread: engine-pool dispatch over disjoint column ranges, src/learn/solve/inv.rs
+    --opaque 'crate::solve_port::gemm::block_rows_pool' # thread: engine-pool dispatch over disjoint row ranges, nous/src/learn/solve/gemm.rs
+    --opaque 'crate::solve_port::syrk::block_rows_pool' # thread: engine-pool dispatch over disjoint row ranges, nous/src/learn/solve/syrk.rs
+    --opaque 'crate::solve_port::chol::trailing_update_pool' # thread: engine-pool dispatch over disjoint row ranges, nous/src/learn/solve/chol.rs
+    --opaque 'crate::solve_port::inv::invert_columns_pool' # thread: engine-pool dispatch over disjoint column ranges, nous/src/learn/solve/inv.rs
     --opaque 'crate::chart::pool' # thread: std::thread worker pool, dyn Fn jobs, transmute (every item)
     --opaque 'crate::step::prefill_block' # process-flag: APEIRON_PREFILL_COLS
     --opaque 'crate::step::bitplane_enabled' # process-flag: APEIRON_BITPLANE
@@ -355,7 +355,7 @@ SERVING_OPAQUE=(
     --opaque 'crate::step::cols::lowest_key' # unsupported: could not match the contexts
     --opaque 'crate::step::rms_root' # unsupported: early returns inside loops
     --opaque 'crate::step::softmax::_::softmax_core_block' # unsupported: thread-local scratch argument
-    # `src/engine/step/softmax.rs` keeps its stage-1 slot and tile readout in `thread_local!`
+    # `nous/src/engine/step/softmax.rs` keeps its stage-1 slot and tile readout in `thread_local!`
     # statics. Aeneas has no model for a thread-local initialiser, so the statics are boundaries;
     # the blocks that read them are extracted against these four names.
     --opaque 'crate::step::softmax::PREP_SCRATCH' # host: thread-local RefCell buffer

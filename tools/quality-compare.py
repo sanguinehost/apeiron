@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the two 0-shot arms of the Q2 screen on identical items.
 
-Reads the per-item JSONL that `examples/quality.rs` writes (one file per arm per task), pairs items
+Reads the per-item JSONL that `nous/examples/quality.rs` writes (one file per arm per task), pairs items
 by `(task, item)`, and reports each task's primary metric and the six-task mean. The Q2 bar is
 `mean_t(acc_nq(t)) >= 0.90 * mean_t(acc_q4(t))` over boolq, piqa, hellaswag, winogrande, arc_easy and
 arc_challenge, each at its lm-eval primary metric.

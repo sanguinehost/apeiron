@@ -11,7 +11,7 @@ and serves `y = Ŵ·x` without materialising `Ŵ`. The factors and the three sca
 `APNQPK01` pack (`format::nq`); the untouched tensors come from a GGUF skeleton, and
 `Engine::open_with_nq` installs the pack over it.
 
-A pack is written by `examples/nq_fit.rs` from the fitter (one linear or the whole model) and by
+A pack is written by `nous/examples/nq_fit.rs` from the fitter (one linear or the whole model) and by
 `gpu::nn::train::pack::write_pack` from a block-loop checkpoint tree; `tools/nq_campaign.sh` orders
 the campaign's five stages and gates the wall with `tools/fit-budget.py`.
 
@@ -118,8 +118,8 @@ while its 64 decode tokens cost 6.6% more after a packed prefill, a measured cos
 isolated. A shared tile counter was measured and lost at eight (6.74–6.92 s against 6.63–6.70 s)
 while winning at one, so the band stays static
 (`bench/cpu/1795601655-prefill-onedispatch.md`; the band's per-column equality is gated by
-`cargo test --lib --locked kern::nq` and the pooled path's end-to-end equality by
-`cargo test --lib --locked engine::step`). The residual add is serial within a column: a
+`cargo test -p nous --lib --locked kern::nq` and the pooled path's end-to-end equality by
+`cargo test -p nous --lib --locked engine::step`). The residual add is serial within a column: a
 band-parallel version bought 0.335 s at eight in the same window, but it splits
 `step::cols::add_cols`, whose extracted body is refined in
 `proof/corpus/Serve/Block/Cols2.lean`: the loop stops at the first refusing column and leaves the
@@ -132,8 +132,8 @@ default is 8, and values above 8 clamp. `code_select_block_avx2` is the body, di
 `code_select_rows_avx2` over `R = 2..=8`, and `code_select_rows_twin` is its per-row definition.
 At 1,827 positions the 1.09× over eight same-binary pairs and 1.12× over all fifteen is
 `measured` on the 0.6B cold projection sum: `bench/cpu/1795518973-nq-blocking.md` runs
-`examples/prefix_solve.rs` and gates the reader's equality with
-`cargo test --lib --locked engine::kern::nq`. The default moves 4 → 8 on the paired box screen in
+`nous/examples/prefix_solve.rs` and gates the reader's equality with
+`cargo test -p nous --lib --locked engine::kern::nq`. The default moves 4 → 8 on the paired box screen in
 `bench/cpu/1795557505-nq-two-column.md` (mean 1.124× over three alternating pairs), where 8 is the
 only block with no remainder row on the production shapes; the laptop confirmation of that default
 is open.
@@ -231,19 +231,19 @@ route mix-up would leave it. On the production shapes the measured deviation is 
 
 | claim | grade | gate |
 |---|---|---|
-| the AVX2 selector equals its scalar twin | tested | `cargo test --lib --locked nq::tests` |
-| the q8 projection stays within `1/32` of the exact reader on the fixture | tested | `cargo test --lib --locked nq::tests` |
-| a sign flip of one factor moves the output | tested | `cargo test --lib --locked nq::tests` |
-| the staged product equals the sequential product | tested | `cargo test --lib --locked nq::tests` |
-| the pooled entries equal the per-column entries at `k = 1..256` | tested | `cargo test --lib --locked nq::tests` |
-| the blocked selector equals the per-row source at every block `0, 1…8, 13` | tested | `cargo test --lib --locked nq::tests` |
-| the equal-scale run fold equals the same per-row source at 32-block runs, a 19-block final run, a one-block remainder and a shorter length | tested | `cargo test --lib --locked nq::tests` |
-| the 32-row and 64-row repacked nibble-LUT kernels equal the per-row source across grouped and ungrouped scales, odd block counts and both exponent bases | tested | `cargo test --lib --locked nq::tests` |
-| the fused zero-allocation Q8 prologue equals the unfused pre-scale, quantizer and LUT builder bit for bit across ragged lengths, zero groups and overflow | tested | `cargo test --lib --locked nq::tests` |
-| shared-`V` `[q, k, v]` and fused single-column Q8 FFN equal their separate projections bit for bit | tested | `cargo test --lib --locked nq::tests` |
-| a packed prefill equals the per-column prefill, logits word for word | tested | `cargo test --lib --locked step::prefill_tests` |
-| the pack's stored bits equal the section payload | tested | `cargo test --lib --locked format::nq` |
-| a version-4 member binds to its layer's `q` and the shared block is stored once | tested | `cargo test --lib --locked format::nq` |
+| the AVX2 selector equals its scalar twin | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the q8 projection stays within `1/32` of the exact reader on the fixture | tested | `cargo test -p nous --lib --locked nq::tests` |
+| a sign flip of one factor moves the output | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the staged product equals the sequential product | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the pooled entries equal the per-column entries at `k = 1..256` | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the blocked selector equals the per-row source at every block `0, 1…8, 13` | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the equal-scale run fold equals the same per-row source at 32-block runs, a 19-block final run, a one-block remainder and a shorter length | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the 32-row and 64-row repacked nibble-LUT kernels equal the per-row source across grouped and ungrouped scales, odd block counts and both exponent bases | tested | `cargo test -p nous --lib --locked nq::tests` |
+| the fused zero-allocation Q8 prologue equals the unfused pre-scale, quantizer and LUT builder bit for bit across ragged lengths, zero groups and overflow | tested | `cargo test -p nous --lib --locked nq::tests` |
+| shared-`V` `[q, k, v]` and fused single-column Q8 FFN equal their separate projections bit for bit | tested | `cargo test -p nous --lib --locked nq::tests` |
+| a packed prefill equals the per-column prefill, logits word for word | tested | `cargo test -p nous --lib --locked step::prefill_tests` |
+| the pack's stored bits equal the section payload | tested | `cargo test -p nous --lib --locked format::nq` |
+| a version-4 member binds to its layer's `q` and the shared block is stored once | tested | `cargo test -p nous --lib --locked format::nq` |
 
 The extraction does not include `code_select_avx2` or any AVX2 body: Aeneas does not model
 `core::arch`, so an intrinsic body is `tested` against its safe twin and never `proved`. The

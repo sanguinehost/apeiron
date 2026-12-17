@@ -13,7 +13,7 @@ open Aeneas Aeneas.Std Result
 /-!
 # Serving kernel group `kern.matmat` (part 4): the `fast_bound_ok` driver
 
-`src/engine/kern/matmat.rs:451-470` (`fast_bound_ok`) folds `|q.scales|` to the running maximum
+`nous/src/engine/kern/matmat.rs:451-470` (`fast_bound_ok`) folds `|q.scales|` to the running maximum
 (refined in `Serve/Matmat3.lean`) and then runs two saturating bound tests on the `i128` scale
 `top` and the column count `n_in`.
 

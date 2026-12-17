@@ -2,7 +2,7 @@
 """Pool two PPL arms' windows into one estimate, and print the per-window ratios.
 
 Wikitext-2 perplexity is a mean over scored positions, so the estimate over several ctx-sized windows
-is `exp(Σ_i nll_i · n_i / Σ_i n_i)`, not a mean of the windows' PPLs. `examples/ppl` prints one
+is `exp(Σ_i nll_i · n_i / Σ_i n_i)`, not a mean of the windows' PPLs. `nous/examples/ppl` prints one
 `ppl <value> … mean nll <value> … in <s> s` line per window with equal counts (1,023 at the
 `--second-half` protocol), so pooling is the mean of the printed per-window `mean nll` values,
 weighted by the counts when they differ.
