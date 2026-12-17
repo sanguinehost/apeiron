@@ -90,6 +90,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut token_gate_flag = false;
     let mut low_rank_flag = false;
     let mut low_probe = false;
+    let mut low_ns = NsMode::Off;
+    let mut tune_only = false;
     let mut long_head_flag = false;
     let mut long_candidates_n = 16usize;
     let mut low_d = 32usize;
@@ -101,6 +103,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut soft_probe = false;
     let mut count_softmax_flag = false;
     let mut rerank_probe_n = 0usize;
+    let mut rerank_mass_n = 0usize;
+    let mut rerank_fit_n = 0usize;
     let mut pool_probe_n = 0usize;
     let mut pool_tune_n = 512usize;
     let mut pool_ridge = 1.0f64;
@@ -301,6 +305,19 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--token-gate" => token_gate_flag = true,
             "--low-rank" => low_rank_flag = true,
             "--low-probe" => low_probe = true,
+            "--low-ns" => {
+                low_ns = match value()?.as_str() {
+                    "off" => NsMode::Off,
+                    "gauge" => NsMode::Gauge,
+                    "project" => NsMode::Project,
+                    other => {
+                        return Err(
+                            format!("--low-ns must be off, gauge or project, not {other}").into(),
+                        );
+                    }
+                };
+            }
+            "--tune-only" => tune_only = true,
             "--long-head" => long_head_flag = true,
             "--long-candidates" => long_candidates_n = value()?.parse()?,
             "--low-d" => low_d = value()?.parse()?,
@@ -312,6 +329,8 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--count-softmax" => count_softmax_flag = true,
             "--soft-probe" => soft_probe = true,
             "--rerank-probe" => rerank_probe_n = value()?.parse()?,
+            "--rerank-mass" => rerank_mass_n = value()?.parse()?,
+            "--rerank-fit" => rerank_fit_n = value()?.parse()?,
             "--pool-probe" => pool_probe_n = value()?.parse()?,
             "--pool-tune" => pool_tune_n = value()?.parse()?,
             "--pool-ridge" => pool_ridge = value()?.parse()?,
@@ -534,6 +553,12 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     if pool_probe_n > 0 && rerank_probe_n > 0 {
         return Err("--pool-probe and --rerank-probe are separate steps; run one at a time".into());
     }
+    if rerank_mass_n > 0 && (pool_probe_n > 0 || rerank_probe_n > 0) {
+        return Err("--rerank-mass is a separate step; run it alone".into());
+    }
+    if rerank_fit_n > 0 && (pool_probe_n > 0 || rerank_probe_n > 0 || rerank_mass_n > 0) {
+        return Err("--rerank-fit is a separate step; run it alone".into());
+    }
     if pool_tune_n == 0 {
         return Err("--pool-tune must be positive".into());
     }
@@ -656,6 +681,9 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if low_probe && !low_rank_flag {
         return Err("--low-probe needs --low-rank".into());
+    }
+    if low_ns != NsMode::Off && !low_rank_flag {
+        return Err("--low-ns needs --low-rank".into());
     }
     if long_candidates_n == 0 {
         return Err("--long-candidates must be positive".into());
@@ -1352,6 +1380,7 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
         val_ranges: &val_ranges,
         low_rank_flag,
         low_probe,
+        low_ns,
         low_d,
         low_iters,
         low_cells,
@@ -1542,6 +1571,69 @@ pub(crate) fn convex(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+    }
+    if tune_only {
+        // The tune half is the screen for a read whose full-row normalizer makes the score pass
+        // expensive: the EM weight and the tuned bits are printed above, and the caller decides
+        // whether the read earns a score run.
+        return Ok(());
+    }
+    if rerank_mass_n > 0 {
+        // The Step-0 number the first probe did not measure: the twelve-expert base's mass on the
+        // buildable cut, with the fitted EM weights and the document experts the cut shares.
+        rerank_mass(
+            &kn,
+            &val,
+            &score_ranges,
+            &decay,
+            &patterns,
+            alpha,
+            doc_discount,
+            depth_experts,
+            &bucket_weights,
+            experts,
+            rerank_mass_n,
+            threads,
+        )?;
+        return Ok(());
+    }
+    if rerank_fit_n > 0 {
+        // The product-form reranker: the base outside the cut, a ratio of cut-mean one inside.
+        // Fitted on the tune half and scored on the score half, so the delta is held out.
+        rerank_fit(
+            &kn,
+            factors.low_rank.as_ref(),
+            &val,
+            &tune_ranges,
+            &score_ranges,
+            &decay,
+            &patterns,
+            alpha,
+            doc_discount,
+            depth_experts,
+            &bucket_weights,
+            experts,
+            rerank_fit_n,
+            {
+                // The sentinel `u32::MAX` marks a document boundary and is never scored, so it is
+                // excluded from the bytes-per-token rate. The rest is the corpus rate the control
+                // divides by (`score.bytes / score.tokens`).
+                let mut bytes = 0u64;
+                let mut count = 0u64;
+                for &token in &val {
+                    if token != u32::MAX {
+                        bytes += u64::from(meta.len[token as usize]);
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    return Err("the val stream has no tokens".into());
+                }
+                bytes as f64 / count as f64
+            },
+            threads,
+        )?;
+        return Ok(());
     }
     let score = convex_pass(
         &kn,
