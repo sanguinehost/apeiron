@@ -1,8 +1,8 @@
 # Formats
 
-`apeiron::format` reads three things. Every reader returns `Result` and does not panic on file
+`nous::format` reads three things. Every reader returns `Result` and does not panic on file
 data. The GGUF reader and `Engine::open` are the crate's untrusted-input surface, and both are
-fuzzed (`fuzz/`).
+fuzzed (`nous/fuzz/`).
 
 | module | reads |
 |---|---|
@@ -46,8 +46,8 @@ unit `2^-32`. `f16_to_fixed` decodes it with shifts and adds. The affine `Q4_K` 
 rounding at load.
 
 ```rust
-extern crate apeiron;
-use apeiron::engine::f16_to_fixed;
+extern crate nous;
+use nous::engine::f16_to_fixed;
 
 assert_eq!(f16_to_fixed(0x3C00).unwrap(), 1i64 << 32); // 1.0
 assert_eq!(f16_to_fixed(0xBC00).unwrap(), -(1i64 << 32)); // -1.0

@@ -1,6 +1,6 @@
 /-
   `Serve/Ffn3.lean` — reference semantics for the Q8-activation quantiser of
-  `src/engine/chart/mod.rs` (`chart.quant_act`) and the wrappers that consume it
+  `nous/src/engine/chart/mod.rs` (`chart.quant_act`) and the wrappers that consume it
   (`chart.ffn.quantize`, `chart.ffn.swiglu_cols`), plus the closed-cone restatement of
   `chart.ffn.swiglu_one`'s value claim.
 
@@ -79,7 +79,7 @@ lemma ffn3_getD_getElem (xs : List Std.I64) (i : Nat) (h : i < xs.length) :
 
 /-! ## §1 · `chart.quant_act_grouped_loop0_loop0`: the absmax loop
 
-`src/engine/chart/mod.rs:261-267`. The Rust body keeps the running maximum of `|x[base + lane]|`
+`nous/src/engine/chart/mod.rs:261-267`. The Rust body keeps the running maximum of `|x[base + lane]|`
 over `lane < take`:
 
 ```
@@ -277,7 +277,7 @@ example : ffn3AbsMaxRef [(3#i64), (-5)#i64] 0 0 = 0 := ffn3AbsMaxRef_zero _ _
 
 /-! ## §2 · `kern.pow2.act_scale`: the least covering power of two
 
-`src/engine/kern/pow2.rs:22`. The Rust body:
+`nous/src/engine/kern/pow2.rs:22`. The Rust body:
 
 ```
 if absmax == 0 { Some 0 }
@@ -502,7 +502,7 @@ example : kern.pow2.act_scale (0#u64) = ok (some 0#u64) := word_act_scale_zero
 
 /-! ## §3 · `chart.quant_act`: one lane of the code loop
 
-`src/engine/chart/mod.rs:287` (`chart.quant_act_grouped_loop0_loop1_loop0.body`) reads `x[base + lane]`, computes the
+`nous/src/engine/chart/mod.rs:287` (`chart.quant_act_grouped_loop0_loop1_loop0.body`) reads `x[base + lane]`, computes the
 lane's code from the `chart.act_quot_rem` pair and the power-of-two scale `s`, pushes it and advances
 the counter, or stops. The reference below states what one lane contributes, and the two stopping
 arms of the extracted body are proved. **Residual — the turn arm and the composition.** The turn (the
@@ -600,7 +600,7 @@ example : (ffn3LaneCodeRef (-300) 4 75 0).2.natAbs ≤ 127 ∧
 
 /-! ## §4 · `chart.ffn.quantize`: the `ok_or` wrapper
 
-`src/engine/chart/ffn.rs:236`. `quantize` delegates to the pooled dispatch
+`nous/src/engine/chart/ffn.rs:236`. `quantize` delegates to the pooled dispatch
 `chart.ffn.quant_act_pooled` (the block loop `chart.quant_act` of §1–§3 and its pool fan-out) and
 lifts its `Option` into the `Result`: `Ok q` on `some q`, and the `Dequant FixedOverflow` refusal on
 `none`. The pooled dispatch is the boundary here; its body is not restated, and the theorem consumes
@@ -633,7 +633,7 @@ example (x : Slice Std.I64) (h : chart.ffn.quant_act_pooled x = ok none) :
 
 /-! ## §5 · `chart.ffn.swiglu_cols_carrier`: the geometry refusals
 
-`src/engine/chart/ffn.rs:493`. `swiglu_cols_carrier` first requires the `up` and `out` column
+`nous/src/engine/chart/ffn.rs:493`. `swiglu_cols_carrier` first requires the `up` and `out` column
 buffers to have one entry per `gate` column; each mismatch returns
 `Err FfnError.BadGeometry` with `out` unchanged, before any column is written. The two theorems
 state the two refusal conditions; the positive path is the per-column loop over `mixer.Carrier`,
@@ -697,7 +697,7 @@ example (v : alloc.vec.Vec Std.I64) (out : Slice (alloc.vec.Vec Std.I64))
 
 /-! ## §6 · `chart.ffn.swiglu_one`: the value claim with the conversion discharged
 
-`src/engine/chart/ffn.rs:246`. `Serve/Ffn2.lean`'s `word_swiglu_one_ok` proves the same value claim
+`nous/src/engine/chart/ffn.rs:246`. `Serve/Ffn2.lean`'s `word_swiglu_one_ok` proves the same value claim
 but takes the `i128 → i64` step as the hypothesis `htry`. The Aeneas model defines
 `I64.Insts.CoreConvertTryFromI128TryFromIntError.try_from` (`target/aeneas-model/lean/Aeneas/Std/
 Scalar/CoreConvertNum.lean:882`) as `if I64.min ≤ x.val ∧ x.val ≤ I64.max then ok (Ok ⟨ofInt 64

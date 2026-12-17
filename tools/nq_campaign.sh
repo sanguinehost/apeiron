@@ -6,12 +6,12 @@
 # The stages are the ignored tests that own them; this driver only orders them, passes the
 # calibration paths and refuses a wall the host cannot pay:
 #
-#   calib_diag_write   the mean input Gram diagonal per linear  (`tests/learn_calib.rs`)
-#   calib_onorm_write  the mean squared output gradient per linear (`tests/learn_calib.rs`)
-#   nq_dump_write      calib_ids.i32, ranks.json, perm.json, stats/ (`tests/learn_calib.rs`)
-#   block_loop         nonfact tune, ADMM, fact tune, finalize, per block (`tests/learn_block_tune.rs`)
-#   kd_fit             eight model-KD epochs, then the pack (`tests/learn_kd.rs`)
-#   ppl                the served pack on one token stream (`examples/ppl.rs`)
+#   calib_diag_write   the mean input Gram diagonal per linear  (`nous/tests/learn_calib.rs`)
+#   calib_onorm_write  the mean squared output gradient per linear (`nous/tests/learn_calib.rs`)
+#   nq_dump_write      calib_ids.i32, ranks.json, perm.json, stats/ (`nous/tests/learn_calib.rs`)
+#   block_loop         nonfact tune, ADMM, fact tune, finalize, per block (`nous/tests/learn_block_tune.rs`)
+#   kd_fit             eight model-KD epochs, then the pack (`nous/tests/learn_kd.rs`)
+#   ppl                the served pack on one token stream (`nous/examples/ppl.rs`)
 #
 # The block loop and the KD stage need a Vulkan device with cooperative matrices; the ADMM inside
 # the block loop is `learn::nanoquant::step`, which is the same bits on the device and on the CPU.
@@ -131,10 +131,10 @@ run_test() {
   local test=$1 name=$2; shift 2
   echo "== $name"
   if [[ -x $guard ]]; then
-    env "$@" "$guard" run -- cargo test --release --locked --features gpu --test "$test" -- \
+    env "$@" "$guard" run -- cargo test --release --locked -p nous --features gpu --test "$test" -- \
       --ignored --exact "$name" --nocapture
   else
-    env "$@" cargo test --release --locked --features gpu --test "$test" -- \
+    env "$@" cargo test --release --locked -p nous --features gpu --test "$test" -- \
       --ignored --exact "$name" --nocapture
   fi
 }

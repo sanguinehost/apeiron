@@ -2,7 +2,7 @@
 # The GPU correctness gate. Runs every device test that scores a kernel against an oracle, on a host
 # that has a Vulkan device, and fails if any of them diverges.
 #
-# Why this file exists: `tests/gpu_prefill_match.rs` scores prefill against the CPU exact engine but
+# Why this file exists: `nous/tests/gpu_prefill_match.rs` scores prefill against the CPU exact engine but
 # it is `#[ignore]`d, and no gate, script or CI job ever invoked it, so an unmeasured engine looked
 # green. A correctness test nobody runs is not a correctness test. This is the one command that runs
 # them, and it is the command a receipt for a GPU change quotes.
@@ -44,7 +44,7 @@ if [ -n "$MODEL" ]; then
 fi
 
 echo "== build"
-cargo build --release --locked --features gpu --tests || exit 1
+cargo build --release --locked -p nous --features gpu --tests || exit 1
 
 # Every test that compares a device kernel with a CPU oracle. Add a test here when you add one; the
 # list is explicit so a new device test cannot be silently unrouted.
@@ -59,7 +59,7 @@ TESTS=(
 
 fail=0
 for t in "${TESTS[@]}"; do
-  if [ ! -f "tests/$t.rs" ]; then
+  if [ ! -f "nous/tests/$t.rs" ]; then
     echo "-- $t: no such test file (skipped)"
     continue
   fi
@@ -67,7 +67,7 @@ for t in "${TESTS[@]}"; do
   # `--ignored` runs the device tests that are gated out of the default suite; a test that is not
   # ignored still runs. `SKIP` counts as a pass only when the reason is "no device" or "no model",
   # and the gate says so rather than hiding it.
-  out=$(cargo test --release --locked --features gpu --test "$t" -- --include-ignored --nocapture 2>&1)
+  out=$(cargo test --release --locked -p nous --features gpu --test "$t" -- --include-ignored --nocapture 2>&1)
   rc=$?
   echo "$out" | grep -E "test result|SKIP|panicked|assertion|MISMATCH|diverges" | sed 's/^/   /'
   if [ $rc -ne 0 ]; then

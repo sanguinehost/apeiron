@@ -1,6 +1,6 @@
 /-
   `Serve/Ffn2.lean` — reference semantics for the integer arithmetic kernels of the Q8-activation
-  FFN path (`chart`, `src/engine/chart/`). Companion of `Serve/Ffn.lean` (the layout kernels
+  FFN path (`chart`, `nous/src/engine/chart/`). Companion of `Serve/Ffn.lean` (the layout kernels
   `copy_i64_at`/`copy_i8_at`), which is not imported here (it is on no build path of this package).
 
   Group coverage here:
@@ -56,7 +56,7 @@ open Aeneas Aeneas.Std Result ControlFlow Error
 
 /-! ## §1 · `chart.act_quot_rem`: power-of-two quotient and remainder
 
-`src/engine/chart/mod.rs:219`. The Rust body:
+`nous/src/engine/chart/mod.rs:219`. The Rust body:
 
 ```
 if pow2 { (m >> shift, m & mask) }
@@ -180,7 +180,7 @@ example : ∃ q r : U64,
 
 /-! ## §2 · `chart.ffn.proj_split`: the projection split
 
-`src/engine/chart/ffn.rs:883`. On the chart prep the split is
+`nous/src/engine/chart/ffn.rs:883`. On the chart prep the split is
 `t = min (max actual (2·width)) (max n_out 1)`, `per = ⌈n_out / t⌉`, and `tasks = ⌈n_out / per⌉`
 (or `1` when `per = 0`); the `Delegate` arm panics. The reference is the same integer expression
 over `Nat`. -/
@@ -531,7 +531,7 @@ example :
 
 /-! ## §3 · `chart.ffn.swiglu_one`: `round(silu(gate)·up / 2^32)`
 
-`src/engine/chart/ffn.rs:246`. The body is `silu_fixed(gate)?`, then the checked `i128` product
+`nous/src/engine/chart/ffn.rs:246`. The body is `silu_fixed(gate)?`, then the checked `i128` product
 `i128::from(s) * i128::from(up)`, then `value::round_shift_32`, then `i64::try_from` mapped to
 `FfnError::Overflow`. The reference value is `roundShift32 (s · up)` (the `round_shift_32` of
 `Numeric/Engine/Rope.lean`). The `i64::try_from` step is the unmodeled external: the headline is

@@ -8,7 +8,7 @@ make one constraint visible: **the model runs here, and the data does not leave*
 | | |
 |---|---|
 | live model | Qwen2.5-0.5B-Instruct, Q4_K_M, 491,400,032 B, CPU only |
-| path | `serve/` listener on `127.0.0.1:8080`, greedy decode, no network |
+| path | `nous/serve/` listener on `127.0.0.1:8080`, greedy decode, no network |
 | power profile | `performance`, quiet box: 0.29–0.42 s to first token, 35–41 tok/s; earlier session under load: 0.46–0.60 s, 27.5–32.2 tok/s |
 | power profile | `power-saver`: 1.8–1.9 s to first token, 10.0–10.3 tok/s |
 | end-to-end | performance 0.8–0.9 s for 18 tokens, 1.5 s for 50; loaded session 1.0–1.3 s; power-saver 3.6 s |

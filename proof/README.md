@@ -109,7 +109,7 @@ word equality.
 
 ### Count histogram extraction
 
-`token_extract/lib.rs` includes the real `src/token_kn.rs` and calls the real
+`token_extract/lib.rs` includes the real `nous/src/token_kn.rs` and calls the real
 `ContextStat::increment` and `TokenKn::read_exact_count_at`. `TokenKn.lean` is the generated body;
 `TokenKnRefine.lean` proves `increment_spec` and the exact-read specs over it, and
 `proof/corpus/Count/TokenKn.lean` bridges `increment_spec` to
@@ -682,8 +682,8 @@ pinned at 11.5 GB. The cap must exceed the 13.7 GB peak.
 
 Current state of the gate at `6c724104`: both runs exit 1 on
 `stale: ApeironWord.lean does not match regeneration from current source` (415 diff hunks). The
-committed file predates the extracted-source changes in `src/engine/kern/gemm.rs` (`9b290304`) and
-`src/engine/kern/limb.rs` (`c5dcb0b0`): 37 trailing-blank lines, shifted `Source:` spans, and the
+committed file predates the extracted-source changes in `nous/src/engine/kern/gemm.rs` (`9b290304`) and
+`nous/src/engine/kern/limb.rs` (`c5dcb0b0`): 37 trailing-blank lines, shifted `Source:` spans, and the
 `kern::limb::Prepared::syrk` loop decomposition differ. Regenerating `ApeironWord.lean` and
 re-elaborating `proof/corpus` is a separate task; the budget is not what holds the gate red.
 

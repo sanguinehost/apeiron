@@ -6,7 +6,7 @@ apeiron's deployment target is a 7B-class model on the 6.6 GiB laptop, running l
 - a **200,000-token** context whose state is at most **1 GiB**, with the classic f16 KV cache
   replaced;
 - at least **2 GiB** of `MemAvailable` left for four or five coding-agent sessions;
-- served through `serve/` into `../intent`, replacing DeepSeek usage to a reported share;
+- served through `nous/serve/` into `../intent`, replacing DeepSeek usage to a reported share;
 - the quantiser, the context method and the Vulkan/SPIR-V kernels open source, with the kernels
   formally verified through Aeneas and Lean.
 
@@ -46,10 +46,10 @@ A criterion is closed only by the named evidence. A narrower result does not clo
    at 2k, 32k, 128k and 200k.
 3. Serve long context from two tiers: the bounded hot `KvState` ring plus sealed cold block rows
    gathered by selection, with a 512 MB block cache. The design is settled; the record format
-   (`src/engine/step/cold_store.rs`) exists but is not wired into the step path (PLAN S5). ColdKV's
+   (`nous/src/engine/step/cold_store.rs`) exists but is not wired into the step path (PLAN S5). ColdKV's
    full-KV cold store alone does not fit 200k; the 8B f16 KV is about 28.8 GB and Qwen2.5-7B f16 KV
    is about 11.5 GB, so the cold tier is quantised and bounded.
-4. Serve through `serve/`, wire `../intent`, and run the 20-task suite.
+4. Serve through `nous/serve/`, wire `../intent`, and run the 20-task suite.
 5. Write the kernel source once for both SPIR-V and Aeneas/Charon, prove refinement, and run the
    GPU/CPU agreement and mutation tests.
 6. Close the gates, write the receipts, verify a clean clone and publish under Apache-2.0.
@@ -65,4 +65,4 @@ one projection's speedup is an artifact. It does not close the goal.
 The proof covers the kernel source, not rustc, LLVM, the kernel ABI, the Vulkan driver or the GPU.
 Training a new base model is out of scope. A full 200k-token prefill at interactive speed is not
 claimed unless it is measured; the interactive bar is decode at 200k and a 1k incremental turn.
-`src/` and `examples/` open no socket; `serve/` is the only listener.
+`src/`, `nous/src/`, `examples/` and `nous/examples/` open no socket; `nous/serve/` is the only listener.

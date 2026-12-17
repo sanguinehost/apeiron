@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate proof/TokenKn.lean from the real src/token_kn.rs.
+# Regenerate proof/TokenKn.lean from the real nous/src/token_kn.rs.
 #
 #   proof/token_extract/extract.sh
 #
@@ -46,7 +46,7 @@ export CHARON_MIRI_SYSROOT CHARON_MIRI_SYSROOTS MIRI_SYSROOT
 export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$CHARON_TOOLCHAIN}
 
 # `Source:` annotations are relative to the working directory. The extraction crate is the working
-# directory, so the committed body records `../../src/token_kn.rs`, not a repo-root path.
+# directory, so the committed body records `../../nous/src/token_kn.rs`, not a repo-root path.
 cd "$HERE"
 
 rm -f "$HERE/TokenKn.llbc"

@@ -15,7 +15,7 @@ open Aeneas Aeneas.Std Result ControlFlow
 /-!
 # Serving kernel group `kern.matmat` (part 9): the outer `row_accs` block loop
 
-`src/engine/kern/matmat.rs:494-523` is `row_accs_loop0`, the loop that walks the output blocks
+`nous/src/engine/kern/matmat.rs:494-523` is `row_accs_loop0`, the loop that walks the output blocks
 `blk ∈ [0, geom.blocks)`. For each block it reads `d ← dequant.f16_to_fixed` of the two `f16`
 header bytes, reads `dots ← q8_0_block_kdots`, accumulates into the `i128` totals with the inner
 `row_accs_loop0_loop0`, and advances to the next block; a block whose inner loop bails stops the

@@ -1,9 +1,9 @@
 # Code owners (CONTRIBUTING.md, "Enforcement"). Each security surface has its own entry, so a
 # subsystem maintainer can be named on one path without rights elsewhere. Later lines win.
 *                   @paperboygold
-/src/format/        @paperboygold
-/src/engine/        @paperboygold
-/src/gpu/           @paperboygold
+/nous/src/format/        @paperboygold
+/nous/src/engine/        @paperboygold
+/nous/src/gpu/           @paperboygold
 /src/map/           @paperboygold
 /src/crypto/        @paperboygold
 /proof/             @paperboygold

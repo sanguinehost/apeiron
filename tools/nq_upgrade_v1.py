@@ -9,7 +9,7 @@ version-1 section this tool has seen carries no salient term and no residual, so
 verbatim. It is an exact upgrade, not a refit: the served matrix of an upgraded section equals the
 version-1 section's own reconstruction.
 
-The scale words are bfloat16, the encoding `src/format/nq.rs` decodes (`bf16_to_fixed`) and
+The scale words are bfloat16, the encoding `nous/src/format/nq.rs` decodes (`bf16_to_fixed`) and
 `tools/nq_pack_factors.py` writes. This was checked on the 0.6B pack: decoding them as float16 gives
 a 1.4e3 relative error against the served dense, decoding them as bfloat16 gives 0.
 

@@ -104,8 +104,8 @@ prompt ── tokenize ── arena
                         mixture ── sample or score ── output
 ```
 
-The base is the interpolated Kneser-Ney table in `src/token_kn.rs`. The document and decay caches are
-the existing `src/doc_cache.rs` experts. The chat expert is a second count table fitted on the
+The base is the interpolated Kneser-Ney table in `nous/src/token_kn.rs`. The document and decay caches are
+the existing `nous/src/doc_cache.rs` experts. The chat expert is a second count table fitted on the
 conversation split, mixed with the base by weights tuned on held-out chat, not by a hand-set rule.
 The grounded reads (`TurnTable`, `RelationIndex`, session slots) remain available behind flags; they
 do not run in `write` mode unless the prompt asks for a fact.
@@ -285,7 +285,7 @@ part the table can carry. A dense fallback is out of scope.
 
 ## 8. Relationship to the other plans
 
-`PLAN.md` is the dense NanoQuant track: Qwen3 packs, int8 KV, the cold store, `serve/`. It is a
+`PLAN.md` is the dense NanoQuant track: Qwen3 packs, int8 KV, the cold store, `nous/serve/`. It is a
 different model family and is not a dependency of this document. NanoQuant factorizes dense
 weights; the count table has no dense weight to factor.
 
@@ -303,12 +303,12 @@ Those numbers are evidence about exact reads, not about prose. They do not gate 
 
 | path | role |
 |---|---|
-| `examples/token_bank.rs` | fit, mixture, generation, grounded reads |
-| `src/token_kn.rs` | KN table, discounts, reads |
-| `src/doc_cache.rs` | document and decay experts |
-| `src/session.rs` | session slots and rollback |
-| `examples/bench_items.rs` | count-model scorer for lm-eval-format items |
-| `examples/bench_bpb.rs` | held-out bits-per-byte scorer |
+| `nous/examples/token_bank/` | fit, mixture, generation, grounded reads |
+| `nous/src/token_kn.rs` | KN table, discounts, reads |
+| `nous/src/doc_cache.rs` | document and decay experts |
+| `nous/src/session.rs` | session slots and rollback |
+| `nous/examples/bench_items.rs` | count-model scorer for lm-eval-format items |
+| `nous/examples/bench_bpb.rs` | held-out bits-per-byte scorer |
 | `bench/tools/chat_inventory.py` | chat extraction, split, live check |
 | `bench/tools/chat_text.py` | NUL-delimited chat and aux renderer |
 | `bench/tools/items_to_tsv.py` | JSONL item adapter |
@@ -326,16 +326,16 @@ python3 bench/tools/chat_inventory.py --out bench/data/chat \
 python3 bench/tools/chat_text.py --dir bench/data/chat --aux
 
 # W1: score held-out chat in bits per UTF-8 byte.
-cargo run --release --locked --example bench_bpb -- \
+cargo run -p nous --release --locked --example bench_bpb -- \
   --fit <train.tok> --val <val.tok> --tokenizer <tokenizer.json> --kn 4 --threads 8
 
 # W1 samples: fixed seed, one temperature, writing mode.
-cargo run --release --locked --example token_bank -- convex \
+cargo run -p nous --release --locked --example token_bank -- convex \
   --fit <train.tok> --val <val.tok> --tokenizer <tokenizer.json> \
   --prompt "<held-out prompt>" --gen 128 --temp 0.7 --seed 1 --attempts 2 --no-abstain
 
 # W3: score lm-eval-format items with the count table.
-cargo run --release --locked --example bench_items -- \
+cargo run -p nous --release --locked --example bench_items -- \
   --fit <train.tok> --tokenizer <tokenizer.json> \
   --items bench/mmlu/mmlu-200.tsv --out bench/mmlu/results-200.jsonl
 ```

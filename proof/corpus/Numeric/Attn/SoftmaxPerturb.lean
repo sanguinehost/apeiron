@@ -2,7 +2,7 @@
 Softmax perturbation and the attention stage composition.
 
 `Numeric.Engine.Attn` states the end-to-end target `attn_head_refines` of the extracted
-`word_attn_head` (`src/engine/attn.rs:432-572`). This module proves
+`word_attn_head` (`nous/src/engine/attn.rs:432-572`). This module proves
 the real composition of the score, softmax, weight and output stages against the dense softmax
 reference `denseAttnReal`, and states the corrected target. The refutation of `attn_head_refines`
 as stated was removed against the live extraction; see "Statements dropped and restated" below.
@@ -70,14 +70,14 @@ Removed, with the arithmetic they carried kept:
   — the blocker `Numeric.EngineAttnRefinement`'s header already records. No statement here depends
   on the removed declarations. The refutation of `attn_head_refines` remains open at `anchor`; its
   argument (`attn_domain` admits `pos ≥ occupied[layer]`, where the body returns
-  `Err PositionOutOfRange` by `src/engine/attn.rs:465-467`) is recorded at the definition.
+  `Err PositionOutOfRange` by `nous/src/engine/attn.rs:465-467`) is recorded at the definition.
 
 ## Trust boundary
 
 Pure real/integer mathematics over the Q32.32 denotation in `Numeric.Scale`, plus the joint
 witness `attn_domain_v2_witness`, which reaches the extracted `KvState` structure of
 `proof/ApeironWord.lean` (not the `attn_head` body: no theorem here unfolds it after the removed
-refutation). It does not cover rustc/LLVM codegen of `src/engine/attn.rs`, the kernel ABI,
+refutation). It does not cover rustc/LLVM codegen of `nous/src/engine/attn.rs`, the kernel ABI,
 GPU/SPIR-V, or the `unsafe` container.
 -/
 import Numeric.Engine.Attn
@@ -385,7 +385,7 @@ theorem attn_output_perturb (n : ℕ) (E W Vi : ℕ → ℤ) (T acc out : ℤ) (
 
 /-- The `exp_at` numerator hypothesis for one key at integer shift `sh = score - mx` and executed
 numerator `E`: the `fixed_exp` window with its proved error, or the saturation `E = 0` below
-`-16·2^32` (`src/engine/attn.rs:127-134`). -/
+`-16·2^32` (`nous/src/engine/attn.rs:127-134`). -/
 def attnNumeratorCase (sh E : ℤ) : Prop :=
   ((-16) * (2 : ℤ) ^ (32 : ℕ) ≤ sh ∧
       |(E : ℝ) / q32 - Real.exp ((sh : ℝ) / q32)| ≤ epsExp * Real.exp ((sh : ℝ) / q32) + 4 / q32) ∨
@@ -672,7 +672,7 @@ structural conjuncts hold on every reachable state (`attn_domain_v2_structural`,
 `Numeric/KvReachable.lean`); the data windows remain hypotheses on the stored values.
 
 * `attn_domain`;
-* occupancy: `pos < occupied[layer]` (`src/engine/attn.rs:465-467`);
+* occupancy: `pos < occupied[layer]` (`nous/src/engine/attn.rs:465-467`);
 * scale: `state.scale` is the `fixed_rsqrt` result of `head_dim·2^32` (`KvState::new`);
 * planes: `storage = attn.KvStorage.Q32 k v` with `k[layer] = kplane`, `v[layer] = vplane`, each
   `n_head_kv·cap·head_dim` long;

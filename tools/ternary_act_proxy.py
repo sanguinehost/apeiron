@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ternary-versus-q8 activation error on a captured stage dump.
 
-Reads the files `examples/act_dump` writes (`layer{L}-{stage}.i64`: one ASCII header line, then
+Reads the files `nous/examples/act_dump` writes (`layer{L}-{stage}.i64`: one ASCII header line, then
 `columns x width` little-endian i64 words, row-major) and compares, per 64-term block:
 
   (a) the optimal ternary quantizer: `t in {-1, 0, +1}` per term with one power-of-two scale per
@@ -9,7 +9,7 @@ Reads the files `examples/act_dump` writes (`layer{L}-{stage}.i64`: one ASCII he
       independent (`t = 0` when `2|x| < s`, else `sign(x)`), and the block cost over every
       power-of-two `s` is evaluated exactly in integer arithmetic from the sorted magnitudes:
       `cost(s) = sum_kept a^2 - 2s*sum_selected a + n_selected*s^2`.
-  (b) the engine's q8 reader (`quant_act`, `src/engine/chart/mod.rs`): one int8 code per term and
+  (b) the engine's q8 reader (`quant_act`, `nous/src/engine/chart/mod.rs`): one int8 code per term and
       one power-of-two scale per 32-term block, `S = 2^ceil(log2(ceil(absmax/127)))`,
       `code = sign(x)*floor((2|x| + S)/(2S))`, exact integer arithmetic.
   (c) the ratio of the two squared errors and the relative dot RMS error

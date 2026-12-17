@@ -2,7 +2,7 @@
 Refinement of the extracted engine sampler argmax and the attention KV-state
 constructor / append.
 
-The Rust bodies are `src/engine/sampler.rs` (`argmax_fixed`) and `src/engine/attn.rs`
+The Rust bodies are `nous/src/engine/sampler.rs` (`argmax_fixed`) and `nous/src/engine/attn.rs`
 (`KvState::with_carrier`, `KvState::append`); `i64` Q32.32 logits and Q32.32 KV planes. The public
 entry points are `apeiron_word.word_argmax_fixed`, `apeiron_word.word_kv_state_new` and
 `apeiron_word.word_kv_append`.

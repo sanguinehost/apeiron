@@ -1,12 +1,12 @@
 /-
   `Serve/Cols.lean` — refinement statements for the extracted integer kernels of
-  `src/engine/step/cols.rs` and the small pure helpers of `src/engine/step.rs`
+  `nous/src/engine/step/cols.rs` and the small pure helpers of `nous/src/engine/step.rs`
   (extraction `proof/ApeironWord.lean`, module `ApeironWord`, namespace
   `apeiron_word`).
 
   Group `step.cols.*` sits on the serving path
   `Engine::next_token_state` → `compose_final` → `compose_cols` → `layer_cols`
-  (`src/engine/step.rs:1926`, `src/engine/step/cols.rs:68`, `:225`): the residual add
+  (`nous/src/engine/step.rs:1926`, `nous/src/engine/step/cols.rs:68`, `:225`): the residual add
   (stage 11, `add_cols`/`add_assign_fixed`), the attention- and FFN-side RMSNorm with gain
   (`norm_cols`/`norm_gain`, stages 2/12/14), the QK-norm head entry point
   (`qk_norm_head`, stage 4), the config accessor `eps_fixed`, and the projection drivers
@@ -398,7 +398,7 @@ theorem word_add_assign_fixed_width_refuses (x y : Slice Std.I64) (h : Slice.len
 
 /-! ## §2 · The config accessor `step.Engine.eps_fixed`
 
-`step.Engine.eps_fixed` (`src/engine/step.rs:1338`) reads the RMS epsilon through the opaque
+`step.Engine.eps_fixed` (`nous/src/engine/step.rs:1338`) reads the RMS epsilon through the opaque
 `fp.prim.eps_q32` (an `axiom` of the extraction, `ApeironWord.lean:25264`). The two theorems state
 its behavior relative to that call's result: its `some` branch and its refusal branch. -/
 
@@ -421,7 +421,7 @@ theorem eps_fixed_refuses (self : loader.Engine)
 
 /-! ## §3 · The QK-norm head entry point `step.qk_norm_head`
 
-`step.qk_norm_head` (`src/engine/step.rs:521`) widens the optional gain to a slice with
+`step.qk_norm_head` (`nous/src/engine/step.rs:521`) widens the optional gain to a slice with
 `loader.opt_slice`, runs `loader.qk_norm_heads o dst (Slice.len dst) eps`, and branches on its
 `Result`: on `Ok ()` it rotates the head prefixes by `pos` with `step.rotate_head_prefixes`; on
 `Err e` it returns `e` with `dst1` unchanged. The two theorems state those two branches. -/
@@ -455,7 +455,7 @@ theorem qk_norm_head_refuses (gain : Option (alloc.vec.Vec Std.I64)) (dst : Slic
 
 /-! ## §4 · One column turn of `step.cols.norm_cols_loop1`
 
-`src/engine/step/cols.rs:1527-1533`. The serial branch of `norm_cols` walks the columns with a
+`nous/src/engine/step/cols.rs:1527-1533`. The serial branch of `norm_cols` walks the columns with a
 running error slot: while `err` is `none` and `c < k` it reads row `c`, runs
 `step.rms_with_gain_slice gain · eps`, and either pushes the normed vector or records the first
 refusal. The four theorems are the body's four arms (push, refuse, flag set, counter past the
@@ -537,7 +537,7 @@ theorem norm_cols_loop1_done (gain : Slice Std.I64) (xs : Slice (alloc.vec.Vec S
 
 /-! ## §5 · The RMSNorm leaf `step.rms_with_gain_slice`
 
-`step.rms_with_gain_slice` (`src/engine/step.rs:245`) refuses `BadConfig "norm gain width"` when the
+`step.rms_with_gain_slice` (`nous/src/engine/step.rs:245`) refuses `BadConfig "norm gain width"` when the
 gain and activation widths differ; otherwise it maps `norm.rms_norm_fixed x eps` through
 `Result.map_err` into `StepError.Norm` and runs the gain loop. The theorem here states the width
 law; the loop refinement belongs to `Numeric/Engine/Norm.lean` (`rms_norm_refines_proved`). -/
@@ -573,7 +573,7 @@ theorem rms_with_gain_slice_root_refuses (gain x : Slice Std.I64) (eps : Std.I64
 
 /-! ## §6 · The norm-gain lookup `step.cols.norm_gain`
 
-`step.cols.norm_gain` (`src/engine/step/cols.rs:1304`) reads the layer's norm table with
+`step.cols.norm_gain` (`nous/src/engine/step/cols.rs:1304`) reads the layer's norm table with
 `loader.DecodeVectors.norms_of`, selects part `which` with `Array::index_usize`, and returns the gain
 slice through the opaque `alloc.vec.Vec.as_slice`. Each miss returns `step.StepError.MissingTensor`
 carrying `error.TensorKey.blk layer part`. The three theorems state the `none`-table, `none`-column

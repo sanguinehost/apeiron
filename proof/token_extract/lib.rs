@@ -1,6 +1,6 @@
 //! Extraction root for the token Kneser–Ney histogram update.
 //!
-//! The real `src/token_kn.rs` and the real `src/map/hashtrinity/` count face are included by
+//! The real `nous/src/token_kn.rs` and the real `src/map/hashtrinity/` count face are included by
 //! `#[path]`. The hashtrinity module is declared at the crate root, then re-exported under the
 //! `crate::map::hashtrinity` path its own files use, exactly as `proof/extract/lib.rs` does.
 //!
@@ -11,7 +11,7 @@
 #[path = "../../src/map/hashtrinity/mod.rs"]
 pub mod hashtrinity;
 
-/// The `crate::map` parent `token_kn` names.
+/// The `apeiron::map` parent `token_kn` names.
 pub mod map {
     pub use super::hashtrinity;
 
@@ -21,7 +21,10 @@ pub mod map {
     }
 }
 
-#[path = "../../src/token_kn.rs"]
+/// Mirror of the external `apeiron` dependency name used by the extracted `nous` source.
+extern crate self as apeiron;
+
+#[path = "../../nous/src/token_kn.rs"]
 pub mod token_kn;
 
 /// Real `ContextStat::increment`: the histogram update the modified-KN read's backoff mass uses.

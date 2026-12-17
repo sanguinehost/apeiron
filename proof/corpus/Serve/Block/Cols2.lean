@@ -1,6 +1,6 @@
 /-
   `Serve/Cols2.lean` — refinement statements for the column-wise residual add of
-  `src/engine/step/cols.rs:1444` (`step.cols.add_cols_serial`, its loop `step.cols.add_cols_serial_loop` and body
+  `nous/src/engine/step/cols.rs:1444` (`step.cols.add_cols_serial`, its loop `step.cols.add_cols_serial_loop` and body
   `step.cols.add_cols_serial_loop.body`) and, below it, the column loops of the projection drivers
   (`step.cols.Engine.ffn_cols`, `step.cols.group_cols`, `step.cols.compose_cols_in`).
   Extraction: `proof/ApeironWord.lean`, module `ApeironWord`, namespace `apeiron_word`; the integer

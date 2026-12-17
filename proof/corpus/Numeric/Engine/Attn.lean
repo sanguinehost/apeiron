@@ -1,7 +1,7 @@
 /-
 Refinement of the extracted single-token attention kernel.
 
-The Rust body is `src/engine/attn.rs` (`score_at` 101-123, `exp_at` 127-134, `weight_at` 143-152,
+The Rust body is `nous/src/engine/attn.rs` (`score_at` 101-123, `exp_at` 127-134, `weight_at` 143-152,
 `value_term` 155-169, `value_component` 180-218, `KvState::new` 236-289, `KvState::append` 359-401,
 `KvState::attn_head` 432-572). The public entry point is `apeiron_word.word_attn_head`, the
 extracted wrapper over `attn.KvState.attn_head`; the extracted kernel is `proof/ApeironWord.lean`,
@@ -57,7 +57,7 @@ this module does not import it and does not refine the kernel against it.
 
 ## Dominant-kernel complexity
 
-`attn_head` (`src/engine/attn.rs:432`) is `O((pos+1) · head_dim)` time in checked integer
+`attn_head` (`nous/src/engine/attn.rs:432`) is `O((pos+1) · head_dim)` time in checked integer
 multiply-adds and `fixed_exp` calls — the score stage visits each of the `pos+1` keys over
 `head_dim` coordinates (`score_at` calls `row_dot_fixed` once per key row) and the output stage
 visits `head_dim` components over `pos+1` keys — with `O(pos+1)` scratch for the scores,
@@ -88,7 +88,7 @@ Landed here:
 
 ## Statements dropped against the live extraction
 
-`src/engine/attn.rs` gates `value_component` and `value_component_loop` behind `#[cfg(test)]`
+`nous/src/engine/attn.rs` gates `value_component` and `value_component_loop` behind `#[cfg(test)]`
 (line 342), so they are not extracted and must not be extraction targets. The theorems that stated
 or used them — `value_component_unfold`, `value_component_epilogue` — are removed; the arithmetic
 they carried survives as `value_sum_toReal` and `value_component_rounding_bound`.
@@ -142,7 +142,7 @@ the definition; no theorem claims it.
 ## Trust boundary
 
 The evidence reaches the extracted kernel `proof/ApeironWord.lean` at the digest above and the
-Q32.32 denotation in `Numeric.Scale`. It does not cover rustc/LLVM codegen of `src/engine/attn.rs`,
+Q32.32 denotation in `Numeric.Scale`. It does not cover rustc/LLVM codegen of `nous/src/engine/attn.rs`,
 the kernel ABI, GPU/SPIR-V, or the `unsafe` container.
 -/
 import Numeric.Engine.Dot
@@ -175,12 +175,12 @@ lemma result_from_residual_err {T ε : Type} (e : ε) :
 /-! ## Exact integer stage specifications -/
 
 /-- The exact score of one causal key: `raw = round(Σ q·k / 2^32)` then
-`score = round(raw·scale / 2^32)` (`src/engine/attn.rs:101-123`). Both reductions are the
+`score = round(raw·scale / 2^32)` (`nous/src/engine/attn.rs:101-123`). Both reductions are the
 half-biased integer division `divRoundNearest`; no value is clamped. -/
 def attnScoreInt (dotProd scale : ℤ) : ℤ :=
   divRoundNearest (divRoundNearest dotProd ((2 : ℤ) ^ (32 : ℕ)) * scale) ((2 : ℤ) ^ (32 : ℕ))
 
-/-- The real denotation of one max-shifted softmax numerator of `src/engine/attn.rs:127-134`:
+/-- The real denotation of one max-shifted softmax numerator of `nous/src/engine/attn.rs:127-134`:
 `exp` of the Q32.32 shift, or the documented underflow saturation `0` below `-16·2^32`. -/
 def numeratorReal (shifted : ℤ) : ℝ :=
   if shifted < -16 * (2 : ℤ) ^ (32 : ℕ) then 0 else Real.exp ((shifted : ℝ) / q32)
@@ -201,7 +201,7 @@ def denseAttnReal (m : ℝ) (sc vs : List ℝ) : ℝ :=
 def toRealList (l : List ℤ) : List ℝ := l.map (fun x => (x : ℝ) / q32)
 
 /-- The row of the position-major plane of `(s, kvh)`: the `hd` values at `(s · kv + kvh) · hd`
-(`src/engine/attn.rs:86-91`). Out-of-range reads default to `0#i64`; the in-domain geometry keeps
+(`nous/src/engine/attn.rs:86-91`). Out-of-range reads default to `0#i64`; the in-domain geometry keeps
 every index inside the plane. -/
 def planeRow (plane : List I64) (kv hd : ℕ) (kvh s : ℕ) : List I64 :=
   (List.range hd).map (fun i => plane.getD ((s * kv + kvh) * hd + i) 0#i64)
@@ -541,7 +541,7 @@ theorem word_attn_head_unfold (state : attn.KvState) (layer q_head : Usize)
 
 /-- **`slots` refusal.** Past the guard chain, on `Q32` storage whose two plane reads and two GQA
 divisions are admitted, `pos + 1` overflowing the `usize` width returns `Err Overflow` exactly,
-before the score/softmax/weight/output stages (`src/engine/attn.rs`, the `slots` guard
+before the score/softmax/weight/output stages (`nous/src/engine/attn.rs`, the `slots` guard
 `core.option.Option.ok_or o attn.AttnError.Overflow` in the extracted `attn.KvState.attn_head`).
 The `group = n_head / n_head_kv` and `kvh = q_head / group` binds are `Result`-valued
 `UScalar.div` binds, not pure lifts, so a zero divisor refuses with `divisionByZero`, which is not
@@ -590,7 +590,7 @@ theorem word_attn_head_slots_overflow (state : attn.KvState) (layer q_head : Usi
 
 /-! ## Score stage: the epilogue and its bound -/
 
-/-- The `i128` product of the score epilogue (`src/engine/attn.rs:115-117`) is always admitted:
+/-- The `i128` product of the score epilogue (`nous/src/engine/attn.rs:115-117`) is always admitted:
 the product of two `i64`-range values is at most `2^126` in absolute value, inside `i128`. -/
 theorem score_epilogue_mul_fits (raw scale : I64) :
     I128.min ≤ (core.convert.num.FromI128I64.from raw).val *
@@ -641,7 +641,7 @@ theorem score_epilogue_bound (raw scale : I64) (y : I64)
 
 /-! ## Softmax stage: the pinned max-shift threshold -/
 
-/-- The max-shift saturation threshold of `exp_at` (`src/engine/attn.rs:129-133`) evaluates to
+/-- The max-shift saturation threshold of `exp_at` (`nous/src/engine/attn.rs:129-133`) evaluates to
 `-16·2^32 = -68719476736`. -/
 theorem I64_neg16_mul_ONE :
     ((-16)#i64) * (4294967296#i64) = ok ((-68719476736)#i64) := by
@@ -666,7 +666,7 @@ theorem exp_at_threshold_eq :
   exact I64_neg16_mul_ONE
 
 /-- **Underflow saturation.** With the checked shift subtracted, a shift strictly below
-`-16·2^32` returns `Ok 0` exactly (`src/engine/attn.rs:129-131`). -/
+`-16·2^32` returns `Ok 0` exactly (`nous/src/engine/attn.rs:129-131`). -/
 theorem exp_at_underflow (score mx shifted : I64)
     (hsub : I64.checked_sub score mx = some shifted)
     (h : shifted.val < (-68719476736 : ℤ)) :
@@ -686,7 +686,7 @@ theorem exp_at_underflow (score mx shifted : I64)
   rw [if_pos hlt]
 
 /-- **Window branch.** With the checked shift subtracted, a shift at or above `-16·2^32` enters
-the `fixed_exp` call (`src/engine/attn.rs:132-133`); the branch condition is the pinned
+the `fixed_exp` call (`nous/src/engine/attn.rs:132-133`); the branch condition is the pinned
 threshold, so the saturation edge is exact from below. -/
 theorem exp_at_window (score mx shifted : I64)
     (hsub : I64.checked_sub score mx = some shifted)
@@ -764,7 +764,7 @@ theorem exp_at_underflow_real (score mx shifted : I64)
 
 /-- **Weight identity.** `weight_at e total` is the half-biased division
 `divRoundNearest (e·2^32) total` narrowed to `i64`, on the admitted window
-(`src/engine/attn.rs:143-152`). -/
+(`nous/src/engine/attn.rs:143-152`). -/
 theorem weight_at_spec (e : I64) (total : I128)
     (hnum : 0 ≤ e.val) (htot : 0 < total.val)
     (hadd : e.val * ((2 : ℤ) ^ (32 : ℕ)) + total.val / 2 ≤ I128.max)
@@ -891,7 +891,7 @@ theorem weight_rounding_bound (e : I64) (total : I128) (w : I64)
 /-! ## Output stage: the value epilogue and its bound -/
 
 /- The output stage of the live kernel is `attn_head_loop2` over `state.head_dim` components;
-`attn.value_component` and `attn.value_component_loop` are `#[cfg(test)]` in `src/engine/attn.rs`
+`attn.value_component` and `attn.value_component_loop` are `#[cfg(test)]` in `nous/src/engine/attn.rs`
 and are not extracted, so no theorem in this bridge states or uses them. The arithmetic of the
 stage — the Q32.32 product sum and the single `round_shift_32` reduction — is stated below. -/
 

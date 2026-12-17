@@ -39,14 +39,14 @@ event order is strictly finer than the current one.
 
 * `DocCache`'s Rust body is not extracted: it uses `HashMap`. The order invariance of the extracted
   histogram update is `Apeiron.TokenKn.increment_swap_of_ne` in `Count/TokenKn.lean`; the cache's
-  own bag property is by construction (`src/doc_cache.rs` stores counts, not positions).
+  own bag property is by construction (`nous/src/doc_cache.rs` stores counts, not positions).
 * `TokenKn::read_exact_count_at` is extracted and `TokenKnRefine.read_exact_count_at_spec` proves
   its depth selection, threshold and fallback. The selected level's `PairTable::get` consults a
   `HashMap` when a count saturates at 255, and Aeneas does not model
   `std::collections::HashMap`; that probe and the fallback table read are hypotheses of the spec.
   `TokenKn::read_exact_view` adds the `f64` division in Rust and is not an extraction root, so
   `exactRow` is the specification of the value, not the extracted division.
-* `SuffixRead` and `PlanRead` are specifications of `examples/token_bank/suffix.rs` and
+* `SuffixRead` and `PlanRead` are specifications of `nous/examples/token_bank/suffix.rs` and
   `story.rs`; the example crate is not an extraction root, so their Rust bodies are tested against
   these theorems' shape, not extracted into them.
 * The theorems are about the conditioning state, not about the fitted weights, the tokenizer or
@@ -253,7 +253,7 @@ namespace SuffixRead
 variable {V : ℕ}
 
 /-- The read `(count + alpha * base) / (total + alpha)`: the longest match's empirical successor
-distribution smoothed by the base. This is `SuffixRead::prob` in `examples/token_bank/suffix.rs`. -/
+distribution smoothed by the base. This is `SuffixRead::prob` in `nous/examples/token_bank/suffix.rs`. -/
 def prob (r : SuffixRead V) (y : Fin V) : ℝ :=
   ((r.counts y : ℝ) + r.alpha * r.base y) / ((r.total : ℝ) + r.alpha)
 
@@ -279,7 +279,7 @@ end SuffixRead
 
 /-- One decode step's story plans: each plan's live flag, the token its cursor names, its rank
 weight, the caller's base over the alphabet and the smoothing mass. This is the state
-`StoryRead::prob` reads in `examples/token_bank/story.rs`, one entry per retrieved plan. -/
+`StoryRead::prob` reads in `nous/examples/token_bank/story.rs`, one entry per retrieved plan. -/
 structure PlanRead (V I : ℕ) where
   alive : Fin I → Bool
   next : Fin I → Fin V

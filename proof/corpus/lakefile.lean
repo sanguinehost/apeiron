@@ -90,14 +90,14 @@ lean_lib ApeironWordBridge where
     -- with `unknown module prefix 'Flux'` and that audit row was never evaluated. Registered.
     `Flux.Discrete,
     -- The block-floating limb-product error bound (`Learn/Limb.lean`): the `# Error bound` of
-    -- `src/engine/kern/limb.rs` `gemm_q32` over one 32-word block, specialized to the `Down` peaks
+    -- `nous/src/engine/kern/limb.rs` `gemm_q32` over one 32-word block, specialized to the `Down` peaks
     -- (`limb_q_error_down`, `limb_d_error_down`). The digit bounds of `split_digits` are model
     -- hypotheses there, not theorems.
     `Learn.Limb,
     -- NanoQuant port verdicts (`Learn/Quant/NanoQuant.lean`): budget, relH, KL and tune cost at l23 `down`
     -- (board row ).
     `Learn.Quant.NanoQuant,
-    -- Exact-integer `src/learn/grad/dense.rs` refinement (`Learn/Grad/DenseLinearSpec.lean` is the
+    -- Exact-integer `nous/src/learn/grad/dense.rs` refinement (`Learn/Grad/DenseLinearSpec.lean` is the
     -- independent `ℤ`/`List ℤ` model; `Learn/Grad/DenseLinear.lean` refines the extracted
     -- `linear_fwd` / `linear_bwd_input` / `linear_bwd_weight` against it; `DenseLinearWitness`
     -- shows the admissible domain and every refusal arm are inhabited; `AxiomAudit` audits them).
@@ -113,7 +113,7 @@ lean_lib ApeironWordBridge where
     -- The extracted `_loop` bodies of `learn_port.head` (`Learn/Grad/HeadLoop.lean`) against
     -- their `ℤ` prefix-sum/accumulator models, over `loop.spec_decr_nat`.
     `Learn.Grad.HeadLoop,
-    -- W1b backward-pass refinements (`src/learn/grad/dense.rs`): the extracted `learn_port.dense`
+    -- W1b backward-pass refinements (`nous/src/learn/grad/dense.rs`): the extracted `learn_port.dense`
     -- `RMSNorm`/`SwiGLU` forward and backward maps against the `ℤ` specification.
     -- `IndexLemmas` holds the two slice/vec `getD` lemmas DenseNorm uses; it was imported but
     -- on no build path (`roots` carries no `.submodules` glob), so its olean was never built.
@@ -131,7 +131,7 @@ lean_lib ApeironWordBridge where
     -- `ℤ` model (`Learn/Solve/WsyrkSpec.lean`, `Wsyrk.lean`); `WsyrkWitness.lean` inhabits the domain and each refusal arm.
     `Learn.Solve.WsyrkSpec, `Learn.Solve.Wsyrk, `Learn.Solve.WsyrkWitness,
     `AxiomAudit, `Joint.WordBridge,
-    -- The Vulkan handoff contract (`Gpu/Handoff.lean`): the pure `src/gpu/runtime.rs` handoff
+    -- The Vulkan handoff contract (`Gpu/Handoff.lean`): the pure `nous/src/gpu/runtime.rs` handoff
     -- (binding order, staged upload order, one submit, inter-dispatch barrier, scatter
     -- containment) and the four-field `VulkanContract` the driver supplies. Registered as a
     -- root because `ApeironWordBridge` has no `.submodules` glob.

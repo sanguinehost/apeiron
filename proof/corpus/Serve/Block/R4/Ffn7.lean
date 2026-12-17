@@ -1,7 +1,7 @@
 /-
   `Serve/Block/R4/Ffn7.lean` — discharges the per-lane code hypothesis `hinner` that
   `Serve/Block/R4/Ffn6.lean` (and `Serve/Block/Ffn4.lean` before it) takes as a parameter, for the
-  lane `chart.quant_act_grouped_loop0_loop1_loop0` of `src/engine/chart/mod.rs:250`.
+  lane `chart.quant_act_grouped_loop0_loop1_loop0` of `nous/src/engine/chart/mod.rs:250`.
 
   What is established:
   * `ffn7Code` is the `Ffn6` `hinner` left-hand side as a plain definition, at every

@@ -24,7 +24,7 @@ A criterion is closed only by the named evidence. A narrower result does not clo
 | **T2** | turn latency | a 1,000-token incremental turn at 200k context prefills in **≤ 60 s**; a full 200k prefill is measured and reported separately | prefill and decode timings at 2k, 32k, 128k and 200k |
 | **C1** | context state | the serving path replaces the classic f16 KV cache; context state at 200k is **≤ 1 GiB** total (hot tier, cold store and index), with an O(1) or O(log n) hot path; an O(n) cold store is allowed only inside that 1 GiB cap | allocation trace, `/proc` samples and the method's growth argument in a receipt |
 | **C2** | context quality | the replacement scores within the Q2 bar at 200k, and its output agrees with full causal attention on a named agreement test | PPL/0-shot at 200k and the agreement test |
-| **I1** | Intent integration | `../intent` drives a real coding turn through `serve/` with its full assembled prompt; no `--drop-system` shortcut in the acceptance run | Intent transcript, served request and `finish_reason` in a receipt |
+| **I1** | Intent integration | `../intent` drives a real coding turn through `nous/serve/` with its full assembled prompt; no `--drop-system` shortcut in the acceptance run | Intent transcript, served request and `finish_reason` in a receipt |
 | **I2** | DeepSeek replacement | over a 20-task coding suite, **≥ 50%** of Intent turns are served locally, task completion is **≥ 0.90×** the DeepSeek baseline, and p50/p95 latency and cost are reported | suite definition, per-task outcomes, local/DeepSeek split and cost table |
 | **V1** | Vulkan path | the 7B pack runs end-to-end through the Vulkan compute path on a named GPU; logits agree with the CPU path under a stated test | GPU/CPU agreement run, driver and device named |
 | **V2** | SPIR-V provenance | the Vulkan kernels are built from in-tree source to SPIR-V in the build; no opaque shader blob is the serving path | build command, source path and SPIR-V hash |
@@ -52,13 +52,13 @@ same measured resource.
    hash, the weight count and the exact commands.
 3. **Replace the context path.** The design is settled: a bounded hot `KvState` ring plus sealed
    cold block rows gathered by selection, with a 512 MB block cache. The record format
-   (`src/engine/step/cold_store.rs`) exists and is re-exported but is not wired into the step path;
+   (`nous/src/engine/step/cold_store.rs`) exists and is re-exported but is not wired into the step path;
    PLAN S5 is that wiring plus the file tier. Remove the classic f16 KV from the serving path and
    measure the 200k memory and speed curve. ColdKV's full-KV cold store alone does not fit 200k: the
    8B f16 KV is about 28.8 GB and Qwen2.5-7B f16 KV is about 11.5 GB, so the cold tier is quantised
    and bounded to fit the 1 GiB cap.
-4. **Serve and integrate.** Expose the pack through `serve/` (the only listener; `src/` and
-   `examples/` stay socket-free), drive it from `../intent`'s `local` provider with the full assembled
+4. **Serve and integrate.** Expose the pack through `nous/serve/` (the only listener; `src/`, `nous/src/`, `examples/` and
+   `nous/examples/` stay socket-free), drive it from `../intent`'s `local` provider with the full assembled
    prompt, and run the 20-task suite. Measure the local/DeepSeek split, completion rate, latency and
    the five-session memory headroom.
 5. **Vulkan, SPIR-V and Lean.** Write the kernel source once in a form that both compiles to SPIR-V
@@ -84,13 +84,13 @@ does not cover.
 | C2 | **open** | no replacement has been scored at 200k | the Q2 bar at 200k and the agreement test |
 | I1 | **partial** | one 25-token turn through Intent's `local` provider reached `finish_reason: stop` and Intent `outcome: complete` on the 8B v3 pack; receipt `bench/cpu/1794696786-nq8b-intent-loop.md`. The 0.6B v3 fixture now decodes at 21.42 tok/s (width 4, three runs 20.40–22.43; 9.01 at width 1) on a 482.7 MB skeleton with a `Q8_0` head plus the 53.8 MB pack, after the head left the `F16` reference reader; `bench/cpu/1794813322-q8-head-fixture.md` | the full 2,672-token assembled prompt, a real coding turn and a PPL ratio on the new head |
 | I2 | **open** | no 20-task suite and no local/DeepSeek split | the replacement bar |
-| V1 | **open** | the Vulkan path uploads GGUF payloads and does not read a NanoQuant pack. The device initializes on a rented RTX 3060 (proprietary driver 580.173.02, `vulkaninfo` lists the NVIDIA device, `Gpu::new()` selects it) once the container has `NVIDIA_DRIVER_CAPABILITIES=all` and the X/GL userspace. The 7B-shaped Q4 GEMV now submits, matches its CPU reference on every checked row and times at 336.30 GB/s (`bench/gpu/1794864414-vulkan-gemv-debug.md`); the earlier zero was the benchmark reading its output before submitting, and the remaining error was its activation pack, so no `src/gpu` change was needed. No 7B pack runs end to end and no logits-vs-CPU run exists. A CUDA probe of the same 1-bit carrier reads 539.5 GB/s, a 540.5 tok/s ceiling for the 0.998 GB token, but it is not the repository's kernel; receipt `bench/gpu/1794831271-gpu-gemv.md` | a 7B pack on the Vulkan path and a GPU/CPU agreement run |
+| V1 | **open** | the Vulkan path uploads GGUF payloads and does not read a NanoQuant pack. The device initializes on a rented RTX 3060 (proprietary driver 580.173.02, `vulkaninfo` lists the NVIDIA device, `Gpu::new()` selects it) once the container has `NVIDIA_DRIVER_CAPABILITIES=all` and the X/GL userspace. The 7B-shaped Q4 GEMV now submits, matches its CPU reference on every checked row and times at 336.30 GB/s (`bench/gpu/1794864414-vulkan-gemv-debug.md`); the earlier zero was the benchmark reading its output before submitting, and the remaining error was its activation pack, so no `nous/src/gpu` change was needed. No 7B pack runs end to end and no logits-vs-CPU run exists. A CUDA probe of the same 1-bit carrier reads 539.5 GB/s, a 540.5 tok/s ceiling for the 0.998 GB token, but it is not the repository's kernel; receipt `bench/gpu/1794831271-gpu-gemv.md` | a 7B pack on the Vulkan path and a GPU/CPU agreement run |
 | V2 | **open** | no in-tree SPIR-V kernel source for the serving path | the build and hash |
 | V3 | **partial** | the CPU `Cell<i64>` word bodies and the ring operations are refined in Lean; the bridge is in `proof/corpus/` | any SPIR-V kernel; the GPU path |
 | V4 | **open** | no kernel-source mutation test | the red/green control |
 | O1 | **partial** | the repository is Apache-2.0 and builds from source | a clean-clone serving build and a reproducible pack recipe |
 | G1 | **partial** | 1,032 tests pass, 32 fail in 20 GPU/`glslc` targets and 81 are ignored on this laptop; clippy with `-D warnings` and `fmt --check` exit 0; `check-claims.py`, `book-check.py`, `mdbook build` and `mdbook test` exit 0; receipt `bench/cpu/1794801248-g1-contributor-gate.md` | the unfiltered gate on a host with `glslc` and `vkCmdWriteTimestamp2` |
-| G2 | **partial** | the CPU extraction and bridge build where the pinned toolchain is available | `proof/regen.sh --check` and `lake build` for the uncommitted `src/engine/kern/matmat.rs` |
+| G2 | **partial** | the CPU extraction and bridge build where the pinned toolchain is available | `proof/regen.sh --check` and `lake build` for the uncommitted `nous/src/engine/kern/matmat.rs` |
 | G3 | **partial** | the current receipt names its rows and its non-coverage | every receipt naming a criterion id |
 | S1 | **open** | the 8B v3 pair served under a 1 GiB cgroup at 0.09 tok/s; the 1.124186 b/w pair served under a 2.0 GiB cgroup at 2.25 tok/s (`bench/cpu/1794879503-nq8b-1124-ctx2048.md`) | a preflight refusal and a five-session 200k soak |
 
@@ -103,7 +103,7 @@ is 311.16 MB. The sample does not establish a 7B model's quality, its 200k conte
 or its memory. Those are Q2, C1, T1 and M1.
 
 The tied F16 head is a named blocker for the served per-token DRAM win: `Engine::lm_head` in
-`src/engine/step.rs` reads the F16 head on the token path. A full-model rate claim includes it or
+`nous/src/engine/step.rs` reads the F16 head on the token path. A full-model rate claim includes it or
 states it separately.
 
 ### The Q4 bar
@@ -151,7 +151,7 @@ route; the CPU route is the int4 selector at 14–18 tok/s, still below 20. `PLA
   the device.
 - A full 200k-token prefill at interactive speed is not claimed unless measured. The interactive
   bar is decode at 200k and a 1k incremental turn.
-- A network listener in `src/` or `examples/` is out of scope by policy. `serve/` is the listener.
+- A network listener in `src/`, `nous/src/`, `examples/` or `nous/examples/` is out of scope by policy. `nous/serve/` is the listener.
 
 ## How to resume
 

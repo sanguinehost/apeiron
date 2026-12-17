@@ -1,7 +1,7 @@
 /-
   `Serve/Cols3.lean` — refinement statements for the column loops of the projection drivers
-  `step.cols.zero_cols` (`src/engine/step/cols.rs:1360`) and `step.cols.Engine.group_cols`
-  (`src/engine/step/cols.rs:381`, `:423`), extracted into `proof/ApeironWord.lean`
+  `step.cols.zero_cols` (`nous/src/engine/step/cols.rs:1360`) and `step.cols.Engine.group_cols`
+  (`nous/src/engine/step/cols.rs:381`, `:423`), extracted into `proof/ApeironWord.lean`
   (module `ApeironWord`, namespace `apeiron_word`). Sibling `Serve/Cols.lean` and `Serve/Cols2.lean`
   carry the `step.cols.add_cols` kernel and its `cols_ivals`/`addPrefix` references, which are reused.
 

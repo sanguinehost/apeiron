@@ -10,7 +10,7 @@ A dense sign-residual layer adds `32*out*ceil(in/32) + 16*out`; a salient column
 `32 + 16*out`. The 0.6B geometry is 28 layers of q 2048x1024, k 1024x1024, v 1024x1024,
 o 1024x2048, gate 3072x1024, up 3072x1024, down 1024x3072.
 
-`rank_for_bits` (`src/learn/nanoquant.rs`) solves `r = a*b*ppm/(a+b) - 16`, floored to 32; the
+`rank_for_bits` (`nous/src/learn/nanoquant.rs`) solves `r = a*b*ppm/(a+b) - 16`, floored to 32; the
 `- 16` accounts for `16*(a+b)` of scales and omits the `16*r` of `s_mid`, so the ranks it returns
 land about 0.02 b/w below the requested budget at this geometry. The `--fit` mode searches +32
 steps per kind for the table that makes the whole pack `--ppm` within `--tol` of the target.

@@ -1,4 +1,4 @@
-#![cfg(feature = "count")]
+#![cfg(feature = "hashtrinity")]
 //! The sequential count helpers and their oracle.
 //! The sequential steps of `FreqMap::count_par`: oracle equality, hand-written helper outputs,
 //! single-threaded composition, and the checked admission refusals.

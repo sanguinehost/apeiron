@@ -1,6 +1,6 @@
 # CPU path
 
-The CPU engine runs a decoder transformer in integer arithmetic. `apeiron::engine::Engine` opens a
+The CPU engine runs a decoder transformer in integer arithmetic. `nous::engine::Engine` opens a
 GGUF file, and `step` advances one token. A model is a per-layer schedule of mixers (attention,
 `DeltaNet`) and feed-forward blocks. It is configuration and a schedule, not a separate code path
 per architecture.
@@ -49,7 +49,7 @@ refusal differs between the two modes.
 - A persistent worker pool replaces per-call thread spawning. A dispatch is one padded atomic
   store per worker. On a host with efficiency cores, the pool pins one worker per efficiency core
   and chooses per dispatch between a round-robin and a speed-weighted contiguous split by modelled
-  makespan. Thread affinity uses `libc` on Linux; that is the crate's only non-optional dependency.
+  makespan. Thread affinity uses `libc` on Linux, enabled by `nous`'s `engine` feature.
 
 ## Key/value cache
 

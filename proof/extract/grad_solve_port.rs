@@ -1,6 +1,6 @@
-//! Extraction unit for the GGUF writer (`src/learn/gguf.rs`) and the serial cores of the Q32.32
-//! solve primitives (`src/learn/solve/{gemm,inv,q32,syrk}.rs`) and the exact Gram fold
-//! (`src/learn/gram.rs`). Each module is the real source by `#[path]` or the `solve_port` copy of
+//! Extraction unit for the GGUF writer (`nous/src/learn/gguf.rs`) and the serial cores of the Q32.32
+//! solve primitives (`nous/src/learn/solve/{gemm,inv,q32,syrk}.rs`) and the exact Gram fold
+//! (`nous/src/learn/gram.rs`). Each module is the real source by `#[path]` or the `solve_port` copy of
 //! it; each `word_*` wrapper fixes the concrete root and calls the real body, restating no formula.
 //!
 //! The thread drivers stay opaque in `proof/regen.sh` (`block_rows_pool`, `invert_columns_pool`,
@@ -8,7 +8,7 @@
 //! rooted: staging those files in the main crate meets the kernel-route refusal until the products
 //! move onto `engine::kern::limb`, which is the KERN epic, not this extraction unit.
 
-#[path = "../../src/learn/gguf.rs"]
+#[path = "../../nous/src/learn/gguf.rs"]
 pub mod gguf;
 
 /// The real `learn::grad::{dense,attn}` bodies, re-exported so the real `grad/model.rs`
@@ -18,7 +18,7 @@ pub use crate::learn_port::{attn, dense};
 /// The whole-model backward module. Only its integer bodies below are rooted: `backward`
 /// constructs a `RopeTable` from a host `f64` (`F64::from_f64`), which the pinned Aeneas does not
 /// translate, so that body stays outside this extraction unit.
-#[path = "../../src/learn/grad/model.rs"]
+#[path = "../../nous/src/learn/grad/model.rs"]
 pub mod model;
 
 /// The `solve` modules `solve_port` already includes by `#[path]`; re-exported here so the serial
