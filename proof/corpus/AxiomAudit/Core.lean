@@ -52,6 +52,8 @@ import Substrate.Algebra.Neural.MirasCountLM
 import Substrate.Algebra.Neural.KneserNey
 import Substrate.Algebra.Neural.ModifiedKneserNey
 import Substrate.Algebra.Neural.CountLMFloor
+import Substrate.Algebra.Neural.ResidualFloor
+import Substrate.Algebra.Neural.GramNewtonSchulz
 import Count.TokenKn
 import Count.CountState
 import Substrate.Algebra.Neural.AttentionSpinor
@@ -883,6 +885,48 @@ elab "#audit_kvstate " id:ident : command => do
 #audit Apeiron.CountState.PlanRead.prob_of_all_dead
 
 #audit Sanguine.CountLMFloor.refine_gap_zero_of_kappa_sufficient
+-- The residual floor: the count is the base, the learned view is a mean-one likelihood ratio.
+-- `cross_gain_eq_kl_diff` is the exact accounting; `jointCond_eq_viewCond_of_comp` is the
+-- no-free-information theorem for a view that is a function of the count view; the two
+-- `cellCond_is_bayes` rows are the strict Gibbs comparison that a hard gate loses.
+#audit Sanguine.ResidualFloor.cross_gain_eq_kl_diff
+#audit Sanguine.ResidualFloor.cross_gain_le_kl
+#audit Sanguine.ResidualFloor.klDiv_pos_of_ne
+#audit Sanguine.ResidualFloor.crossEnt_self
+#audit Sanguine.ResidualFloor.cellCond_normalizes
+#audit Sanguine.ResidualFloor.weighted_cross_eq
+#audit Sanguine.ResidualFloor.jointCond_eq_viewCond_mul_ratio
+#audit Sanguine.ResidualFloor.ratio_mean_one
+#audit Sanguine.ResidualFloor.jointCond_eq_viewCond_of_comp
+#audit Sanguine.ResidualFloor.cellCond_is_bayes
+#audit Sanguine.ResidualFloor.cellCond_is_bayes_strict
+#audit Sanguine.ResidualFloor.joint_gain_eq_kl
+#audit Sanguine.ResidualFloor.no_gain_of_comp
+#audit Sanguine.ResidualFloor.risk_fiber_split
+#audit Sanguine.ResidualFloor.cellCond_pos
+#audit Sanguine.ResidualFloor.joint_risk_le
+#audit Sanguine.ResidualFloor.condInfo_eq_sum_kl
+#audit Sanguine.ResidualFloor.total_gain_le_cond_info
+#audit Sanguine.ResidualFloor.sum_comp_sq
+#audit Sanguine.ResidualFloor.sum_comp_mul
+#audit Sanguine.ResidualFloor.mean_fittedEnergy_null
+#audit Sanguine.ResidualFloor.tilt_base_log_nonpos
+#audit Sanguine.ResidualFloor.tilt_base_log_eq_zero_iff
+#audit Sanguine.ResidualFloor.tilt_gain_le_covariance
+#audit Sanguine.ResidualFloor.rank_preserved_of_monotone_feature
+#audit Sanguine.ResidualFloor.tilt_same_of_same
+#audit Sanguine.ResidualFloor.sum_log_monotone
+#audit Sanguine.ResidualFloor.consensus_head_rank_preserved
+#audit Sanguine.ResidualFloor.mixture_le_best_expert
+#audit Sanguine.ResidualFloor.mixture_nll_ge_best_expert
+#audit Sanguine.GramNewtonSchulz.gramX_eq_gramQ_mul
+#audit Sanguine.GramNewtonSchulz.gramR_eq_gramX_sq
+#audit Sanguine.GramNewtonSchulz.gramX_succ
+#audit Sanguine.GramNewtonSchulz.gramQ_mul_eq_one_of_gramX_eq_one
+#audit Sanguine.GramNewtonSchulz.gramQ_sq_mul_sq_eq_one
+#audit Sanguine.GramNewtonSchulz.cubic_eq
+#audit Sanguine.GramNewtonSchulz.gramXMat_eq_gramQMat_mul
+#audit Sanguine.GramNewtonSchulz.gramRMat_eq_gramXMat_mul
 #audit Sanguine.AttentionSpinor.attention_is_spinor_scan
 #audit Sanguine.AttentionSpinor.spinor_scan_is_order_sensitive
 #audit Sanguine.MLPrimitivesBridge.osFuse_is_add
