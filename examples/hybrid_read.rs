@@ -50,8 +50,10 @@ fn read_u32s(path: &str) -> R<Vec<u32>> {
         return Err(format!("{path}: {} bytes is not a u32 stream", bytes.len()).into());
     }
     Ok(bytes
-        .chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes(*c))
         .collect())
 }
 
@@ -90,7 +92,7 @@ fn read_dump(path: &str) -> R<Dump> {
         mix: Vec::with_capacity(n),
         base: Vec::with_capacity(n),
     };
-    for r in bytes.chunks_exact(STRIDE) {
+    for r in bytes.as_chunks::<STRIDE>().0 {
         out.ids.push(u32::from_le_bytes([r[0], r[1], r[2], r[3]]));
         out.lens.push(u16::from_le_bytes([r[4], r[5]]));
         out.mix.push(f64::from_le_bytes(r[6..14].try_into()?));
