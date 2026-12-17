@@ -1390,3364 +1390,6 @@ axiom std_detect.detect.arch.x86.__is_feature_detected.f16c : Result Bool
 @[rust_fun "std_detect::detect::arch::x86::__is_feature_detected::fma"]
 axiom std_detect.detect.arch.x86.__is_feature_detected.fma : Result Bool
 
-/-- Trait declaration: [apeiron_word::scalar::Ring]
-    Source: '../../src/scalar.rs', lines 28:0-46:1
-    Visibility: public -/
-structure scalar.Ring (Self : Type) where
-  ZERO : Result Self
-  ONE : Result Self
-  coremarkerCopyInst : core.marker.Copy Self
-  corecmpPartialEqInst : core.cmp.PartialEq Self Self
-  add : Self → Self → Result Self
-  sub : Self → Self → Result Self
-  mul : Self → Self → Result Self
-  from_i64 : Std.I64 → Result Self
-
-/-- [apeiron_word::cell::Cell]
-    Source: '../../src/cell.rs', lines 79:0-84:1
-    Visibility: public -/
-structure cell.Cell (R : Type) where
-  a : R
-  b : R
-
-/-- [apeiron_word::cell::Sigma]
-    Source: '../../src/cell.rs', lines 17:0-34:1
-    Visibility: public -/
-@[discriminant isize]
-inductive cell.Sigma where
-| Elliptic : cell.Sigma
-| Parabolic : cell.Sigma
-| Hyperbolic : cell.Sigma
-
-/-- [apeiron_word::cell::{apeiron_word::cell::Sigma}::value]:
-    Source: '../../src/cell.rs', lines 39:4-45:5
-    Visibility: public -/
-def cell.Sigma.value (self : cell.Sigma) : Result Std.I64 := do
-  match self with
-  | cell.Sigma.Elliptic => ok (-1)#i64
-  | cell.Sigma.Parabolic => ok 0#i64
-  | cell.Sigma.Hyperbolic => ok 1#i64
-
-/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::norm_form]:
-    Source: '../../src/cell.rs', lines 160:4-163:5
-    Visibility: public -/
-def cell.Cell.norm_form
-  {R : Type} (scalarRingInst : scalar.Ring R) (self : cell.Cell R)
-  (sigma : cell.Sigma) :
-  Result R
-  := do
-  let i ← cell.Sigma.value sigma
-  let s ← scalarRingInst.from_i64 i
-  let t ← scalarRingInst.mul self.a self.a
-  let t1 ← scalarRingInst.mul s self.b
-  let t2 ← scalarRingInst.mul t1 self.b
-  scalarRingInst.sub t t2
-
-/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::mul]:
-    Source: '../../src/cell.rs', lines 127:4-133:5
-    Visibility: public -/
-def cell.Cell.mul
-  {R : Type} (scalarRingInst : scalar.Ring R) (self : cell.Cell R)
-  (sigma : cell.Sigma) (other : cell.Cell R) :
-  Result (cell.Cell R)
-  := do
-  let i ← cell.Sigma.value sigma
-  let s ← scalarRingInst.from_i64 i
-  let t ← scalarRingInst.mul self.a other.a
-  let t1 ← scalarRingInst.mul s self.b
-  let t2 ← scalarRingInst.mul t1 other.b
-  let t3 ← scalarRingInst.add t t2
-  let t4 ← scalarRingInst.mul self.a other.b
-  let t5 ← scalarRingInst.mul self.b other.a
-  let t6 ← scalarRingInst.add t4 t5
-  ok { a := t3, b := t6 }
-
-/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::new]:
-    Source: '../../src/cell.rs', lines 89:4-91:5
-    Visibility: public -/
-def cell.Cell.new
-  {R : Type} (scalarRingInst : scalar.Ring R) (a : R) (b : R) :
-  Result (cell.Cell R)
-  := do
-  ok { a, b }
-
-/-- [apeiron_word::carrier::point_density]:
-    Source: '../../src/carrier.rs', lines 49:0-53:1
-    Visibility: public -/
-def carrier.point_density
-  {R : Type} (scalarRingInst : scalar.Ring R) (sigma : cell.Sigma)
-  (amplitude : R) (direction : cell.Cell R) :
-  Result R
-  := do
-  let t ← scalarRingInst.ZERO
-  let c ← cell.Cell.new scalarRingInst amplitude t
-  let c1 ← cell.Cell.mul scalarRingInst c sigma direction
-  cell.Cell.norm_form scalarRingInst c1 sigma
-
-/-- [apeiron_word::carrier::point_flux]:
-    Source: '../../src/carrier.rs', lines 65:0-73:1
-    Visibility: public -/
-def carrier.point_flux
-  {R : Type} (scalarRingInst : scalar.Ring R) (sigma : cell.Sigma)
-  (amplitude : R) (direction : cell.Cell R) (previous : R) (next : R) :
-  Result R
-  := do
-  let t ← carrier.point_density scalarRingInst sigma amplitude direction
-  let t1 ← scalarRingInst.sub next previous
-  scalarRingInst.mul t t1
-
-/-- [apeiron_word::carrier::conservative_density_step]:
-    Source: '../../src/carrier.rs', lines 92:0-109:1
-    Visibility: public -/
-def carrier.conservative_density_step
-  (density : Std.I64) (incoming : Std.I64) (outgoing : Std.I64)
-  (source : Std.I64) :
-  Result (Option Std.I64)
-  := do
-  let o ← lift (I64.checked_sub outgoing incoming)
-  match o with
-  | none => ok none
-  | some net =>
-    let o1 ← lift (I64.checked_sub density net)
-    match o1 with
-    | none => ok none
-    | some after_net => ok (I64.checked_add after_net source)
-
-/-- [apeiron_word::carrier::diffusive_flux_half]:
-    Source: '../../src/carrier.rs', lines 127:0-147:1
-    Visibility: public -/
-def carrier.diffusive_flux_half
-  (left : Std.I64) (right : Std.I64) : Result (Option Std.I64) := do
-  let o ← lift (I64.checked_sub right left)
-  match o with
-  | none => ok none
-  | some difference =>
-    let o1 ← lift (I64.checked_rem difference 2#i64)
-    match o1 with
-    | none => ok none
-    | some remainder =>
-      if remainder != 0#i64
-      then ok none
-      else
-        let o2 ← lift (I64.checked_div difference 2#i64)
-        match o2 with
-        | none => ok none
-        | some half => ok (I64.checked_sub 0#i64 half)
-
-/-- [apeiron_word::carrier::DensityLine3]
-    Source: '../../src/carrier.rs', lines 154:0-161:1
-    Visibility: public -/
-structure carrier.DensityLine3 where
-  left : Std.I64
-  center : Std.I64
-  right : Std.I64
-
-/-- [apeiron_word::carrier::diffusive_line3_step]:
-    Source: '../../src/carrier.rs', lines 183:0-212:1
-    Visibility: public -/
-def carrier.diffusive_line3_step
-  (old : carrier.DensityLine3) (source : carrier.DensityLine3) :
-  Result (Option carrier.DensityLine3)
-  := do
-  let o ← carrier.diffusive_flux_half old.left old.center
-  match o with
-  | none => ok none
-  | some face_left =>
-    let o1 ← carrier.diffusive_flux_half old.center old.right
-    match o1 with
-    | none => ok none
-    | some face_right =>
-      let o2 ←
-        carrier.conservative_density_step old.left 0#i64 face_left source.left
-      match o2 with
-      | none => ok none
-      | some left =>
-        let o3 ←
-          carrier.conservative_density_step old.center face_left face_right
-            source.center
-        match o3 with
-        | none => ok none
-        | some center =>
-          let o4 ←
-            carrier.conservative_density_step old.right face_right 0#i64
-              source.right
-          match o4 with
-          | none => ok none
-          | some right => ok (some { left, center, right })
-
-/-- [apeiron_word::cell::{impl core::clone::Clone for apeiron_word::cell::Sigma}::clone]:
-    Source: '../../src/cell.rs', lines 16:16-16:21
-    Visibility: public -/
-def cell.Sigma.Insts.CoreCloneClone.clone
-  (self : cell.Sigma) : Result cell.Sigma := do
-  ok self
-
-/-- Trait implementation: [apeiron_word::cell::{impl core::clone::Clone for apeiron_word::cell::Sigma}]
-    Source: '../../src/cell.rs', lines 16:16-16:21 -/
-@[reducible]
-impl_def cell.Sigma.Insts.CoreCloneClone : core.clone.Clone cell.Sigma := {
-  clone := cell.Sigma.Insts.CoreCloneClone.clone
-  clone_from := core.clone.Clone.clone_from.default
-    cell.Sigma.Insts.CoreCloneClone
-}
-
-/-- Trait implementation: [apeiron_word::cell::{impl core::marker::Copy for apeiron_word::cell::Sigma}]
-    Source: '../../src/cell.rs', lines 16:23-16:27 -/
-@[reducible]
-def cell.Sigma.Insts.CoreMarkerCopy : core.marker.Copy cell.Sigma := {
-  cloneInst := cell.Sigma.Insts.CoreCloneClone
-}
-
-/-- [apeiron_word::cell::{impl core::cmp::PartialEq<apeiron_word::cell::Sigma> for apeiron_word::cell::Sigma}::eq]:
-    Source: '../../src/cell.rs', lines 16:29-16:38
-    Visibility: public -/
-def cell.Sigma.Insts.CoreCmpPartialEqSigma.eq
-  (self : cell.Sigma) (other : cell.Sigma) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
-/-- [apeiron_word::cell::{impl core::cmp::PartialEq<apeiron_word::cell::Cell<R>> for apeiron_word::cell::Cell<R>}::eq]:
-    Source: '../../src/cell.rs', lines 78:29-78:38
-    Visibility: public -/
-def cell.Cell.Insts.CoreCmpPartialEqCell.eq
-  {R : Type} (corecmpPartialEqInst : core.cmp.PartialEq R R)
-  (self : cell.Cell R) (other : cell.Cell R) :
-  Result Bool
-  := do
-  let b ← corecmpPartialEqInst.eq self.a other.a
-  if b
-  then corecmpPartialEqInst.eq self.b other.b
-  else ok false
-
-/-- [apeiron_word::cell::{apeiron_word::cell::Cell<i64>}::checked_mul]:
-    Source: '../../src/cell.rs', lines 279:4-290:5
-    Visibility: public -/
-def cell.CellI64.checked_mul
-  (self : cell.Cell Std.I64) (sigma : cell.Sigma) (other : cell.Cell Std.I64) :
-  Result (Option (cell.Cell Std.I64))
-  := do
-  let s ← cell.Sigma.value sigma
-  let o ← lift (I64.checked_mul self.a other.a)
-  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let o1 ← lift (I64.checked_mul s self.b)
-    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let o2 ← lift (I64.checked_mul val1 other.b)
-      let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val2 =>
-        let o3 ← lift (I64.checked_add val val2)
-        let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
-        match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val3 =>
-          let o4 ← lift (I64.checked_mul self.a other.b)
-          let cf4 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o4
-          match cf4 with
-          | core.ops.control_flow.ControlFlow.Continue val4 =>
-            let o5 ← lift (I64.checked_mul self.b other.a)
-            let cf5 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o5
-            match cf5 with
-            | core.ops.control_flow.ControlFlow.Continue val5 =>
-              let o6 ← lift (I64.checked_add val4 val5)
-              let cf6 ←
-                core.option.Option.Insts.CoreOpsTry_traitTry.branch o6
-              match cf6 with
-              | core.ops.control_flow.ControlFlow.Continue val6 =>
-                ok (some { a := val3, b := val6 })
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-                  (cell.Cell Std.I64) residual
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-                (cell.Cell Std.I64) residual
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-              (cell.Cell Std.I64) residual
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-            (cell.Cell Std.I64) residual
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-          (cell.Cell Std.I64) residual
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-        (cell.Cell Std.I64) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-      (cell.Cell Std.I64) residual
-
-/-- [apeiron_word::aes::BLOCK_LEN]
-    Source: '../../src/crypto/aes.rs', lines 18:0-18:32
-    Visibility: public -/
-@[global_simps, irreducible] def aes.BLOCK_LEN : Std.Usize := 16#usize
-
-/-- [apeiron_word::aes::RCON]
-    Source: '../../src/crypto/aes.rs', lines 21:0-21:84 -/
-@[global_simps, irreducible]
-def aes.RCON : Array Std.U8 10#usize :=
-  Array.make 10#usize [
-    1#u8, 2#u8, 4#u8, 8#u8, 16#u8, 32#u8, 64#u8, 128#u8, 27#u8, 54#u8
-    ]
-
-/-- [apeiron_word::aes::ROUNDS]
-    Source: '../../src/crypto/aes.rs', lines 24:0-24:25 -/
-@[global_simps, irreducible] def aes.ROUNDS : Std.Usize := 10#usize
-
-/-- [apeiron_word::aes::SBOX]
-    Source: '../../src/crypto/aes.rs', lines 27:0-44:2 -/
-@[global_simps, irreducible]
-def aes.SBOX : Array Std.U8 256#usize :=
-  Array.make 256#usize [
-    99#u8, 124#u8, 119#u8, 123#u8, 242#u8, 107#u8, 111#u8, 197#u8, 48#u8, 1#u8,
-    103#u8, 43#u8, 254#u8, 215#u8, 171#u8, 118#u8, 202#u8, 130#u8, 201#u8,
-    125#u8, 250#u8, 89#u8, 71#u8, 240#u8, 173#u8, 212#u8, 162#u8, 175#u8,
-    156#u8, 164#u8, 114#u8, 192#u8, 183#u8, 253#u8, 147#u8, 38#u8, 54#u8,
-    63#u8, 247#u8, 204#u8, 52#u8, 165#u8, 229#u8, 241#u8, 113#u8, 216#u8,
-    49#u8, 21#u8, 4#u8, 199#u8, 35#u8, 195#u8, 24#u8, 150#u8, 5#u8, 154#u8,
-    7#u8, 18#u8, 128#u8, 226#u8, 235#u8, 39#u8, 178#u8, 117#u8, 9#u8, 131#u8,
-    44#u8, 26#u8, 27#u8, 110#u8, 90#u8, 160#u8, 82#u8, 59#u8, 214#u8, 179#u8,
-    41#u8, 227#u8, 47#u8, 132#u8, 83#u8, 209#u8, 0#u8, 237#u8, 32#u8, 252#u8,
-    177#u8, 91#u8, 106#u8, 203#u8, 190#u8, 57#u8, 74#u8, 76#u8, 88#u8, 207#u8,
-    208#u8, 239#u8, 170#u8, 251#u8, 67#u8, 77#u8, 51#u8, 133#u8, 69#u8, 249#u8,
-    2#u8, 127#u8, 80#u8, 60#u8, 159#u8, 168#u8, 81#u8, 163#u8, 64#u8, 143#u8,
-    146#u8, 157#u8, 56#u8, 245#u8, 188#u8, 182#u8, 218#u8, 33#u8, 16#u8,
-    255#u8, 243#u8, 210#u8, 205#u8, 12#u8, 19#u8, 236#u8, 95#u8, 151#u8, 68#u8,
-    23#u8, 196#u8, 167#u8, 126#u8, 61#u8, 100#u8, 93#u8, 25#u8, 115#u8, 96#u8,
-    129#u8, 79#u8, 220#u8, 34#u8, 42#u8, 144#u8, 136#u8, 70#u8, 238#u8, 184#u8,
-    20#u8, 222#u8, 94#u8, 11#u8, 219#u8, 224#u8, 50#u8, 58#u8, 10#u8, 73#u8,
-    6#u8, 36#u8, 92#u8, 194#u8, 211#u8, 172#u8, 98#u8, 145#u8, 149#u8, 228#u8,
-    121#u8, 231#u8, 200#u8, 55#u8, 109#u8, 141#u8, 213#u8, 78#u8, 169#u8,
-    108#u8, 86#u8, 244#u8, 234#u8, 101#u8, 122#u8, 174#u8, 8#u8, 186#u8,
-    120#u8, 37#u8, 46#u8, 28#u8, 166#u8, 180#u8, 198#u8, 232#u8, 221#u8,
-    116#u8, 31#u8, 75#u8, 189#u8, 139#u8, 138#u8, 112#u8, 62#u8, 181#u8,
-    102#u8, 72#u8, 3#u8, 246#u8, 14#u8, 97#u8, 53#u8, 87#u8, 185#u8, 134#u8,
-    193#u8, 29#u8, 158#u8, 225#u8, 248#u8, 152#u8, 17#u8, 105#u8, 217#u8,
-    142#u8, 148#u8, 155#u8, 30#u8, 135#u8, 233#u8, 206#u8, 85#u8, 40#u8,
-    223#u8, 140#u8, 161#u8, 137#u8, 13#u8, 191#u8, 230#u8, 66#u8, 104#u8,
-    65#u8, 153#u8, 45#u8, 15#u8, 176#u8, 84#u8, 187#u8, 22#u8
-    ]
-
-/-- [apeiron_word::aes::build_inv_sbox]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 57:4-63:5 -/
-@[rust_loop_body]
-def aes.build_inv_sbox_loop.body
-  (inv : Array Std.U8 256#usize) (i : Std.U8) :
-  Result (ControlFlow ((Array Std.U8 256#usize) × Std.U8) (Array Std.U8
-    256#usize))
-  := do
-  let i1 ← lift (UScalar.cast .Usize i)
-  let i2 ← Array.index_usize aes.SBOX i1
-  let i3 ← lift (UScalar.cast .Usize i2)
-  let (_, index_mut_back) ← Array.index_mut_usize inv i3
-  if i = core.num.U8.MAX
-  then ok (done (index_mut_back i))
-  else let i4 ← i + 1#u8
-       let a := index_mut_back i
-       ok (cont (a, i4))
-
-/-- [apeiron_word::aes::build_inv_sbox]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 57:4-63:5 -/
-@[rust_loop]
-def aes.build_inv_sbox_loop
-  (inv : Array Std.U8 256#usize) (i : Std.U8) :
-  Result (Array Std.U8 256#usize)
-  := do
-  loop
-    (fun (inv1, i1) => aes.build_inv_sbox_loop.body inv1 i1)
-    (inv, i)
-
-/-- [apeiron_word::aes::build_inv_sbox]:
-    Source: '../../src/crypto/aes.rs', lines 54:0-65:1 -/
-def aes.build_inv_sbox : Result (Array Std.U8 256#usize) := do
-  let inv := Array.repeat 256#usize 0#u8
-  aes.build_inv_sbox_loop inv 0#u8
-
-/-- [apeiron_word::aes::INV_SBOX]
-    Source: '../../src/crypto/aes.rs', lines 47:0-47:45 -/
-@[global_simps, irreducible]
-def aes.INV_SBOX : Result (Array Std.U8 256#usize) := aes.build_inv_sbox
-
-/-- [apeiron_word::aes::xtime]:
-    Source: '../../src/crypto/aes.rs', lines 70:0-73:1 -/
-def aes.xtime (a : Std.U8) : Result Std.U8 := do
-  let i ← lift (a &&& 128#u8)
-  let hi ← if i != 0#u8
-             then ok 27#u8
-             else ok 0#u8
-  let i1 ← a <<< 1#i32
-  ok (i1 ^^^ hi)
-
-/-- [apeiron_word::aes::gf_mul]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 83:4-90:5 -/
-@[rust_loop_body]
-def aes.gf_mul_loop.body
-  (a : Std.U8) (b : Std.U8) (acc : Std.U8) (i : Std.Usize) :
-  Result (ControlFlow (Std.U8 × Std.U8 × Std.U8 × Std.Usize) Std.U8)
-  := do
-  if i < 8#usize
-  then
-    let i1 ← lift (b &&& 1#u8)
-    let acc1 ← if i1 != 0#u8
-                 then ok (acc ^^^ a)
-                 else ok acc
-    let a1 ← aes.xtime a
-    let b1 ← b >>> 1#i32
-    let i2 ← i + 1#usize
-    ok (cont (a1, b1, acc1, i2))
-  else ok (done acc)
-
-/-- [apeiron_word::aes::gf_mul]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 83:4-90:5 -/
-@[rust_loop]
-def aes.gf_mul_loop
-  (a : Std.U8) (b : Std.U8) (acc : Std.U8) (i : Std.Usize) :
-  Result Std.U8
-  := do
-  loop
-    (fun (a1, b1, acc1, i1) => aes.gf_mul_loop.body a1 b1 acc1 i1)
-    (a, b, acc, i)
-
-/-- [apeiron_word::aes::gf_mul]:
-    Source: '../../src/crypto/aes.rs', lines 80:0-92:1 -/
-@[reducible]
-def aes.gf_mul (a : Std.U8) (b : Std.U8) : Result Std.U8 := do
-  aes.gf_mul_loop a b 0#u8 0#usize
-
-/-- [apeiron_word::aes::expand_key]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 103:4-110:5 -/
-@[rust_loop_body]
-def aes.expand_key_loop0.body
-  (key : Array Std.U8 16#usize) (words : Array (Array Std.U8 4#usize) 44#usize)
-  (word : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U8 4#usize) 44#usize) × Std.Usize)
-    (Array (Array Std.U8 4#usize) 44#usize))
-  := do
-  if word < 4#usize
-  then
-    let off ← 4#usize * word
-    let i ← Array.index_usize key off
-    let (a, index_mut_back) ← Array.index_mut_usize words word
-    let a1 ← Array.update a 0#usize i
-    let i1 ← off + 1#usize
-    let i2 ← Array.index_usize key i1
-    let words1 := index_mut_back a1
-    let (a2, index_mut_back1) ← Array.index_mut_usize words1 word
-    let a3 ← Array.update a2 1#usize i2
-    let i3 ← off + 2#usize
-    let i4 ← Array.index_usize key i3
-    let words2 := index_mut_back1 a3
-    let (a4, index_mut_back2) ← Array.index_mut_usize words2 word
-    let a5 ← Array.update a4 2#usize i4
-    let i5 ← off + 3#usize
-    let i6 ← Array.index_usize key i5
-    let words3 := index_mut_back2 a5
-    let (a6, index_mut_back3) ← Array.index_mut_usize words3 word
-    let a7 ← Array.update a6 3#usize i6
-    let word1 ← word + 1#usize
-    let a8 := index_mut_back3 a7
-    ok (cont (a8, word1))
-  else ok (done words)
-
-/-- [apeiron_word::aes::expand_key]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 103:4-110:5 -/
-@[rust_loop]
-def aes.expand_key_loop0
-  (key : Array Std.U8 16#usize) (words : Array (Array Std.U8 4#usize) 44#usize)
-  (word : Std.Usize) :
-  Result (Array (Array Std.U8 4#usize) 44#usize)
-  := do
-  loop
-    (fun (words1, word1) => aes.expand_key_loop0.body key words1 word1)
-    (words, word)
-
-/-- [apeiron_word::aes::expand_key]: loop body 1:
-    Source: '../../src/crypto/aes.rs', lines 112:4-138:5 -/
-@[rust_loop_body]
-def aes.expand_key_loop1.body
-  (words : Array (Array Std.U8 4#usize) 44#usize) (word : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U8 4#usize) 44#usize) × Std.Usize)
-    (Array (Array Std.U8 4#usize) 44#usize))
-  := do
-  let i ← aes.ROUNDS + 1#usize
-  let i1 ← 4#usize * i
-  if word < i1
-  then
-    let i2 ← word - 1#usize
-    let a ← Array.index_usize words i2
-    let t0 ← Array.index_usize a 0#usize
-    let a1 ← Array.index_usize words i2
-    let t1 ← Array.index_usize a1 1#usize
-    let a2 ← Array.index_usize words i2
-    let t2 ← Array.index_usize a2 2#usize
-    let a3 ← Array.index_usize words i2
-    let t3 ← Array.index_usize a3 3#usize
-    let b ← core.num.Usize.is_multiple_of word 4#usize
-    let (t01, t11, t21, t31) ←
-      if b
-      then
-        do
-        let i3 ← lift (UScalar.cast .Usize t1)
-        let i4 ← Array.index_usize aes.SBOX i3
-        let i5 ← word / 4#usize
-        let i6 ← i5 - 1#usize
-        let i7 ← Array.index_usize aes.RCON i6
-        let s0 ← lift (i4 ^^^ i7)
-        let i8 ← lift (UScalar.cast .Usize t2)
-        let s1 ← Array.index_usize aes.SBOX i8
-        let i9 ← lift (UScalar.cast .Usize t3)
-        let s2 ← Array.index_usize aes.SBOX i9
-        let i10 ← lift (UScalar.cast .Usize t0)
-        let s3 ← Array.index_usize aes.SBOX i10
-        ok (s0, s1, s2, s3)
-      else ok (t0, t1, t2, t3)
-    let i3 ← word - 4#usize
-    let a4 ← Array.index_usize words i3
-    let p0 ← Array.index_usize a4 0#usize
-    let a5 ← Array.index_usize words i3
-    let p1 ← Array.index_usize a5 1#usize
-    let a6 ← Array.index_usize words i3
-    let p2 ← Array.index_usize a6 2#usize
-    let a7 ← Array.index_usize words i3
-    let p3 ← Array.index_usize a7 3#usize
-    let (a8, index_mut_back) ← Array.index_mut_usize words word
-    let i4 ← lift (p0 ^^^ t01)
-    let a9 ← Array.update a8 0#usize i4
-    let words1 := index_mut_back a9
-    let (a10, index_mut_back1) ← Array.index_mut_usize words1 word
-    let i5 ← lift (p1 ^^^ t11)
-    let a11 ← Array.update a10 1#usize i5
-    let words2 := index_mut_back1 a11
-    let (a12, index_mut_back2) ← Array.index_mut_usize words2 word
-    let i6 ← lift (p2 ^^^ t21)
-    let a13 ← Array.update a12 2#usize i6
-    let words3 := index_mut_back2 a13
-    let (a14, index_mut_back3) ← Array.index_mut_usize words3 word
-    let i7 ← lift (p3 ^^^ t31)
-    let a15 ← Array.update a14 3#usize i7
-    let word1 ← word + 1#usize
-    let a16 := index_mut_back3 a15
-    ok (cont (a16, word1))
-  else ok (done words)
-
-/-- [apeiron_word::aes::expand_key]: loop 1:
-    Source: '../../src/crypto/aes.rs', lines 112:4-138:5 -/
-@[rust_loop]
-def aes.expand_key_loop1
-  (words : Array (Array Std.U8 4#usize) 44#usize) (word : Std.Usize) :
-  Result (Array (Array Std.U8 4#usize) 44#usize)
-  := do
-  loop
-    (fun (words1, word1) => aes.expand_key_loop1.body words1 word1)
-    (words, word)
-
-/-- [apeiron_word::aes::expand_key]: loop body 3:
-    Source: '../../src/crypto/aes.rs', lines 144:8-151:9 -/
-@[rust_loop_body]
-def aes.expand_key_loop2_loop0.body
-  (words : Array (Array Std.U8 4#usize) 44#usize) (round : Std.Usize)
-  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (col : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U8 16#usize) 11#usize) × Std.Usize)
-    (Array (Array Std.U8 16#usize) 11#usize))
-  := do
-  if col < 4#usize
-  then
-    let off ← 4#usize * col
-    let i ← 4#usize * round
-    let i1 ← i + col
-    let a ← Array.index_usize words i1
-    let i2 ← Array.index_usize a 0#usize
-    let (a1, index_mut_back) ← Array.index_mut_usize round_keys round
-    let a2 ← Array.update a1 off i2
-    let i3 ← i + col
-    let a3 ← Array.index_usize words i3
-    let i4 ← Array.index_usize a3 1#usize
-    let i5 ← off + 1#usize
-    let round_keys1 := index_mut_back a2
-    let (a4, index_mut_back1) ← Array.index_mut_usize round_keys1 round
-    let a5 ← Array.update a4 i5 i4
-    let i6 ← i + col
-    let a6 ← Array.index_usize words i6
-    let i7 ← Array.index_usize a6 2#usize
-    let i8 ← off + 2#usize
-    let round_keys2 := index_mut_back1 a5
-    let (a7, index_mut_back2) ← Array.index_mut_usize round_keys2 round
-    let a8 ← Array.update a7 i8 i7
-    let i9 ← i + col
-    let a9 ← Array.index_usize words i9
-    let i10 ← Array.index_usize a9 3#usize
-    let i11 ← off + 3#usize
-    let round_keys3 := index_mut_back2 a8
-    let (a10, index_mut_back3) ← Array.index_mut_usize round_keys3 round
-    let a11 ← Array.update a10 i11 i10
-    let col1 ← col + 1#usize
-    let a12 := index_mut_back3 a11
-    ok (cont (a12, col1))
-  else ok (done round_keys)
-
-/-- [apeiron_word::aes::expand_key]: loop 3:
-    Source: '../../src/crypto/aes.rs', lines 144:8-151:9 -/
-@[rust_loop]
-def aes.expand_key_loop2_loop0
-  (words : Array (Array Std.U8 4#usize) 44#usize)
-  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize)
-  (col : Std.Usize) :
-  Result (Array (Array Std.U8 16#usize) 11#usize)
-  := do
-  loop
-    (fun (round_keys1, col1) => aes.expand_key_loop2_loop0.body words round
-      round_keys1 col1)
-    (round_keys, col)
-
-/-- [apeiron_word::aes::expand_key]: loop body 2:
-    Source: '../../src/crypto/aes.rs', lines 142:4-153:5 -/
-@[rust_loop_body]
-def aes.expand_key_loop2.body
-  (words : Array (Array Std.U8 4#usize) 44#usize)
-  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U8 16#usize) 11#usize) × Std.Usize)
-    (Array (Array Std.U8 16#usize) 11#usize))
-  := do
-  let i ← aes.ROUNDS + 1#usize
-  if round < i
-  then
-    let round_keys1 ←
-      aes.expand_key_loop2_loop0 words round_keys round 0#usize
-    let round1 ← round + 1#usize
-    ok (cont (round_keys1, round1))
-  else ok (done round_keys)
-
-/-- [apeiron_word::aes::expand_key]: loop 2:
-    Source: '../../src/crypto/aes.rs', lines 142:4-153:5 -/
-@[rust_loop]
-def aes.expand_key_loop2
-  (words : Array (Array Std.U8 4#usize) 44#usize)
-  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize) :
-  Result (Array (Array Std.U8 16#usize) 11#usize)
-  := do
-  loop
-    (fun (round_keys1, round1) => aes.expand_key_loop2.body words round_keys1
-      round1)
-    (round_keys, round)
-
-/-- [apeiron_word::aes::expand_key]:
-    Source: '../../src/crypto/aes.rs', lines 99:0-155:1 -/
-def aes.expand_key
-  (key : Array Std.U8 16#usize) :
-  Result (Array (Array Std.U8 16#usize) 11#usize)
-  := do
-  let a := Array.repeat 4#usize 0#u8
-  let words := Array.repeat 44#usize a
-  let words1 ← aes.expand_key_loop0 key words 0#usize
-  let words2 ← aes.expand_key_loop1 words1 4#usize
-  let a1 := Array.repeat 16#usize 0#u8
-  let round_keys := Array.repeat 11#usize a1
-  aes.expand_key_loop2 words2 round_keys 0#usize
-
-/-- [apeiron_word::aes::add_round_key]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 162:4-165:5 -/
-@[rust_loop_body]
-def aes.add_round_key_loop.body
-  (rk : Array Std.U8 16#usize) (state : Array Std.U8 16#usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < aes.BLOCK_LEN
-  then
-    let i1 ← Array.index_usize rk i
-    let i2 ← Array.index_usize state i
-    let i3 ← lift (i2 ^^^ i1)
-    let a ← Array.update state i i3
-    let i4 ← i + 1#usize
-    ok (cont (a, i4))
-  else ok (done state)
-
-/-- [apeiron_word::aes::add_round_key]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 162:4-165:5 -/
-@[rust_loop]
-def aes.add_round_key_loop
-  (state : Array Std.U8 16#usize) (rk : Array Std.U8 16#usize) (i : Std.Usize)
-  :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (state1, i1) => aes.add_round_key_loop.body rk state1 i1)
-    (state, i)
-
-/-- [apeiron_word::aes::add_round_key]:
-    Source: '../../src/crypto/aes.rs', lines 160:0-166:1 -/
-@[reducible]
-def aes.add_round_key
-  (state : Array Std.U8 16#usize) (rk : Array Std.U8 16#usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  aes.add_round_key_loop state rk 0#usize
-
-/-- [apeiron_word::aes::sub_bytes]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 173:4-176:5 -/
-@[rust_loop_body]
-def aes.sub_bytes_loop.body
-  (sbox : Array Std.U8 256#usize) (state : Array Std.U8 16#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < aes.BLOCK_LEN
-  then
-    let i1 ← Array.index_usize state i
-    let i2 ← lift (UScalar.cast .Usize i1)
-    let i3 ← Array.index_usize sbox i2
-    let a ← Array.update state i i3
-    let i4 ← i + 1#usize
-    ok (cont (a, i4))
-  else ok (done state)
-
-/-- [apeiron_word::aes::sub_bytes]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 173:4-176:5 -/
-@[rust_loop]
-def aes.sub_bytes_loop
-  (state : Array Std.U8 16#usize) (sbox : Array Std.U8 256#usize)
-  (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (state1, i1) => aes.sub_bytes_loop.body sbox state1 i1)
-    (state, i)
-
-/-- [apeiron_word::aes::sub_bytes]:
-    Source: '../../src/crypto/aes.rs', lines 171:0-177:1 -/
-@[reducible]
-def aes.sub_bytes
-  (state : Array Std.U8 16#usize) (sbox : Array Std.U8 256#usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  aes.sub_bytes_loop state sbox 0#usize
-
-/-- [apeiron_word::aes::shift_rows]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 184:4-212:5 -/
-@[rust_loop_body]
-def aes.shift_rows_loop.body
-  (state : Array Std.U8 16#usize) (r : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if r < 4#usize
-  then
-    let a0 ← Array.index_usize state r
-    let i ← r + 4#usize
-    let a1 ← Array.index_usize state i
-    let i1 ← r + 8#usize
-    let a2 ← Array.index_usize state i1
-    let i2 ← r + 12#usize
-    let a3 ← Array.index_usize state i2
-    let state1 ←
-      match r.val with
-      | 1 =>
-        do
-        let state2 ← Array.update state 1#usize a1
-        let i3 ← 1#usize + 4#usize
-        let state3 ← Array.update state2 i3 a2
-        let i4 ← 1#usize + 8#usize
-        let state4 ← Array.update state3 i4 a3
-        let i5 ← 1#usize + 12#usize
-        Array.update state4 i5 a0
-      | 2 =>
-        do
-        let state2 ← Array.update state 2#usize a2
-        let i3 ← 2#usize + 4#usize
-        let state3 ← Array.update state2 i3 a3
-        let i4 ← 2#usize + 8#usize
-        let state4 ← Array.update state3 i4 a0
-        let i5 ← 2#usize + 12#usize
-        Array.update state4 i5 a1
-      | _ =>
-        do
-        let state2 ← Array.update state r a3
-        let state3 ← Array.update state2 i a0
-        let state4 ← Array.update state3 i1 a1
-        Array.update state4 i2 a2
-    let r1 ← r + 1#usize
-    ok (cont (state1, r1))
-  else ok (done state)
-
-/-- [apeiron_word::aes::shift_rows]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 184:4-212:5 -/
-@[rust_loop]
-def aes.shift_rows_loop
-  (state : Array Std.U8 16#usize) (r : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (state1, r1) => aes.shift_rows_loop.body state1 r1)
-    (state, r)
-
-/-- [apeiron_word::aes::shift_rows]:
-    Source: '../../src/crypto/aes.rs', lines 182:0-213:1 -/
-@[reducible]
-def aes.shift_rows
-  (state : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
-  aes.shift_rows_loop state 1#usize
-
-/-- [apeiron_word::aes::inv_shift_rows]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 220:4-248:5 -/
-@[rust_loop_body]
-def aes.inv_shift_rows_loop.body
-  (state : Array Std.U8 16#usize) (r : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if r < 4#usize
-  then
-    let a0 ← Array.index_usize state r
-    let i ← r + 4#usize
-    let a1 ← Array.index_usize state i
-    let i1 ← r + 8#usize
-    let a2 ← Array.index_usize state i1
-    let i2 ← r + 12#usize
-    let a3 ← Array.index_usize state i2
-    let state1 ←
-      match r.val with
-      | 1 =>
-        do
-        let state2 ← Array.update state 1#usize a3
-        let i3 ← 1#usize + 4#usize
-        let state3 ← Array.update state2 i3 a0
-        let i4 ← 1#usize + 8#usize
-        let state4 ← Array.update state3 i4 a1
-        let i5 ← 1#usize + 12#usize
-        Array.update state4 i5 a2
-      | 2 =>
-        do
-        let state2 ← Array.update state 2#usize a2
-        let i3 ← 2#usize + 4#usize
-        let state3 ← Array.update state2 i3 a3
-        let i4 ← 2#usize + 8#usize
-        let state4 ← Array.update state3 i4 a0
-        let i5 ← 2#usize + 12#usize
-        Array.update state4 i5 a1
-      | _ =>
-        do
-        let state2 ← Array.update state r a1
-        let state3 ← Array.update state2 i a2
-        let state4 ← Array.update state3 i1 a3
-        Array.update state4 i2 a0
-    let r1 ← r + 1#usize
-    ok (cont (state1, r1))
-  else ok (done state)
-
-/-- [apeiron_word::aes::inv_shift_rows]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 220:4-248:5 -/
-@[rust_loop]
-def aes.inv_shift_rows_loop
-  (state : Array Std.U8 16#usize) (r : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (state1, r1) => aes.inv_shift_rows_loop.body state1 r1)
-    (state, r)
-
-/-- [apeiron_word::aes::inv_shift_rows]:
-    Source: '../../src/crypto/aes.rs', lines 218:0-249:1 -/
-@[reducible]
-def aes.inv_shift_rows
-  (state : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
-  aes.inv_shift_rows_loop state 1#usize
-
-/-- [apeiron_word::aes::mix_column]:
-    Source: '../../src/crypto/aes.rs', lines 254:0-263:1 -/
-def aes.mix_column (a : Slice Std.U8) : Result (Slice Std.U8) := do
-  let a0 ← Slice.index_usize a 0#usize
-  let a1 ← Slice.index_usize a 1#usize
-  let a2 ← Slice.index_usize a 2#usize
-  let a3 ← Slice.index_usize a 3#usize
-  let i ← aes.gf_mul a0 2#u8
-  let i1 ← aes.gf_mul a1 3#u8
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← lift (i2 ^^^ a2)
-  let i4 ← lift (i3 ^^^ a3)
-  let a4 ← Slice.update a 0#usize i4
-  let i5 ← aes.gf_mul a1 2#u8
-  let i6 ← lift (a0 ^^^ i5)
-  let i7 ← aes.gf_mul a2 3#u8
-  let i8 ← lift (i6 ^^^ i7)
-  let i9 ← lift (i8 ^^^ a3)
-  let a5 ← Slice.update a4 1#usize i9
-  let i10 ← lift (a0 ^^^ a1)
-  let i11 ← aes.gf_mul a2 2#u8
-  let i12 ← lift (i10 ^^^ i11)
-  let i13 ← aes.gf_mul a3 3#u8
-  let i14 ← lift (i12 ^^^ i13)
-  let a6 ← Slice.update a5 2#usize i14
-  let i15 ← aes.gf_mul a0 3#u8
-  let i16 ← lift (i15 ^^^ a1)
-  let i17 ← lift (i16 ^^^ a2)
-  let i18 ← aes.gf_mul a3 2#u8
-  let i19 ← lift (i17 ^^^ i18)
-  Slice.update a6 3#usize i19
-
-/-- [apeiron_word::aes::inv_mix_column]:
-    Source: '../../src/crypto/aes.rs', lines 269:0-278:1 -/
-def aes.inv_mix_column (a : Slice Std.U8) : Result (Slice Std.U8) := do
-  let a0 ← Slice.index_usize a 0#usize
-  let a1 ← Slice.index_usize a 1#usize
-  let a2 ← Slice.index_usize a 2#usize
-  let a3 ← Slice.index_usize a 3#usize
-  let i ← aes.gf_mul a0 14#u8
-  let i1 ← aes.gf_mul a1 11#u8
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← aes.gf_mul a2 13#u8
-  let i4 ← lift (i2 ^^^ i3)
-  let i5 ← aes.gf_mul a3 9#u8
-  let i6 ← lift (i4 ^^^ i5)
-  let a4 ← Slice.update a 0#usize i6
-  let i7 ← aes.gf_mul a0 9#u8
-  let i8 ← aes.gf_mul a1 14#u8
-  let i9 ← lift (i7 ^^^ i8)
-  let i10 ← aes.gf_mul a2 11#u8
-  let i11 ← lift (i9 ^^^ i10)
-  let i12 ← aes.gf_mul a3 13#u8
-  let i13 ← lift (i11 ^^^ i12)
-  let a5 ← Slice.update a4 1#usize i13
-  let i14 ← aes.gf_mul a0 13#u8
-  let i15 ← aes.gf_mul a1 9#u8
-  let i16 ← lift (i14 ^^^ i15)
-  let i17 ← aes.gf_mul a2 14#u8
-  let i18 ← lift (i16 ^^^ i17)
-  let i19 ← aes.gf_mul a3 11#u8
-  let i20 ← lift (i18 ^^^ i19)
-  let a6 ← Slice.update a5 2#usize i20
-  let i21 ← aes.gf_mul a0 11#u8
-  let i22 ← aes.gf_mul a1 13#u8
-  let i23 ← lift (i21 ^^^ i22)
-  let i24 ← aes.gf_mul a2 9#u8
-  let i25 ← lift (i23 ^^^ i24)
-  let i26 ← aes.gf_mul a3 14#u8
-  let i27 ← lift (i25 ^^^ i26)
-  Slice.update a6 3#usize i27
-
-/-- [apeiron_word::aes::aes128_encrypt_block]: loop body 1:
-    Source: '../../src/crypto/aes.rs', lines 300:8-304:9
-    Visibility: public -/
-@[rust_loop_body]
-def aes.aes128_encrypt_block_loop0_loop0.body
-  (s : Array Std.U8 16#usize) (c : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if c < 4#usize
-  then
-    let o ← 4#usize * c
-    let i ← o + 4#usize
-    let (s1, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) s
-        { start := o, «end» := i }
-    let s2 ← aes.mix_column s1
-    let c1 ← c + 1#usize
-    let s3 := index_mut_back s2
-    ok (cont (s3, c1))
-  else ok (done s)
-
-/-- [apeiron_word::aes::aes128_encrypt_block]: loop 1:
-    Source: '../../src/crypto/aes.rs', lines 300:8-304:9
-    Visibility: public -/
-@[rust_loop]
-def aes.aes128_encrypt_block_loop0_loop0
-  (s : Array Std.U8 16#usize) (c : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (s1, c1) => aes.aes128_encrypt_block_loop0_loop0.body s1 c1)
-    (s, c)
-
-/-- [apeiron_word::aes::aes128_encrypt_block]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 296:10-296:24
-    Visibility: public -/
-@[rust_loop_body]
-def aes.aes128_encrypt_block_loop0.body
-  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
-  (round : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if round < aes.ROUNDS
-  then
-    let s1 ← aes.sub_bytes s aes.SBOX
-    let s2 ← aes.shift_rows s1
-    let s3 ← aes.aes128_encrypt_block_loop0_loop0 s2 0#usize
-    let a ← Array.index_usize rk round
-    let s4 ← aes.add_round_key s3 a
-    let round1 ← round + 1#usize
-    ok (cont (s4, round1))
-  else ok (done s)
-
-/-- [apeiron_word::aes::aes128_encrypt_block]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 296:10-296:24
-    Visibility: public -/
-@[rust_loop]
-def aes.aes128_encrypt_block_loop0
-  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
-  (round : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (s1, round1) => aes.aes128_encrypt_block_loop0.body rk s1 round1)
-    (s, round)
-
-/-- [apeiron_word::aes::aes128_encrypt_block]:
-    Source: '../../src/crypto/aes.rs', lines 290:0-313:1
-    Visibility: public -/
-def aes.aes128_encrypt_block
-  (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  let rk ← aes.expand_key key
-  let a ← Array.index_usize rk 0#usize
-  let block1 ← aes.add_round_key block a
-  let s ← aes.aes128_encrypt_block_loop0 rk block1 1#usize
-  let s1 ← aes.sub_bytes s aes.SBOX
-  let s2 ← aes.shift_rows s1
-  let a1 ← Array.index_usize rk aes.ROUNDS
-  aes.add_round_key s2 a1
-
-/-- [apeiron_word::aes::aes128_decrypt_block]: loop body 1:
-    Source: '../../src/crypto/aes.rs', lines 335:8-339:9
-    Visibility: public -/
-@[rust_loop_body]
-def aes.aes128_decrypt_block_loop0_loop0.body
-  (s : Array Std.U8 16#usize) (c : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if c < 4#usize
-  then
-    let o ← 4#usize * c
-    let i ← o + 4#usize
-    let (s1, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) s
-        { start := o, «end» := i }
-    let s2 ← aes.inv_mix_column s1
-    let c1 ← c + 1#usize
-    let s3 := index_mut_back s2
-    ok (cont (s3, c1))
-  else ok (done s)
-
-/-- [apeiron_word::aes::aes128_decrypt_block]: loop 1:
-    Source: '../../src/crypto/aes.rs', lines 335:8-339:9
-    Visibility: public -/
-@[rust_loop]
-def aes.aes128_decrypt_block_loop0_loop0
-  (s : Array Std.U8 16#usize) (c : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (s1, c1) => aes.aes128_decrypt_block_loop0_loop0.body s1 c1)
-    (s, c)
-
-/-- [apeiron_word::aes::aes128_decrypt_block]: loop body 0:
-    Source: '../../src/crypto/aes.rs', lines 330:10-331:30
-    Visibility: public -/
-@[rust_loop_body]
-def aes.aes128_decrypt_block_loop0.body
-  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
-  (round : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if round > 0#usize
-  then
-    let s1 ← aes.inv_shift_rows s
-    let a ← aes.INV_SBOX
-    let s2 ← aes.sub_bytes s1 a
-    let a1 ← Array.index_usize rk round
-    let s3 ← aes.add_round_key s2 a1
-    let s4 ← aes.aes128_decrypt_block_loop0_loop0 s3 0#usize
-    let round1 ← round - 1#usize
-    ok (cont (s4, round1))
-  else ok (done s)
-
-/-- [apeiron_word::aes::aes128_decrypt_block]: loop 0:
-    Source: '../../src/crypto/aes.rs', lines 330:10-331:30
-    Visibility: public -/
-@[rust_loop]
-def aes.aes128_decrypt_block_loop0
-  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
-  (round : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (s1, round1) => aes.aes128_decrypt_block_loop0.body rk s1 round1)
-    (s, round)
-
-/-- [apeiron_word::aes::aes128_decrypt_block]:
-    Source: '../../src/crypto/aes.rs', lines 324:0-346:1
-    Visibility: public -/
-def aes.aes128_decrypt_block
-  (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  let rk ← aes.expand_key key
-  let a ← Array.index_usize rk aes.ROUNDS
-  let block1 ← aes.add_round_key block a
-  let round ← aes.ROUNDS - 1#usize
-  let s ← aes.aes128_decrypt_block_loop0 rk block1 round
-  let s1 ← aes.inv_shift_rows s
-  let a1 ← aes.INV_SBOX
-  let s2 ← aes.sub_bytes s1 a1
-  let a2 ← Array.index_usize rk 0#usize
-  aes.add_round_key s2 a2
-
-/-- [apeiron_word::chacha::ONETIME_KEY_LEN]
-    Source: '../../src/crypto/chacha.rs', lines 32:0-32:38
-    Visibility: public -/
-@[global_simps, irreducible] def chacha.ONETIME_KEY_LEN : Std.Usize := 32#usize
-
-/-- [apeiron_word::chacha::BLOCK_LEN]
-    Source: '../../src/crypto/chacha.rs', lines 35:0-35:32
-    Visibility: public -/
-@[global_simps, irreducible] def chacha.BLOCK_LEN : Std.Usize := 64#usize
-
-/-- [apeiron_word::chacha::TAG_LEN]
-    Source: '../../src/crypto/chacha.rs', lines 38:0-38:30
-    Visibility: public -/
-@[global_simps, irreducible] def chacha.TAG_LEN : Std.Usize := 16#usize
-
-/-- [apeiron_word::chacha::Error]
-    Source: '../../src/crypto/chacha.rs', lines 42:0-47:1
-    Visibility: public -/
-@[discriminant isize]
-inductive chacha.Error where
-| CiphertextTooShort : chacha.Error
-| AuthenticationFailed : chacha.Error
-
-/-- [apeiron_word::chacha::CONSTANTS]
-    Source: '../../src/crypto/chacha.rs', lines 50:0-50:81 -/
-@[global_simps, irreducible]
-def chacha.CONSTANTS : Array Std.U32 4#usize :=
-  Array.make 4#usize [
-    1634760805#u32, 857760878#u32, 2036477234#u32, 1797285236#u32
-    ]
-
-/-- [apeiron_word::chacha::quarter_round]:
-    Source: '../../src/crypto/chacha.rs', lines 55:0-64:1 -/
-def chacha.quarter_round
-  (s : Array Std.U32 16#usize) (a : Std.Usize) (b : Std.Usize) (c : Std.Usize)
-  (d : Std.Usize) :
-  Result (Array Std.U32 16#usize)
-  := do
-  let i ← Array.index_usize s a
-  let i1 ← Array.index_usize s b
-  let i2 ← lift (core.num.U32.wrapping_add i i1)
-  let s1 ← Array.update s a i2
-  let i3 ← Array.index_usize s1 d
-  let i4 ← Array.index_usize s1 a
-  let i5 ← lift (i3 ^^^ i4)
-  let i6 ← lift (core.num.U32.rotate_left i5 16#u32)
-  let s2 ← Array.update s1 d i6
-  let i7 ← Array.index_usize s2 c
-  let i8 ← Array.index_usize s2 d
-  let i9 ← lift (core.num.U32.wrapping_add i7 i8)
-  let s3 ← Array.update s2 c i9
-  let i10 ← Array.index_usize s3 b
-  let i11 ← Array.index_usize s3 c
-  let i12 ← lift (i10 ^^^ i11)
-  let i13 ← lift (core.num.U32.rotate_left i12 12#u32)
-  let s4 ← Array.update s3 b i13
-  let i14 ← Array.index_usize s4 a
-  let i15 ← Array.index_usize s4 b
-  let i16 ← lift (core.num.U32.wrapping_add i14 i15)
-  let s5 ← Array.update s4 a i16
-  let i17 ← Array.index_usize s5 d
-  let i18 ← Array.index_usize s5 a
-  let i19 ← lift (i17 ^^^ i18)
-  let i20 ← lift (core.num.U32.rotate_left i19 8#u32)
-  let s6 ← Array.update s5 d i20
-  let i21 ← Array.index_usize s6 c
-  let i22 ← Array.index_usize s6 d
-  let i23 ← lift (core.num.U32.wrapping_add i21 i22)
-  let s7 ← Array.update s6 c i23
-  let i24 ← Array.index_usize s7 b
-  let i25 ← Array.index_usize s7 c
-  let i26 ← lift (i24 ^^^ i25)
-  let i27 ← lift (core.num.U32.rotate_left i26 7#u32)
-  Array.update s7 b i27
-
-/-- [apeiron_word::chacha::le32_at]:
-    Source: '../../src/crypto/chacha.rs', lines 70:0-72:1 -/
-def chacha.le32_at
-  (bytes : Slice Std.U8) (o : Std.Usize) : Result Std.U32 := do
-  let i ← Slice.index_usize bytes o
-  let i1 ← o + 1#usize
-  let i2 ← Slice.index_usize bytes i1
-  let i3 ← o + 2#usize
-  let i4 ← Slice.index_usize bytes i3
-  let i5 ← o + 3#usize
-  let i6 ← Slice.index_usize bytes i5
-  ok (core.num.U32.from_le_bytes (Array.make 4#usize [ i, i2, i4, i6 ]))
-
-/-- [apeiron_word::chacha::write_le32_at]:
-    Source: '../../src/crypto/chacha.rs', lines 77:0-83:1 -/
-def chacha.write_le32_at
-  (out : Slice Std.U8) (o : Std.Usize) (v : Std.U32) :
-  Result (Slice Std.U8)
-  := do
-  let b ← lift (core.num.U32.to_le_bytes v)
-  let i ← Array.index_usize b 0#usize
-  let out1 ← Slice.update out o i
-  let i1 ← Array.index_usize b 1#usize
-  let i2 ← o + 1#usize
-  let out2 ← Slice.update out1 i2 i1
-  let i3 ← Array.index_usize b 2#usize
-  let i4 ← o + 2#usize
-  let out3 ← Slice.update out2 i4 i3
-  let i5 ← Array.index_usize b 3#usize
-  let i6 ← o + 3#usize
-  Slice.update out3 i6 i5
-
-/-- [apeiron_word::chacha::permute]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 91:4-102:5 -/
-@[rust_loop_body]
-def chacha.permute_loop.body
-  (state : Array Std.U32 16#usize) (round : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
-    16#usize))
-  := do
-  if round < 10#usize
-  then
-    let state1 ← chacha.quarter_round state 0#usize 4#usize 8#usize 12#usize
-    let state2 ← chacha.quarter_round state1 1#usize 5#usize 9#usize 13#usize
-    let state3 ←
-      chacha.quarter_round state2 2#usize 6#usize 10#usize 14#usize
-    let state4 ←
-      chacha.quarter_round state3 3#usize 7#usize 11#usize 15#usize
-    let state5 ←
-      chacha.quarter_round state4 0#usize 5#usize 10#usize 15#usize
-    let state6 ←
-      chacha.quarter_round state5 1#usize 6#usize 11#usize 12#usize
-    let state7 ← chacha.quarter_round state6 2#usize 7#usize 8#usize 13#usize
-    let state8 ← chacha.quarter_round state7 3#usize 4#usize 9#usize 14#usize
-    let round1 ← round + 1#usize
-    ok (cont (state8, round1))
-  else ok (done state)
-
-/-- [apeiron_word::chacha::permute]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 91:4-102:5 -/
-@[rust_loop]
-def chacha.permute_loop
-  (state : Array Std.U32 16#usize) (round : Std.Usize) :
-  Result (Array Std.U32 16#usize)
-  := do
-  loop
-    (fun (state1, round1) => chacha.permute_loop.body state1 round1)
-    (state, round)
-
-/-- [apeiron_word::chacha::permute]:
-    Source: '../../src/crypto/chacha.rs', lines 89:0-103:1 -/
-@[reducible]
-def chacha.permute
-  (state : Array Std.U32 16#usize) : Result (Array Std.U32 16#usize) := do
-  chacha.permute_loop state 0#usize
-
-/-- [apeiron_word::chacha::state_from]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 111:4-114:5 -/
-@[rust_loop_body]
-def chacha.state_from_loop0.body
-  (s : Array Std.U32 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
-    16#usize))
-  := do
-  if i < 4#usize
-  then
-    let i1 ← Array.index_usize chacha.CONSTANTS i
-    let a ← Array.update s i i1
-    let i2 ← i + 1#usize
-    ok (cont (a, i2))
-  else ok (done s)
-
-/-- [apeiron_word::chacha::state_from]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 111:4-114:5 -/
-@[rust_loop]
-def chacha.state_from_loop0
-  (s : Array Std.U32 16#usize) (i : Std.Usize) :
-  Result (Array Std.U32 16#usize)
-  := do
-  loop
-    (fun (s1, i1) => chacha.state_from_loop0.body s1 i1)
-    (s, i)
-
-/-- [apeiron_word::chacha::state_from]: loop body 1:
-    Source: '../../src/crypto/chacha.rs', lines 116:4-119:5 -/
-@[rust_loop_body]
-def chacha.state_from_loop1.body
-  (key : Array Std.U8 32#usize) (s : Array Std.U32 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
-    16#usize))
-  := do
-  if i < 8#usize
-  then
-    let s1 ← lift (Array.to_slice key)
-    let i1 ← i * 4#usize
-    let i2 ← chacha.le32_at s1 i1
-    let i3 ← 4#usize + i
-    let a ← Array.update s i3 i2
-    let i4 ← i + 1#usize
-    ok (cont (a, i4))
-  else ok (done s)
-
-/-- [apeiron_word::chacha::state_from]: loop 1:
-    Source: '../../src/crypto/chacha.rs', lines 116:4-119:5 -/
-@[rust_loop]
-def chacha.state_from_loop1
-  (key : Array Std.U8 32#usize) (s : Array Std.U32 16#usize) (i : Std.Usize) :
-  Result (Array Std.U32 16#usize)
-  := do
-  loop
-    (fun (s1, i1) => chacha.state_from_loop1.body key s1 i1)
-    (s, i)
-
-/-- [apeiron_word::chacha::state_from]: loop body 2:
-    Source: '../../src/crypto/chacha.rs', lines 122:4-125:5 -/
-@[rust_loop_body]
-def chacha.state_from_loop2.body
-  (nonce : Array Std.U8 12#usize) (s : Array Std.U32 16#usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
-    16#usize))
-  := do
-  if i < 3#usize
-  then
-    let s1 ← lift (Array.to_slice nonce)
-    let i1 ← i * 4#usize
-    let i2 ← chacha.le32_at s1 i1
-    let i3 ← 13#usize + i
-    let a ← Array.update s i3 i2
-    let i4 ← i + 1#usize
-    ok (cont (a, i4))
-  else ok (done s)
-
-/-- [apeiron_word::chacha::state_from]: loop 2:
-    Source: '../../src/crypto/chacha.rs', lines 122:4-125:5 -/
-@[rust_loop]
-def chacha.state_from_loop2
-  (nonce : Array Std.U8 12#usize) (s : Array Std.U32 16#usize) (i : Std.Usize)
-  :
-  Result (Array Std.U32 16#usize)
-  := do
-  loop
-    (fun (s1, i1) => chacha.state_from_loop2.body nonce s1 i1)
-    (s, i)
-
-/-- [apeiron_word::chacha::state_from]:
-    Source: '../../src/crypto/chacha.rs', lines 108:0-127:1 -/
-def chacha.state_from
-  (key : Array Std.U8 32#usize) (counter : Std.U32)
-  (nonce : Array Std.U8 12#usize) :
-  Result (Array Std.U32 16#usize)
-  := do
-  let s := Array.repeat 16#usize 0#u32
-  let s1 ← chacha.state_from_loop0 s 0#usize
-  let s2 ← chacha.state_from_loop1 key s1 0#usize
-  let a ← Array.update s2 12#usize counter
-  chacha.state_from_loop2 nonce a 0#usize
-
-/-- [apeiron_word::chacha::chacha20_block]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 145:4-148:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.chacha20_block_loop.body
-  (state : Array Std.U32 16#usize) (initial : Array Std.U32 16#usize)
-  (block : Array Std.U8 64#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 64#usize) × Std.Usize) (Array Std.U8
-    64#usize))
-  := do
-  if i < 16#usize
-  then
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
-    let i1 ← i * 4#usize
-    let i2 ← Array.index_usize state i
-    let i3 ← Array.index_usize initial i
-    let i4 ← lift (core.num.U32.wrapping_add i2 i3)
-    let s1 ← chacha.write_le32_at s i1 i4
-    let i5 ← i + 1#usize
-    let block1 := to_slice_mut_back s1
-    ok (cont (block1, i5))
-  else ok (done block)
-
-/-- [apeiron_word::chacha::chacha20_block]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 145:4-148:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.chacha20_block_loop
-  (state : Array Std.U32 16#usize) (initial : Array Std.U32 16#usize)
-  (block : Array Std.U8 64#usize) (i : Std.Usize) :
-  Result (Array Std.U8 64#usize)
-  := do
-  loop
-    (fun (block1, i1) => chacha.chacha20_block_loop.body state initial block1
-      i1)
-    (block, i)
-
-/-- [apeiron_word::chacha::chacha20_block]:
-    Source: '../../src/crypto/chacha.rs', lines 134:0-150:1
-    Visibility: public -/
-def chacha.chacha20_block
-  (key : Array Std.U8 32#usize) (counter : Std.U32)
-  (nonce : Array Std.U8 12#usize) :
-  Result (Array Std.U8 64#usize)
-  := do
-  let state ← chacha.state_from key counter nonce
-  let state1 ← chacha.permute state
-  let block := Array.repeat 64#usize 0#u8
-  chacha.chacha20_block_loop state1 state block 0#usize
-
-/-- [apeiron_word::chacha::chacha20_xor]: loop body 1:
-    Source: '../../src/crypto/chacha.rs', lines 168:8-171:9
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.chacha20_xor_loop0_loop0.body
-  (offset : Std.Usize) (ks : Array Std.U8 64#usize) (stop : Std.Usize)
-  (data : Slice Std.U8) (i : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
-  := do
-  if i < stop
-  then
-    let i1 ← i - offset
-    let i2 ← Array.index_usize ks i1
-    let i3 ← Slice.index_usize data i
-    let i4 ← lift (i3 ^^^ i2)
-    let s ← Slice.update data i i4
-    let i5 ← i + 1#usize
-    ok (cont (s, i5))
-  else ok (done data)
-
-/-- [apeiron_word::chacha::chacha20_xor]: loop 1:
-    Source: '../../src/crypto/chacha.rs', lines 168:8-171:9
-    Visibility: public -/
-@[rust_loop]
-def chacha.chacha20_xor_loop0_loop0
-  (data : Slice Std.U8) (offset : Std.Usize) (ks : Array Std.U8 64#usize)
-  (stop : Std.Usize) (i : Std.Usize) :
-  Result (Slice Std.U8)
-  := do
-  loop
-    (fun (data1, i1) => chacha.chacha20_xor_loop0_loop0.body offset ks stop
-      data1 i1)
-    (data, i)
-
-/-- [apeiron_word::chacha::chacha20_xor]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 163:4-174:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.chacha20_xor_loop0.body
-  (key : Array Std.U8 32#usize) (counter : Std.U32)
-  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8)
-  (block_index : Std.Usize) (offset : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.Usize) (Slice
-    Std.U8))
-  := do
-  let i := Slice.len data
-  if offset < i
-  then
-    let i1 ← lift (UScalar.cast .U32 block_index)
-    let i2 ← lift (core.num.U32.wrapping_add counter i1)
-    let ks ← chacha.chacha20_block key i2 nonce
-    let «end» ← offset + chacha.BLOCK_LEN
-    let i3 := Slice.len data
-    let stop ← if «end» < i3
-                 then ok «end»
-                 else ok (Slice.len data)
-    let data1 ← chacha.chacha20_xor_loop0_loop0 data offset ks stop offset
-    let block_index1 ← block_index + 1#usize
-    ok (cont (data1, block_index1, stop))
-  else ok (done data)
-
-/-- [apeiron_word::chacha::chacha20_xor]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 163:4-174:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.chacha20_xor_loop0
-  (key : Array Std.U8 32#usize) (counter : Std.U32)
-  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8)
-  (block_index : Std.Usize) (offset : Std.Usize) :
-  Result (Slice Std.U8)
-  := do
-  loop
-    (fun (data1, block_index1, offset1) => chacha.chacha20_xor_loop0.body key
-      counter nonce data1 block_index1 offset1)
-    (data, block_index, offset)
-
-/-- [apeiron_word::chacha::chacha20_xor]:
-    Source: '../../src/crypto/chacha.rs', lines 160:0-175:1
-    Visibility: public -/
-@[reducible]
-def chacha.chacha20_xor
-  (key : Array Std.U8 32#usize) (counter : Std.U32)
-  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8) :
-  Result (Slice Std.U8)
-  := do
-  chacha.chacha20_xor_loop0 key counter nonce data 0#usize 0#usize
-
-/-- [apeiron_word::chacha::poly1305_clamp]:
-    Source: '../../src/crypto/chacha.rs', lines 184:0-192:1 -/
-def chacha.poly1305_clamp
-  (r : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
-  let i ← Array.index_usize r 3#usize
-  let i1 ← lift (i &&& 15#u8)
-  let r1 ← Array.update r 3#usize i1
-  let i2 ← Array.index_usize r1 7#usize
-  let i3 ← lift (i2 &&& 15#u8)
-  let r2 ← Array.update r1 7#usize i3
-  let i4 ← Array.index_usize r2 11#usize
-  let i5 ← lift (i4 &&& 15#u8)
-  let r3 ← Array.update r2 11#usize i5
-  let i6 ← Array.index_usize r3 15#usize
-  let i7 ← lift (i6 &&& 15#u8)
-  let r4 ← Array.update r3 15#usize i7
-  let i8 ← Array.index_usize r4 4#usize
-  let i9 ← lift (i8 &&& 252#u8)
-  let r5 ← Array.update r4 4#usize i9
-  let i10 ← Array.index_usize r5 8#usize
-  let i11 ← lift (i10 &&& 252#u8)
-  let r6 ← Array.update r5 8#usize i11
-  let i12 ← Array.index_usize r6 12#usize
-  let i13 ← lift (i12 &&& 252#u8)
-  Array.update r6 12#usize i13
-
-/-- [apeiron_word::chacha::poly1305_limbs]:
-    Source: '../../src/crypto/chacha.rs', lines 200:0-208:1 -/
-def chacha.poly1305_limbs
-  (r : Array Std.U8 16#usize) : Result (Array Std.U64 5#usize) := do
-  let s ← lift (Array.to_slice r)
-  let i ← chacha.le32_at s 0#usize
-  let i1 ← lift (core.convert.num.FromU64U32.from i)
-  let i2 ← lift (i1 &&& 67108863#u64)
-  let s1 ← lift (Array.to_slice r)
-  let i3 ← chacha.le32_at s1 3#usize
-  let i4 ← lift (core.convert.num.FromU64U32.from i3)
-  let i5 ← i4 >>> 2#i32
-  let i6 ← lift (i5 &&& 67108863#u64)
-  let s2 ← lift (Array.to_slice r)
-  let i7 ← chacha.le32_at s2 6#usize
-  let i8 ← lift (core.convert.num.FromU64U32.from i7)
-  let i9 ← i8 >>> 4#i32
-  let i10 ← lift (i9 &&& 67108863#u64)
-  let s3 ← lift (Array.to_slice r)
-  let i11 ← chacha.le32_at s3 9#usize
-  let i12 ← lift (core.convert.num.FromU64U32.from i11)
-  let i13 ← i12 >>> 6#i32
-  let i14 ← lift (i13 &&& 67108863#u64)
-  let s4 ← lift (Array.to_slice r)
-  let i15 ← chacha.le32_at s4 12#usize
-  let i16 ← lift (core.convert.num.FromU64U32.from i15)
-  let i17 ← i16 >>> 8#i32
-  let i18 ← lift (i17 &&& 67108863#u64)
-  ok (Array.make 5#usize [ i2, i6, i10, i14, i18 ])
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 357:4-362:5 -/
-@[rust_loop_body]
-def chacha.poly1305_finish_loop0.body
-  (h : Array Std.U64 5#usize) (g : Array Std.U64 5#usize) (c : Std.U64)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 5#usize) × Std.U64 × Std.Usize) ((Array
-    Std.U64 5#usize) × Std.U64))
-  := do
-  if i < 4#usize
-  then
-    let i1 ← Array.index_usize h i
-    let i2 ← lift (core.num.U64.wrapping_add i1 c)
-    let g1 ← Array.update g i i2
-    let i3 ← Array.index_usize g1 i
-    let c1 ← i3 >>> 26#i32
-    let i4 ← lift (i3 &&& 67108863#u64)
-    let a ← Array.update g1 i i4
-    let i5 ← i + 1#usize
-    ok (cont (a, c1, i5))
-  else ok (done (g, c))
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 357:4-362:5 -/
-@[rust_loop]
-def chacha.poly1305_finish_loop0
-  (h : Array Std.U64 5#usize) (g : Array Std.U64 5#usize) (c : Std.U64)
-  (i : Std.Usize) :
-  Result ((Array Std.U64 5#usize) × Std.U64)
-  := do
-  loop
-    (fun (g1, c1, i1) => chacha.poly1305_finish_loop0.body h g1 c1 i1)
-    (g, c, i)
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop body 1:
-    Source: '../../src/crypto/chacha.rs', lines 395:4-401:5 -/
-@[rust_loop_body]
-def chacha.poly1305_finish_loop1.body
-  (s : Array Std.U8 16#usize) (f : Array Std.U32 4#usize) (carry : Std.U32)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 4#usize) × Std.U32 × Std.Usize) (Array
-    Std.U32 4#usize))
-  := do
-  if i < 4#usize
-  then
-    let s1 ← lift (Array.to_slice s)
-    let i1 ← i * 4#usize
-    let pad ← chacha.le32_at s1 i1
-    let i2 ← Array.index_usize f i
-    let i3 ← lift (core.convert.num.FromU64U32.from i2)
-    let i4 ← lift (core.convert.num.FromU64U32.from pad)
-    let i5 ← i3 + i4
-    let i6 ← lift (core.convert.num.FromU64U32.from carry)
-    let sum ← i5 + i6
-    let i7 ← lift (UScalar.cast .U32 sum)
-    let a ← Array.update f i i7
-    let i8 ← sum >>> 32#i32
-    let carry1 ← lift (UScalar.cast .U32 i8)
-    let i9 ← i + 1#usize
-    ok (cont (a, carry1, i9))
-  else ok (done f)
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop 1:
-    Source: '../../src/crypto/chacha.rs', lines 395:4-401:5 -/
-@[rust_loop]
-def chacha.poly1305_finish_loop1
-  (s : Array Std.U8 16#usize) (f : Array Std.U32 4#usize) (carry : Std.U32)
-  (i : Std.Usize) :
-  Result (Array Std.U32 4#usize)
-  := do
-  loop
-    (fun (f1, carry1, i1) => chacha.poly1305_finish_loop1.body s f1 carry1 i1)
-    (f, carry, i)
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop body 2:
-    Source: '../../src/crypto/chacha.rs', lines 405:4-408:5 -/
-@[rust_loop_body]
-def chacha.poly1305_finish_loop2.body
-  (f : Array Std.U32 4#usize) (tag : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < 4#usize
-  then
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut tag)
-    let i1 ← i * 4#usize
-    let i2 ← Array.index_usize f i
-    let s1 ← chacha.write_le32_at s i1 i2
-    let i3 ← i + 1#usize
-    let tag1 := to_slice_mut_back s1
-    ok (cont (tag1, i3))
-  else ok (done tag)
-
-/-- [apeiron_word::chacha::poly1305_finish]: loop 2:
-    Source: '../../src/crypto/chacha.rs', lines 405:4-408:5 -/
-@[rust_loop]
-def chacha.poly1305_finish_loop2
-  (f : Array Std.U32 4#usize) (tag : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (tag1, i1) => chacha.poly1305_finish_loop2.body f tag1 i1)
-    (tag, i)
-
-/-- [apeiron_word::chacha::poly1305_finish]:
-    Source: '../../src/crypto/chacha.rs', lines 333:0-410:1 -/
-def chacha.poly1305_finish
-  (h : Array Std.U64 5#usize) (s : Array Std.U8 16#usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  let i ← Array.index_usize h 1#usize
-  let c ← i >>> 26#i32
-  let i1 ← lift (i &&& 67108863#u64)
-  let h1 ← Array.update h 1#usize i1
-  let i2 ← Array.index_usize h1 2#usize
-  let i3 ← i2 + c
-  let h2 ← Array.update h1 2#usize i3
-  let i4 ← Array.index_usize h2 2#usize
-  let c1 ← i4 >>> 26#i32
-  let i5 ← lift (i4 &&& 67108863#u64)
-  let h3 ← Array.update h2 2#usize i5
-  let i6 ← Array.index_usize h3 3#usize
-  let i7 ← i6 + c1
-  let h4 ← Array.update h3 3#usize i7
-  let i8 ← Array.index_usize h4 3#usize
-  let c2 ← i8 >>> 26#i32
-  let i9 ← lift (i8 &&& 67108863#u64)
-  let h5 ← Array.update h4 3#usize i9
-  let i10 ← Array.index_usize h5 4#usize
-  let i11 ← i10 + c2
-  let h6 ← Array.update h5 4#usize i11
-  let i12 ← Array.index_usize h6 4#usize
-  let c3 ← i12 >>> 26#i32
-  let i13 ← lift (i12 &&& 67108863#u64)
-  let h7 ← Array.update h6 4#usize i13
-  let i14 ← c3 * 5#u64
-  let i15 ← Array.index_usize h7 0#usize
-  let i16 ← i15 + i14
-  let h8 ← Array.update h7 0#usize i16
-  let i17 ← Array.index_usize h8 0#usize
-  let c4 ← i17 >>> 26#i32
-  let i18 ← lift (i17 &&& 67108863#u64)
-  let h9 ← Array.update h8 0#usize i18
-  let i19 ← Array.index_usize h9 1#usize
-  let i20 ← i19 + c4
-  let h10 ← Array.update h9 1#usize i20
-  let g := Array.repeat 5#usize 0#u64
-  let i21 ← Array.index_usize h10 0#usize
-  let i22 ← lift (core.num.U64.wrapping_add i21 5#u64)
-  let c5 ← i22 >>> 26#i32
-  let i23 ← lift (core.num.U64.wrapping_add i21 5#u64)
-  let i24 ← lift (i23 &&& 67108863#u64)
-  let a ← Array.update g 0#usize i24
-  let (g1, c6) ← chacha.poly1305_finish_loop0 h10 a c5 1#usize
-  let i25 ← Array.index_usize h10 4#usize
-  let i26 ← lift (core.num.U64.wrapping_add i25 c6)
-  let i27 ← 1#u64 <<< 26#i32
-  let i28 ← lift (core.num.U64.wrapping_sub i26 i27)
-  let g2 ← Array.update g1 4#usize i28
-  let i29 ← Array.index_usize g2 4#usize
-  let i30 ← i29 >>> 63#i32
-  let mask ← lift (core.num.U64.wrapping_sub i30 1#u64)
-  let h0 ← Array.index_usize h10 0#usize
-  let h11 ← Array.index_usize h10 1#usize
-  let h21 ← Array.index_usize h10 2#usize
-  let h31 ← Array.index_usize h10 3#usize
-  let g0 ← Array.index_usize g2 0#usize
-  let g11 ← Array.index_usize g2 1#usize
-  let g21 ← Array.index_usize g2 2#usize
-  let g3 ← Array.index_usize g2 3#usize
-  let i31 ← lift (~~~ mask)
-  let i32 ← lift (h0 &&& i31)
-  let i33 ← lift (g0 &&& mask)
-  let i34 ← lift (i32 ||| i33)
-  let h12 ← Array.update h10 0#usize i34
-  let i35 ← lift (~~~ mask)
-  let i36 ← lift (h11 &&& i35)
-  let i37 ← lift (g11 &&& mask)
-  let i38 ← lift (i36 ||| i37)
-  let h13 ← Array.update h12 1#usize i38
-  let i39 ← lift (~~~ mask)
-  let i40 ← lift (h21 &&& i39)
-  let i41 ← lift (g21 &&& mask)
-  let i42 ← lift (i40 ||| i41)
-  let h14 ← Array.update h13 2#usize i42
-  let i43 ← lift (~~~ mask)
-  let i44 ← lift (h31 &&& i43)
-  let i45 ← lift (g3 &&& mask)
-  let i46 ← lift (i44 ||| i45)
-  let h15 ← Array.update h14 3#usize i46
-  let i47 ← lift (~~~ mask)
-  let i48 ← lift (i25 &&& i47)
-  let i49 ← lift (i29 &&& mask)
-  let i50 ← lift (i48 ||| i49)
-  let h16 ← Array.update h15 4#usize i50
-  let i51 ← Array.index_usize h16 0#usize
-  let i52 ← Array.index_usize h16 1#usize
-  let i53 ← i52 <<< 26#i32
-  let i54 ← lift (i51 ||| i53)
-  let f0 ← lift (UScalar.cast .U32 i54)
-  let i55 ← i52 >>> 6#i32
-  let i56 ← Array.index_usize h16 2#usize
-  let i57 ← i56 <<< 20#i32
-  let i58 ← lift (i55 ||| i57)
-  let f1 ← lift (UScalar.cast .U32 i58)
-  let i59 ← i56 >>> 12#i32
-  let i60 ← Array.index_usize h16 3#usize
-  let i61 ← i60 <<< 14#i32
-  let i62 ← lift (i59 ||| i61)
-  let f2 ← lift (UScalar.cast .U32 i62)
-  let i63 ← i60 >>> 18#i32
-  let i64 ← Array.index_usize h16 4#usize
-  let i65 ← i64 <<< 8#i32
-  let i66 ← lift (i63 ||| i65)
-  let f3 ← lift (UScalar.cast .U32 i66)
-  let f ←
-    chacha.poly1305_finish_loop1 s (Array.make 4#usize [ f0, f1, f2, f3 ])
-      0#u32 0#usize
-  let tag := Array.repeat 16#usize 0#u8
-  chacha.poly1305_finish_loop2 f tag 0#usize
-
-/-- [apeiron_word::chacha::poly1305_absorb]:
-    Source: '../../src/crypto/chacha.rs', lines 288:0-327:1 -/
-def chacha.poly1305_absorb
-  (h : Array Std.U64 5#usize) (block : Array Std.U8 16#usize)
-  (rl : Array Std.U64 5#usize) (sl : Array Std.U64 5#usize) (hibit : Std.U64) :
-  Result (Array Std.U64 5#usize)
-  := do
-  let s ← lift (Array.to_slice block)
-  let i ← chacha.le32_at s 0#usize
-  let t0 ← lift (core.convert.num.FromU64U32.from i)
-  let s1 ← lift (Array.to_slice block)
-  let i1 ← chacha.le32_at s1 4#usize
-  let t1 ← lift (core.convert.num.FromU64U32.from i1)
-  let s2 ← lift (Array.to_slice block)
-  let i2 ← chacha.le32_at s2 8#usize
-  let t2 ← lift (core.convert.num.FromU64U32.from i2)
-  let s3 ← lift (Array.to_slice block)
-  let i3 ← chacha.le32_at s3 12#usize
-  let t3 ← lift (core.convert.num.FromU64U32.from i3)
-  let i4 ← lift (t0 &&& 67108863#u64)
-  let i5 ← Array.index_usize h 0#usize
-  let i6 ← i5 + i4
-  let h1 ← Array.update h 0#usize i6
-  let i7 ← t0 >>> 26#i32
-  let i8 ← t1 <<< 6#i32
-  let i9 ← lift (i7 ||| i8)
-  let i10 ← lift (i9 &&& 67108863#u64)
-  let i11 ← Array.index_usize h1 1#usize
-  let i12 ← i11 + i10
-  let h2 ← Array.update h1 1#usize i12
-  let i13 ← t1 >>> 20#i32
-  let i14 ← t2 <<< 12#i32
-  let i15 ← lift (i13 ||| i14)
-  let i16 ← lift (i15 &&& 67108863#u64)
-  let i17 ← Array.index_usize h2 2#usize
-  let i18 ← i17 + i16
-  let h3 ← Array.update h2 2#usize i18
-  let i19 ← t2 >>> 14#i32
-  let i20 ← t3 <<< 18#i32
-  let i21 ← lift (i19 ||| i20)
-  let i22 ← lift (i21 &&& 67108863#u64)
-  let i23 ← Array.index_usize h3 3#usize
-  let i24 ← i23 + i22
-  let h4 ← Array.update h3 3#usize i24
-  let i25 ← t3 >>> 8#i32
-  let i26 ← lift (i25 ||| hibit)
-  let i27 ← lift (i26 &&& 67108863#u64)
-  let i28 ← Array.index_usize h4 4#usize
-  let i29 ← i28 + i27
-  let h5 ← Array.update h4 4#usize i29
-  let i30 ← Array.index_usize h5 0#usize
-  let i31 ← Array.index_usize rl 0#usize
-  let i32 ← i30 * i31
-  let i33 ← Array.index_usize h5 1#usize
-  let i34 ← Array.index_usize sl 4#usize
-  let i35 ← i33 * i34
-  let i36 ← i32 + i35
-  let i37 ← Array.index_usize h5 2#usize
-  let i38 ← Array.index_usize sl 3#usize
-  let i39 ← i37 * i38
-  let i40 ← i36 + i39
-  let i41 ← Array.index_usize h5 3#usize
-  let i42 ← Array.index_usize sl 2#usize
-  let i43 ← i41 * i42
-  let i44 ← i40 + i43
-  let i45 ← Array.index_usize h5 4#usize
-  let i46 ← Array.index_usize sl 1#usize
-  let i47 ← i45 * i46
-  let d0 ← i44 + i47
-  let i48 ← Array.index_usize rl 1#usize
-  let i49 ← i30 * i48
-  let i50 ← i33 * i31
-  let i51 ← i49 + i50
-  let i52 ← i37 * i34
-  let i53 ← i51 + i52
-  let i54 ← i41 * i38
-  let i55 ← i53 + i54
-  let i56 ← i45 * i42
-  let d1 ← i55 + i56
-  let i57 ← Array.index_usize rl 2#usize
-  let i58 ← i30 * i57
-  let i59 ← i33 * i48
-  let i60 ← i58 + i59
-  let i61 ← i37 * i31
-  let i62 ← i60 + i61
-  let i63 ← i41 * i34
-  let i64 ← i62 + i63
-  let i65 ← i45 * i38
-  let d2 ← i64 + i65
-  let i66 ← Array.index_usize rl 3#usize
-  let i67 ← i30 * i66
-  let i68 ← i33 * i57
-  let i69 ← i67 + i68
-  let i70 ← i37 * i48
-  let i71 ← i69 + i70
-  let i72 ← i41 * i31
-  let i73 ← i71 + i72
-  let i74 ← i45 * i34
-  let d3 ← i73 + i74
-  let i75 ← Array.index_usize rl 4#usize
-  let i76 ← i30 * i75
-  let i77 ← i33 * i66
-  let i78 ← i76 + i77
-  let i79 ← i37 * i57
-  let i80 ← i78 + i79
-  let i81 ← i41 * i48
-  let i82 ← i80 + i81
-  let i83 ← i45 * i31
-  let d4 ← i82 + i83
-  let c ← d0 >>> 26#i32
-  let i84 ← lift (d0 &&& 67108863#u64)
-  let h6 ← Array.update h5 0#usize i84
-  let d11 ← d1 + c
-  let c1 ← d11 >>> 26#i32
-  let i85 ← lift (d11 &&& 67108863#u64)
-  let h7 ← Array.update h6 1#usize i85
-  let d21 ← d2 + c1
-  let c2 ← d21 >>> 26#i32
-  let i86 ← lift (d21 &&& 67108863#u64)
-  let h8 ← Array.update h7 2#usize i86
-  let d31 ← d3 + c2
-  let c3 ← d31 >>> 26#i32
-  let i87 ← lift (d31 &&& 67108863#u64)
-  let h9 ← Array.update h8 3#usize i87
-  let d41 ← d4 + c3
-  let c4 ← d41 >>> 26#i32
-  let i88 ← lift (d41 &&& 67108863#u64)
-  let h10 ← Array.update h9 4#usize i88
-  let i89 ← c4 * 5#u64
-  let i90 ← Array.index_usize h10 0#usize
-  let i91 ← i90 + i89
-  let h11 ← Array.update h10 0#usize i91
-  let i92 ← Array.index_usize h11 0#usize
-  let c5 ← i92 >>> 26#i32
-  let i93 ← lift (i92 &&& 67108863#u64)
-  let h12 ← Array.update h11 0#usize i93
-  let i94 ← Array.index_usize h12 1#usize
-  let i95 ← i94 + c5
-  Array.update h12 1#usize i95
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 220:4-223:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.poly1305_mac_loop0.body
-  (otk : Array Std.U8 32#usize) (r : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < 16#usize
-  then
-    let i1 ← Array.index_usize otk i
-    let a ← Array.update r i i1
-    let i2 ← i + 1#usize
-    ok (cont (a, i2))
-  else ok (done r)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 220:4-223:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.poly1305_mac_loop0
-  (otk : Array Std.U8 32#usize) (r : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (r1, i1) => chacha.poly1305_mac_loop0.body otk r1 i1)
-    (r, i)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop body 1:
-    Source: '../../src/crypto/chacha.rs', lines 227:4-230:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.poly1305_mac_loop1.body
-  (otk : Array Std.U8 32#usize) (s : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < 16#usize
-  then
-    let i1 ← 16#usize + i
-    let i2 ← Array.index_usize otk i1
-    let a ← Array.update s i i2
-    let i3 ← i + 1#usize
-    ok (cont (a, i3))
-  else ok (done s)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop 1:
-    Source: '../../src/crypto/chacha.rs', lines 227:4-230:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.poly1305_mac_loop1
-  (otk : Array Std.U8 32#usize) (s : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (s1, i1) => chacha.poly1305_mac_loop1.body otk s1 i1)
-    (s, i)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop body 2:
-    Source: '../../src/crypto/chacha.rs', lines 236:4-239:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.poly1305_mac_loop2.body
-  (rl : Array Std.U64 5#usize) (s_limbs : Array Std.U64 5#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) (Array Std.U64
-    5#usize))
-  := do
-  if i < 5#usize
-  then
-    let i1 ← Array.index_usize rl i
-    let i2 ← i1 * 5#u64
-    let a ← Array.update s_limbs i i2
-    let i3 ← i + 1#usize
-    ok (cont (a, i3))
-  else ok (done s_limbs)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop 2:
-    Source: '../../src/crypto/chacha.rs', lines 236:4-239:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.poly1305_mac_loop2
-  (rl : Array Std.U64 5#usize) (s_limbs : Array Std.U64 5#usize)
-  (i : Std.Usize) :
-  Result (Array Std.U64 5#usize)
-  := do
-  loop
-    (fun (s_limbs1, i1) => chacha.poly1305_mac_loop2.body rl s_limbs1 i1)
-    (s_limbs, i)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop body 3:
-    Source: '../../src/crypto/chacha.rs', lines 245:4-266:5
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.poly1305_mac_loop3.body
-  (msg : Slice Std.U8) (rl : Array Std.U64 5#usize)
-  (s_limbs : Array Std.U64 5#usize) (h : Array Std.U64 5#usize)
-  (offset : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) ((Array Std.U64
-    5#usize) × Std.Usize))
-  := do
-  let i := Slice.len msg
-  let i1 ← i - offset
-  if i1 >= 16#usize
-  then
-    let i2 ← Slice.index_usize msg offset
-    let i3 ← offset + 1#usize
-    let i4 ← Slice.index_usize msg i3
-    let i5 ← offset + 2#usize
-    let i6 ← Slice.index_usize msg i5
-    let i7 ← offset + 3#usize
-    let i8 ← Slice.index_usize msg i7
-    let i9 ← offset + 4#usize
-    let i10 ← Slice.index_usize msg i9
-    let i11 ← offset + 5#usize
-    let i12 ← Slice.index_usize msg i11
-    let i13 ← offset + 6#usize
-    let i14 ← Slice.index_usize msg i13
-    let i15 ← offset + 7#usize
-    let i16 ← Slice.index_usize msg i15
-    let i17 ← offset + 8#usize
-    let i18 ← Slice.index_usize msg i17
-    let i19 ← offset + 9#usize
-    let i20 ← Slice.index_usize msg i19
-    let i21 ← offset + 10#usize
-    let i22 ← Slice.index_usize msg i21
-    let i23 ← offset + 11#usize
-    let i24 ← Slice.index_usize msg i23
-    let i25 ← offset + 12#usize
-    let i26 ← Slice.index_usize msg i25
-    let i27 ← offset + 13#usize
-    let i28 ← Slice.index_usize msg i27
-    let i29 ← offset + 14#usize
-    let i30 ← Slice.index_usize msg i29
-    let i31 ← offset + 15#usize
-    let i32 ← Slice.index_usize msg i31
-    let i33 ← 1#u64 <<< 24#i32
-    let h1 ←
-      chacha.poly1305_absorb h
-        (Array.make 16#usize [
-          i2, i4, i6, i8, i10, i12, i14, i16, i18, i20, i22, i24, i26, i28,
-          i30, i32
-          ]) rl s_limbs i33
-    let offset1 ← offset + 16#usize
-    ok (cont (h1, offset1))
-  else ok (done (h, offset))
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop 3:
-    Source: '../../src/crypto/chacha.rs', lines 245:4-266:5
-    Visibility: public -/
-@[rust_loop]
-def chacha.poly1305_mac_loop3
-  (msg : Slice Std.U8) (rl : Array Std.U64 5#usize)
-  (s_limbs : Array Std.U64 5#usize) (h : Array Std.U64 5#usize)
-  (offset : Std.Usize) :
-  Result ((Array Std.U64 5#usize) × Std.Usize)
-  := do
-  loop
-    (fun (h1, offset1) => chacha.poly1305_mac_loop3.body msg rl s_limbs h1
-      offset1)
-    (h, offset)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop body 4:
-    Source: '../../src/crypto/chacha.rs', lines 272:8-275:9
-    Visibility: public -/
-@[rust_loop_body]
-def chacha.poly1305_mac_loop4.body
-  (msg : Slice Std.U8) (offset : Std.Usize) (rest : Std.Usize)
-  (last : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  if i < rest
-  then
-    let i1 ← offset + i
-    let i2 ← Slice.index_usize msg i1
-    let a ← Array.update last i i2
-    let i3 ← i + 1#usize
-    ok (cont (a, i3))
-  else ok (done last)
-
-/-- [apeiron_word::chacha::poly1305_mac]: loop 4:
-    Source: '../../src/crypto/chacha.rs', lines 272:8-275:9
-    Visibility: public -/
-@[rust_loop]
-def chacha.poly1305_mac_loop4
-  (msg : Slice Std.U8) (offset : Std.Usize) (rest : Std.Usize)
-  (last : Array Std.U8 16#usize) (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (last1, i1) => chacha.poly1305_mac_loop4.body msg offset rest last1
-      i1)
-    (last, i)
-
-/-- [apeiron_word::chacha::poly1305_mac]:
-    Source: '../../src/crypto/chacha.rs', lines 217:0-281:1
-    Visibility: public -/
-def chacha.poly1305_mac
-  (otk : Array Std.U8 32#usize) (msg : Slice Std.U8) :
-  Result (Array Std.U8 16#usize)
-  := do
-  let r := Array.repeat 16#usize 0#u8
-  let r1 ← chacha.poly1305_mac_loop0 otk r 0#usize
-  let r2 ← chacha.poly1305_clamp r1
-  let s := Array.repeat 16#usize 0#u8
-  let s1 ← chacha.poly1305_mac_loop1 otk s 0#usize
-  let rl ← chacha.poly1305_limbs r2
-  let s_limbs := Array.repeat 5#usize 0#u64
-  let s_limbs1 ← chacha.poly1305_mac_loop2 rl s_limbs 0#usize
-  let h := Array.repeat 5#usize 0#u64
-  let (h1, offset) ← chacha.poly1305_mac_loop3 msg rl s_limbs1 h 0#usize
-  let i := Slice.len msg
-  let rest ← i - offset
-  if rest > 0#usize
-  then
-    let last := Array.repeat 16#usize 0#u8
-    let last1 ← chacha.poly1305_mac_loop4 msg offset rest last 0#usize
-    let last2 ← Array.update last1 rest 1#u8
-    let h2 ← chacha.poly1305_absorb h1 last2 rl s_limbs1 0#u64
-    chacha.poly1305_finish h2 s1
-  else chacha.poly1305_finish h1 s1
-
-/-- [apeiron_word::chacha::tags_equal]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 422:4-425:5 -/
-@[rust_loop_body]
-def chacha.tags_equal_loop.body
-  (a : Slice Std.U8) (b : Slice Std.U8) (diff : Std.U8) (i : Std.Usize) :
-  Result (ControlFlow (Std.U8 × Std.Usize) Std.U8)
-  := do
-  let i1 := Slice.len a
-  if i < i1
-  then
-    let i2 ← Slice.index_usize a i
-    let i3 ← Slice.index_usize b i
-    let i4 ← lift (i2 ^^^ i3)
-    let diff1 ← lift (diff ||| i4)
-    let i5 ← i + 1#usize
-    ok (cont (diff1, i5))
-  else ok (done diff)
-
-/-- [apeiron_word::chacha::tags_equal]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 422:4-425:5 -/
-@[rust_loop]
-def chacha.tags_equal_loop
-  (a : Slice Std.U8) (b : Slice Std.U8) (diff : Std.U8) (i : Std.Usize) :
-  Result Std.U8
-  := do
-  loop
-    (fun (diff1, i1) => chacha.tags_equal_loop.body a b diff1 i1)
-    (diff, i)
-
-/-- [apeiron_word::chacha::tags_equal]:
-    Source: '../../src/crypto/chacha.rs', lines 416:0-427:1 -/
-def chacha.tags_equal (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
-  let i := Slice.len a
-  let i1 := Slice.len b
-  if i != i1
-  then ok false
-  else let diff ← chacha.tags_equal_loop a b 0#u8 0#usize
-       ok (diff = 0#u8)
-
-/-- [apeiron_word::chacha::mac_input]:
-    Source: '../../src/crypto/chacha.rs', lines 434:0-445:1 -/
-def chacha.mac_input
-  (aad : Slice Std.U8) (ciphertext : Slice Std.U8) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let i := Slice.len aad
-  let i1 ← i % 16#usize
-  let i2 ← 16#usize - i1
-  let aad_pad ← i2 % 16#usize
-  let i3 := Slice.len ciphertext
-  let i4 ← i3 % 16#usize
-  let i5 ← 16#usize - i4
-  let ct_pad ← i5 % 16#usize
-  let i6 := Slice.len aad
-  let i7 ← i6 + aad_pad
-  let i8 := Slice.len ciphertext
-  let i9 ← i7 + i8
-  let i10 ← i9 + ct_pad
-  let i11 ← i10 + 16#usize
-  let buf := alloc.vec.Vec.with_capacity Std.U8 i11
-  let buf1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf aad
-  let i12 := alloc.vec.Vec.len buf1
-  let i13 ← i12 + aad_pad
-  let buf2 ← alloc.vec.Vec.resize core.clone.CloneU8 buf1 i13 0#u8
-  let buf3 ←
-    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf2 ciphertext
-  let i14 := alloc.vec.Vec.len buf3
-  let i15 ← i14 + ct_pad
-  let buf4 ← alloc.vec.Vec.resize core.clone.CloneU8 buf3 i15 0#u8
-  let i16 := Slice.len aad
-  let i17 ← lift (UScalar.cast .U64 i16)
-  let a ← lift (core.num.U64.to_le_bytes i17)
-  let s ← lift (Array.to_slice a)
-  let buf5 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf4 s
-  let i18 := Slice.len ciphertext
-  let i19 ← lift (UScalar.cast .U64 i18)
-  let a1 ← lift (core.num.U64.to_le_bytes i19)
-  let s1 ← lift (Array.to_slice a1)
-  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf5 s1
-
-/-- [apeiron_word::chacha::onetime_key]: loop body 0:
-    Source: '../../src/crypto/chacha.rs', lines 454:4-457:5 -/
-@[rust_loop_body]
-def chacha.onetime_key_loop.body
-  (block : Array Std.U8 64#usize) (otk : Array Std.U8 32#usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
-    32#usize))
-  := do
-  if i < chacha.ONETIME_KEY_LEN
-  then
-    let i1 ← Array.index_usize block i
-    let a ← Array.update otk i i1
-    let i2 ← i + 1#usize
-    ok (cont (a, i2))
-  else ok (done otk)
-
-/-- [apeiron_word::chacha::onetime_key]: loop 0:
-    Source: '../../src/crypto/chacha.rs', lines 454:4-457:5 -/
-@[rust_loop]
-def chacha.onetime_key_loop
-  (block : Array Std.U8 64#usize) (otk : Array Std.U8 32#usize) (i : Std.Usize)
-  :
-  Result (Array Std.U8 32#usize)
-  := do
-  loop
-    (fun (otk1, i1) => chacha.onetime_key_loop.body block otk1 i1)
-    (otk, i)
-
-/-- [apeiron_word::chacha::onetime_key]:
-    Source: '../../src/crypto/chacha.rs', lines 450:0-459:1 -/
-def chacha.onetime_key
-  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize) :
-  Result (Array Std.U8 32#usize)
-  := do
-  let block ← chacha.chacha20_block key 0#u32 nonce
-  let otk := Array.repeat 32#usize 0#u8
-  chacha.onetime_key_loop block otk 0#usize
-
-/-- [apeiron_word::chacha::chacha20poly1305_encrypt]:
-    Source: '../../src/crypto/chacha.rs', lines 471:0-487:1
-    Visibility: public -/
-def chacha.chacha20poly1305_encrypt
-  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
-  (aad : Slice Std.U8) (plaintext : Slice Std.U8) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let otk ← chacha.onetime_key key nonce
-  let i := Slice.len plaintext
-  let i1 ← i + chacha.TAG_LEN
-  let out := alloc.vec.Vec.with_capacity Std.U8 i1
-  let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out plaintext
-  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out1)
-  let s1 ← chacha.chacha20_xor key 1#u32 nonce s
-  let out2 := deref_mut_back s1
-  let s2 := alloc.vec.Vec.deref out2
-  let input ← chacha.mac_input aad s2
-  let s3 := alloc.vec.Vec.deref input
-  let tag ← chacha.poly1305_mac otk s3
-  let s4 ← lift (Array.to_slice tag)
-  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 s4
-
-/-- [apeiron_word::chacha::chacha20poly1305_decrypt]:
-    Source: '../../src/crypto/chacha.rs', lines 504:0-528:1
-    Visibility: public -/
-def chacha.chacha20poly1305_decrypt
-  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
-  (aad : Slice Std.U8) (ciphertext_and_tag : Slice Std.U8) :
-  Result (core.result.Result (alloc.vec.Vec Std.U8) chacha.Error)
-  := do
-  let i := Slice.len ciphertext_and_tag
-  if i < chacha.TAG_LEN
-  then ok (core.result.Result.Err chacha.Error.CiphertextTooShort)
-  else
-    let i1 := Slice.len ciphertext_and_tag
-    let split ← i1 - chacha.TAG_LEN
-    let ciphertext ←
-      core.slice.index.Slice.index
-        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
-        ciphertext_and_tag { «end» := split }
-    let tag ←
-      core.slice.index.Slice.index
-        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)
-        ciphertext_and_tag { start := split }
-    let otk ← chacha.onetime_key key nonce
-    let input ← chacha.mac_input aad ciphertext
-    let s := alloc.vec.Vec.deref input
-    let expected ← chacha.poly1305_mac otk s
-    let s1 ← lift (Array.to_slice expected)
-    let b ← chacha.tags_equal s1 tag
-    if b
-    then
-      let i2 := Slice.len ciphertext
-      let out := alloc.vec.Vec.with_capacity Std.U8 i2
-      let out1 ←
-        alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out ciphertext
-      let (s2, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out1)
-      let s3 ← chacha.chacha20_xor key 1#u32 nonce s2
-      let out2 := deref_mut_back s3
-      ok (core.result.Result.Ok out2)
-    else ok (core.result.Result.Err chacha.Error.AuthenticationFailed)
-
-/-- [apeiron_word::crypto::SHA3_256_RATE]
-    Source: '../../src/crypto/keccak.rs', lines 17:0-17:33 -/
-@[global_simps, irreducible] def crypto.SHA3_256_RATE : Std.Usize := 136#usize
-
-/-- [apeiron_word::crypto::SHA3_512_RATE]
-    Source: '../../src/crypto/keccak.rs', lines 19:0-19:32 -/
-@[global_simps, irreducible] def crypto.SHA3_512_RATE : Std.Usize := 72#usize
-
-/-- [apeiron_word::crypto::RC]
-    Source: '../../src/crypto/keccak.rs', lines 26:0-51:2 -/
-@[global_simps, irreducible]
-def crypto.RC : Array Std.U64 24#usize :=
-  Array.make 24#usize [
-    1#u64, 32898#u64, 9223372036854808714#u64, 9223372039002292224#u64,
-    32907#u64, 2147483649#u64, 9223372039002292353#u64,
-    9223372036854808585#u64, 138#u64, 136#u64, 2147516425#u64, 2147483658#u64,
-    2147516555#u64, 9223372036854775947#u64, 9223372036854808713#u64,
-    9223372036854808579#u64, 9223372036854808578#u64, 9223372036854775936#u64,
-    32778#u64, 9223372039002259466#u64, 9223372039002292353#u64,
-    9223372036854808704#u64, 2147483649#u64, 9223372039002292232#u64
-    ]
-
-/-- [apeiron_word::crypto::ROT]
-    Source: '../../src/crypto/keccak.rs', lines 54:0-60:2 -/
-@[global_simps, irreducible]
-def crypto.ROT : Array Std.U32 25#usize :=
-  Array.make 25#usize [
-    0#u32, 1#u32, 62#u32, 28#u32, 27#u32, 36#u32, 44#u32, 6#u32, 55#u32,
-    20#u32, 3#u32, 10#u32, 43#u32, 25#u32, 39#u32, 41#u32, 45#u32, 15#u32,
-    21#u32, 8#u32, 18#u32, 2#u32, 61#u32, 56#u32, 14#u32
-    ]
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 1:
-    Source: '../../src/crypto/keccak.rs', lines 77:8-80:9
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop0.body
-  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) (Array Std.U64
-    5#usize))
-  := do
-  if x < 5#usize
-  then
-    let i ← Array.index_usize state x
-    let i1 ← x + 5#usize
-    let i2 ← Array.index_usize state i1
-    let i3 ← lift (i ^^^ i2)
-    let i4 ← x + 10#usize
-    let i5 ← Array.index_usize state i4
-    let i6 ← lift (i3 ^^^ i5)
-    let i7 ← x + 15#usize
-    let i8 ← Array.index_usize state i7
-    let i9 ← lift (i6 ^^^ i8)
-    let i10 ← x + 20#usize
-    let i11 ← Array.index_usize state i10
-    let i12 ← lift (i9 ^^^ i11)
-    let a ← Array.update c x i12
-    let x1 ← x + 1#usize
-    ok (cont (a, x1))
-  else ok (done c)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 1:
-    Source: '../../src/crypto/keccak.rs', lines 77:8-80:9
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop0
-  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
-  :
-  Result (Array Std.U64 5#usize)
-  := do
-  loop
-    (fun (c1, x1) => crypto.keccak_f1600_loop0_loop0.body state c1 x1)
-    (c, x)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 3:
-    Source: '../../src/crypto/keccak.rs', lines 85:12-88:13
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop1_loop0.body
-  (x : Std.Usize) (d : Std.U64) (state : Array Std.U64 25#usize)
-  (y : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if y < 5#usize
-  then
-    let i ← 5#usize * y
-    let i1 ← x + i
-    let i2 ← Array.index_usize state i1
-    let i3 ← lift (i2 ^^^ d)
-    let a ← Array.update state i1 i3
-    let y1 ← y + 1#usize
-    ok (cont (a, y1))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 3:
-    Source: '../../src/crypto/keccak.rs', lines 85:12-88:13
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop1_loop0
-  (state : Array Std.U64 25#usize) (x : Std.Usize) (d : Std.U64)
-  (y : Std.Usize) :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, y1) => crypto.keccak_f1600_loop0_loop1_loop0.body x d state1
-      y1)
-    (state, y)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 2:
-    Source: '../../src/crypto/keccak.rs', lines 82:8-90:9
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop1.body
-  (c : Array Std.U64 5#usize) (state : Array Std.U64 25#usize) (x : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if x < 5#usize
-  then
-    let i ← x + 4#usize
-    let i1 ← i % 5#usize
-    let i2 ← Array.index_usize c i1
-    let i3 ← x + 1#usize
-    let i4 ← i3 % 5#usize
-    let i5 ← Array.index_usize c i4
-    let i6 ← lift (core.num.U64.rotate_left i5 1#u32)
-    let d ← lift (i2 ^^^ i6)
-    let state1 ← crypto.keccak_f1600_loop0_loop1_loop0 state x d 0#usize
-    let x1 ← x + 1#usize
-    ok (cont (state1, x1))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 2:
-    Source: '../../src/crypto/keccak.rs', lines 82:8-90:9
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop1
-  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
-  :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, x1) => crypto.keccak_f1600_loop0_loop1.body c state1 x1)
-    (state, x)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 5:
-    Source: '../../src/crypto/keccak.rs', lines 97:12-100:13
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop2_loop0.body
-  (state : Array Std.U64 25#usize) (y : Std.Usize) (b : Array Std.U64 25#usize)
-  (x : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if x < 5#usize
-  then
-    let i ← 5#usize * y
-    let i1 ← x + i
-    let i2 ← Array.index_usize state i1
-    let i3 ← x + i
-    let i4 ← Array.index_usize crypto.ROT i3
-    let i5 ← lift (core.num.U64.rotate_left i2 i4)
-    let i6 ← 2#usize * x
-    let i7 ← 3#usize * y
-    let i8 ← i6 + i7
-    let i9 ← i8 % 5#usize
-    let i10 ← 5#usize * i9
-    let i11 ← y + i10
-    let a ← Array.update b i11 i5
-    let x1 ← x + 1#usize
-    ok (cont (a, x1))
-  else ok (done b)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 5:
-    Source: '../../src/crypto/keccak.rs', lines 97:12-100:13
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop2_loop0
-  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
-  (x : Std.Usize) :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (b1, x1) => crypto.keccak_f1600_loop0_loop2_loop0.body state y b1 x1)
-    (b, x)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 4:
-    Source: '../../src/crypto/keccak.rs', lines 95:8-102:9
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop2.body
-  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if y < 5#usize
-  then
-    let b1 ← crypto.keccak_f1600_loop0_loop2_loop0 state b y 0#usize
-    let y1 ← y + 1#usize
-    ok (cont (b1, y1))
-  else ok (done b)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 4:
-    Source: '../../src/crypto/keccak.rs', lines 95:8-102:9
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop2
-  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
-  :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (b1, y1) => crypto.keccak_f1600_loop0_loop2.body state b1 y1)
-    (b, y)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 7:
-    Source: '../../src/crypto/keccak.rs', lines 108:12-112:13
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop3_loop0.body
-  (b : Array Std.U64 25#usize) (y : Std.Usize) (state : Array Std.U64 25#usize)
-  (x : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if x < 5#usize
-  then
-    let i ← 5#usize * y
-    let i1 ← x + i
-    let i2 ← Array.index_usize b i1
-    let i3 ← x + 1#usize
-    let i4 ← i3 % 5#usize
-    let i5 ← i4 + i
-    let i6 ← Array.index_usize b i5
-    let i7 ← lift (~~~ i6)
-    let i8 ← x + 2#usize
-    let i9 ← i8 % 5#usize
-    let i10 ← i9 + i
-    let i11 ← Array.index_usize b i10
-    let i12 ← lift (i7 &&& i11)
-    let i13 ← x + i
-    let i14 ← lift (i2 ^^^ i12)
-    let a ← Array.update state i13 i14
-    ok (cont (a, i3))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 7:
-    Source: '../../src/crypto/keccak.rs', lines 108:12-112:13
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop3_loop0
-  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
-  (x : Std.Usize) :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, x1) => crypto.keccak_f1600_loop0_loop3_loop0.body b y state1
-      x1)
-    (state, x)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 6:
-    Source: '../../src/crypto/keccak.rs', lines 106:8-114:9
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0_loop3.body
-  (b : Array Std.U64 25#usize) (state : Array Std.U64 25#usize) (y : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if y < 5#usize
-  then
-    let state1 ← crypto.keccak_f1600_loop0_loop3_loop0 state b y 0#usize
-    let y1 ← y + 1#usize
-    ok (cont (state1, y1))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 6:
-    Source: '../../src/crypto/keccak.rs', lines 106:8-114:9
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0_loop3
-  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
-  :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, y1) => crypto.keccak_f1600_loop0_loop3.body b state1 y1)
-    (state, y)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop body 0:
-    Source: '../../src/crypto/keccak.rs', lines 71:4-119:5
-    Visibility: public -/
-@[rust_loop_body]
-def crypto.keccak_f1600_loop0.body
-  (state : Array Std.U64 25#usize) (round : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if round < 24#usize
-  then
-    let rc ← Array.index_usize crypto.RC round
-    let c := Array.repeat 5#usize 0#u64
-    let c1 ← crypto.keccak_f1600_loop0_loop0 state c 0#usize
-    let state1 ← crypto.keccak_f1600_loop0_loop1 state c1 0#usize
-    let b := Array.repeat 25#usize 0#u64
-    let b1 ← crypto.keccak_f1600_loop0_loop2 state1 b 0#usize
-    let state2 ← crypto.keccak_f1600_loop0_loop3 state1 b1 0#usize
-    let i ← Array.index_usize state2 0#usize
-    let i1 ← lift (i ^^^ rc)
-    let a ← Array.update state2 0#usize i1
-    let round1 ← round + 1#usize
-    ok (cont (a, round1))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::keccak_f1600]: loop 0:
-    Source: '../../src/crypto/keccak.rs', lines 71:4-119:5
-    Visibility: public -/
-@[rust_loop]
-def crypto.keccak_f1600_loop0
-  (state : Array Std.U64 25#usize) (round : Std.Usize) :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, round1) => crypto.keccak_f1600_loop0.body state1 round1)
-    (state, round)
-
-/-- [apeiron_word::crypto::keccak_f1600]:
-    Source: '../../src/crypto/keccak.rs', lines 69:0-120:1
-    Visibility: public -/
-@[reducible]
-def crypto.keccak_f1600
-  (state : Array Std.U64 25#usize) : Result (Array Std.U64 25#usize) := do
-  crypto.keccak_f1600_loop0 state 0#usize
-
-/-- [apeiron_word::crypto::absorb_block]: loop body 0:
-    Source: '../../src/crypto/keccak.rs', lines 130:4-143:5 -/
-@[rust_loop_body]
-def crypto.absorb_block_loop.body
-  (block : Slice Std.U8) (lanes : Std.Usize) (state : Array Std.U64 25#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
-    25#usize))
-  := do
-  if i < lanes
-  then
-    let o ← i * 8#usize
-    let i1 ← Slice.index_usize block o
-    let i2 ← o + 1#usize
-    let i3 ← Slice.index_usize block i2
-    let i4 ← o + 2#usize
-    let i5 ← Slice.index_usize block i4
-    let i6 ← o + 3#usize
-    let i7 ← Slice.index_usize block i6
-    let i8 ← o + 4#usize
-    let i9 ← Slice.index_usize block i8
-    let i10 ← o + 5#usize
-    let i11 ← Slice.index_usize block i10
-    let i12 ← o + 6#usize
-    let i13 ← Slice.index_usize block i12
-    let i14 ← o + 7#usize
-    let i15 ← Slice.index_usize block i14
-    let i16 ←
-      lift (core.num.U64.from_le_bytes
-        (Array.make 8#usize [ i1, i3, i5, i7, i9, i11, i13, i15 ]))
-    let i17 ← Array.index_usize state i
-    let i18 ← lift (i17 ^^^ i16)
-    let a ← Array.update state i i18
-    let i19 ← i + 1#usize
-    ok (cont (a, i19))
-  else ok (done state)
-
-/-- [apeiron_word::crypto::absorb_block]: loop 0:
-    Source: '../../src/crypto/keccak.rs', lines 130:4-143:5 -/
-@[rust_loop]
-def crypto.absorb_block_loop
-  (state : Array Std.U64 25#usize) (block : Slice Std.U8) (lanes : Std.Usize)
-  (i : Std.Usize) :
-  Result (Array Std.U64 25#usize)
-  := do
-  loop
-    (fun (state1, i1) => crypto.absorb_block_loop.body block lanes state1 i1)
-    (state, i)
-
-/-- [apeiron_word::crypto::absorb_block]:
-    Source: '../../src/crypto/keccak.rs', lines 126:0-144:1 -/
-def crypto.absorb_block
-  (state : Array Std.U64 25#usize) (block : Slice Std.U8) :
-  Result (Array Std.U64 25#usize)
-  := do
-  let i := Slice.len block
-  let left_val ← i % 8#usize
-  massert (left_val = 0#usize)
-  let i1 := Slice.len block
-  let lanes ← i1 / 8#usize
-  crypto.absorb_block_loop state block lanes 0#usize
-
-/-- [apeiron_word::crypto::sponge]: loop body 0:
-    Source: '../../src/crypto/keccak.rs', lines 162:4-166:5 -/
-@[rust_loop_body]
-def crypto.sponge_loop0.body
-  (msg : Slice Std.U8) (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (consumed : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) ((Array Std.U64
-    25#usize) × Std.Usize))
-  := do
-  let i ← consumed + rate
-  let i1 := Slice.len msg
-  if i <= i1
-  then
-    let s ←
-      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
-        Std.U8) msg { start := consumed, «end» := i }
-    let state1 ← crypto.absorb_block state s
-    let state2 ← crypto.keccak_f1600 state1
-    ok (cont (state2, i))
-  else ok (done (state, consumed))
-
-/-- [apeiron_word::crypto::sponge]: loop 0:
-    Source: '../../src/crypto/keccak.rs', lines 162:4-166:5 -/
-@[rust_loop]
-def crypto.sponge_loop0
-  (msg : Slice Std.U8) (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (consumed : Std.Usize) :
-  Result ((Array Std.U64 25#usize) × Std.Usize)
-  := do
-  loop
-    (fun (state1, consumed1) => crypto.sponge_loop0.body msg rate state1
-      consumed1)
-    (state, consumed)
-
-/-- [apeiron_word::crypto::sponge]: loop body 1:
-    Source: '../../src/crypto/keccak.rs', lines 180:4-184:5 -/
-@[rust_loop_body]
-def crypto.sponge_loop1.body
-  (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 200#usize) × Std.Usize) (Array Std.U8
-    200#usize))
-  := do
-  let i1 ← rate / 8#usize
-  if i < i1
-  then
-    let o ← i * 8#usize
-    let i2 ← o + 8#usize
-    let (s, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
-        { start := o, «end» := i2 }
-    let i3 ← Array.index_usize state i
-    let a ← lift (core.num.U64.to_le_bytes i3)
-    let s1 ← lift (Array.to_slice a)
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let i4 ← i + 1#usize
-    let squeezed1 := index_mut_back s2
-    ok (cont (squeezed1, i4))
-  else ok (done squeezed)
-
-/-- [apeiron_word::crypto::sponge]: loop 1:
-    Source: '../../src/crypto/keccak.rs', lines 180:4-184:5 -/
-@[rust_loop]
-def crypto.sponge_loop1
-  (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
-  Result (Array Std.U8 200#usize)
-  := do
-  loop
-    (fun (squeezed1, i1) => crypto.sponge_loop1.body rate state squeezed1 i1)
-    (squeezed, i)
-
-/-- [apeiron_word::crypto::sponge]: loop body 3:
-    Source: '../../src/crypto/keccak.rs', lines 191:12-195:13 -/
-@[rust_loop_body]
-def crypto.sponge_loop2_loop0.body
-  (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 200#usize) × Std.Usize) (Array Std.U8
-    200#usize))
-  := do
-  let i1 ← rate / 8#usize
-  if i < i1
-  then
-    let o ← i * 8#usize
-    let i2 ← o + 8#usize
-    let (s, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
-        { start := o, «end» := i2 }
-    let i3 ← Array.index_usize state i
-    let a ← lift (core.num.U64.to_le_bytes i3)
-    let s1 ← lift (Array.to_slice a)
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let i4 ← i + 1#usize
-    let squeezed1 := index_mut_back s2
-    ok (cont (squeezed1, i4))
-  else ok (done squeezed)
-
-/-- [apeiron_word::crypto::sponge]: loop 3:
-    Source: '../../src/crypto/keccak.rs', lines 191:12-195:13 -/
-@[rust_loop]
-def crypto.sponge_loop2_loop0
-  (rate : Std.Usize) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
-  Result (Array Std.U8 200#usize)
-  := do
-  loop
-    (fun (squeezed1, i1) => crypto.sponge_loop2_loop0.body rate state squeezed1
-      i1)
-    (squeezed, i)
-
-/-- [apeiron_word::crypto::sponge]: loop body 2:
-    Source: '../../src/crypto/keccak.rs', lines 187:4-202:5 -/
-@[rust_loop_body]
-def crypto.sponge_loop2.body
-  (rate : Std.Usize) (out : Slice Std.U8) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (off : Std.Usize) (filled : Std.Usize) :
-  Result (ControlFlow ((Slice Std.U8) × (Array Std.U64 25#usize) × (Array
-    Std.U8 200#usize) × Std.Usize × Std.Usize) (Slice Std.U8))
-  := do
-  let i := Slice.len out
-  if off < i
-  then
-    if filled = rate
-    then
-      let state1 ← crypto.keccak_f1600 state
-      let squeezed1 ← crypto.sponge_loop2_loop0 rate state1 squeezed 0#usize
-      let i1 ← rate - 0#usize
-      let i2 := Slice.len out
-      let i3 ← i2 - off
-      let n ← core.cmp.min core.cmp.OrdUsize i1 i3
-      let i4 ← off + n
-      let (s, index_mut_back) ←
-        core.slice.index.Slice.index_mut
-          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
-          { start := off, «end» := i4 }
-      let i5 ← 0#usize + n
-      let s1 ←
-        core.array.Array.index (core.ops.index.IndexSlice
-          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed1
-          { start := 0#usize, «end» := i5 }
-      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-      let out1 := index_mut_back s2
-      ok (cont (out1, state1, squeezed1, i4, i5))
-    else
-      let i1 ← rate - filled
-      let i2 := Slice.len out
-      let i3 ← i2 - off
-      let n ← core.cmp.min core.cmp.OrdUsize i1 i3
-      let i4 ← off + n
-      let (s, index_mut_back) ←
-        core.slice.index.Slice.index_mut
-          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
-          { start := off, «end» := i4 }
-      let i5 ← filled + n
-      let s1 ←
-        core.array.Array.index (core.ops.index.IndexSlice
-          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
-          { start := filled, «end» := i5 }
-      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-      let out1 := index_mut_back s2
-      ok (cont (out1, state, squeezed, i4, i5))
-  else ok (done out)
-
-/-- [apeiron_word::crypto::sponge]: loop 2:
-    Source: '../../src/crypto/keccak.rs', lines 187:4-202:5 -/
-@[rust_loop]
-def crypto.sponge_loop2
-  (rate : Std.Usize) (out : Slice Std.U8) (state : Array Std.U64 25#usize)
-  (squeezed : Array Std.U8 200#usize) (off : Std.Usize) (filled : Std.Usize) :
-  Result (Slice Std.U8)
-  := do
-  loop
-    (fun (out1, state1, squeezed1, off1, filled1) => crypto.sponge_loop2.body
-      rate out1 state1 squeezed1 off1 filled1)
-    (out, state, squeezed, off, filled)
-
-/-- [apeiron_word::crypto::sponge]:
-    Source: '../../src/crypto/keccak.rs', lines 156:0-203:1 -/
-def crypto.sponge
-  (msg : Slice Std.U8) (rate : Std.Usize) (pad10 : Std.U8) (pad_final : Std.U8)
-  (out : Slice Std.U8) :
-  Result (Slice Std.U8)
-  := do
-  let i ← rate % 8#usize
-  massert (i = 0#usize)
-  massert (rate <= 200#usize)
-  let state := Array.repeat 25#usize 0#u64
-  let (state1, consumed) ← crypto.sponge_loop0 msg rate state 0#usize
-  let rem ←
-    core.slice.index.Slice.index
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) msg
-      { start := consumed }
-  let last := Array.repeat 200#usize 0#u8
-  let i1 := Slice.len rem
-  let (s, index_mut_back) ←
-    core.array.Array.index_mut (core.ops.index.IndexMutSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last
-      { «end» := i1 }
-  let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s rem
-  let i2 := Slice.len rem
-  let last1 := index_mut_back s1
-  let i3 ← Array.index_usize last1 i2
-  let i4 ← lift (i3 ^^^ pad10)
-  let last2 ← Array.update last1 i2 i4
-  let i5 ← rate - 1#usize
-  let i6 ← Array.index_usize last2 i5
-  let i7 ← lift (i6 ^^^ pad_final)
-  let last3 ← Array.update last2 i5 i7
-  let s2 ←
-    core.array.Array.index (core.ops.index.IndexSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last3
-      { «end» := rate }
-  let state2 ← crypto.absorb_block state1 s2
-  let state3 ← crypto.keccak_f1600 state2
-  let squeezed := Array.repeat 200#usize 0#u8
-  let squeezed1 ← crypto.sponge_loop1 rate state3 squeezed 0#usize
-  crypto.sponge_loop2 rate out state3 squeezed1 0#usize 0#usize
-
-/-- [apeiron_word::crypto::sha3_256]:
-    Source: '../../src/crypto/keccak.rs', lines 209:0-213:1
-    Visibility: public -/
-def crypto.sha3_256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
-  let out := Array.repeat 32#usize 0#u8
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
-  let s1 ← crypto.sponge msg crypto.SHA3_256_RATE 6#u8 128#u8 s
-  ok (to_slice_mut_back s1)
-
-/-- [apeiron_word::crypto::sha3_512]:
-    Source: '../../src/crypto/keccak.rs', lines 219:0-223:1
-    Visibility: public -/
-def crypto.sha3_512 (msg : Slice Std.U8) : Result (Array Std.U8 64#usize) := do
-  let out := Array.repeat 64#usize 0#u8
-  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
-  let s1 ← crypto.sponge msg crypto.SHA3_512_RATE 6#u8 128#u8 s
-  ok (to_slice_mut_back s1)
-
-/-- [apeiron_word::sha256::K]
-    Source: '../../src/crypto/sha256.rs', lines 11:0-76:2 -/
-@[global_simps, irreducible]
-def sha256.K : Array Std.U32 64#usize :=
-  Array.make 64#usize [
-    1116352408#u32, 1899447441#u32, 3049323471#u32, 3921009573#u32,
-    961987163#u32, 1508970993#u32, 2453635748#u32, 2870763221#u32,
-    3624381080#u32, 310598401#u32, 607225278#u32, 1426881987#u32,
-    1925078388#u32, 2162078206#u32, 2614888103#u32, 3248222580#u32,
-    3835390401#u32, 4022224774#u32, 264347078#u32, 604807628#u32,
-    770255983#u32, 1249150122#u32, 1555081692#u32, 1996064986#u32,
-    2554220882#u32, 2821834349#u32, 2952996808#u32, 3210313671#u32,
-    3336571891#u32, 3584528711#u32, 113926993#u32, 338241895#u32,
-    666307205#u32, 773529912#u32, 1294757372#u32, 1396182291#u32,
-    1695183700#u32, 1986661051#u32, 2177026350#u32, 2456956037#u32,
-    2730485921#u32, 2820302411#u32, 3259730800#u32, 3345764771#u32,
-    3516065817#u32, 3600352804#u32, 4094571909#u32, 275423344#u32,
-    430227734#u32, 506948616#u32, 659060556#u32, 883997877#u32, 958139571#u32,
-    1322822218#u32, 1537002063#u32, 1747873779#u32, 1955562222#u32,
-    2024104815#u32, 2227730452#u32, 2361852424#u32, 2428436474#u32,
-    2756734187#u32, 3204031479#u32, 3329325298#u32
-    ]
-
-/-- [apeiron_word::sha256::H0]
-    Source: '../../src/crypto/sha256.rs', lines 80:0-89:2 -/
-@[global_simps, irreducible]
-def sha256.H0 : Array Std.U32 8#usize :=
-  Array.make 8#usize [
-    1779033703#u32, 3144134277#u32, 1013904242#u32, 2773480762#u32,
-    1359893119#u32, 2600822924#u32, 528734635#u32, 1541459225#u32
-    ]
-
-/-- [apeiron_word::sha256::compress]: loop body 0:
-    Source: '../../src/crypto/sha256.rs', lines 104:4-108:5 -/
-@[rust_loop_body]
-def sha256.compress_loop0.body
-  (block : Array Std.U8 64#usize) (w : Array Std.U32 64#usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U32 64#usize) × Std.Usize) (Array Std.U32
-    64#usize))
-  := do
-  if i < 16#usize
-  then
-    let o ← 4#usize * i
-    let i1 ← Array.index_usize block o
-    let i2 ← o + 1#usize
-    let i3 ← Array.index_usize block i2
-    let i4 ← o + 2#usize
-    let i5 ← Array.index_usize block i4
-    let i6 ← o + 3#usize
-    let i7 ← Array.index_usize block i6
-    let i8 ←
-      lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i1, i3, i5, i7 ]))
-    let a ← Array.update w i i8
-    let i9 ← i + 1#usize
-    ok (cont (a, i9))
-  else ok (done w)
-
-/-- [apeiron_word::sha256::compress]: loop 0:
-    Source: '../../src/crypto/sha256.rs', lines 104:4-108:5 -/
-@[rust_loop]
-def sha256.compress_loop0
-  (block : Array Std.U8 64#usize) (w : Array Std.U32 64#usize) (i : Std.Usize)
-  :
-  Result (Array Std.U32 64#usize)
-  := do
-  loop
-    (fun (w1, i1) => sha256.compress_loop0.body block w1 i1)
-    (w, i)
-
-/-- [apeiron_word::sha256::compress]: loop body 1:
-    Source: '../../src/crypto/sha256.rs', lines 110:4-118:5 -/
-@[rust_loop_body]
-def sha256.compress_loop1.body
-  (w : Array Std.U32 64#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 64#usize) × Std.Usize) (Array Std.U32
-    64#usize))
-  := do
-  if i < 64#usize
-  then
-    let i1 ← i - 15#usize
-    let i2 ← Array.index_usize w i1
-    let i3 ← lift (core.num.U32.rotate_right i2 7#u32)
-    let i4 ← Array.index_usize w i1
-    let i5 ← lift (core.num.U32.rotate_right i4 18#u32)
-    let i6 ← lift (i3 ^^^ i5)
-    let i7 ← Array.index_usize w i1
-    let i8 ← i7 >>> 3#i32
-    let s0 ← lift (i6 ^^^ i8)
-    let i9 ← i - 2#usize
-    let i10 ← Array.index_usize w i9
-    let i11 ← lift (core.num.U32.rotate_right i10 17#u32)
-    let i12 ← Array.index_usize w i9
-    let i13 ← lift (core.num.U32.rotate_right i12 19#u32)
-    let i14 ← lift (i11 ^^^ i13)
-    let i15 ← Array.index_usize w i9
-    let i16 ← i15 >>> 10#i32
-    let s1 ← lift (i14 ^^^ i16)
-    let i17 ← i - 16#usize
-    let i18 ← Array.index_usize w i17
-    let i19 ← lift (core.num.U32.wrapping_add i18 s0)
-    let i20 ← i - 7#usize
-    let i21 ← Array.index_usize w i20
-    let i22 ← lift (core.num.U32.wrapping_add i19 i21)
-    let i23 ← lift (core.num.U32.wrapping_add i22 s1)
-    let a ← Array.update w i i23
-    let i24 ← i + 1#usize
-    ok (cont (a, i24))
-  else ok (done w)
-
-/-- [apeiron_word::sha256::compress]: loop 1:
-    Source: '../../src/crypto/sha256.rs', lines 110:4-118:5 -/
-@[rust_loop]
-def sha256.compress_loop1
-  (w : Array Std.U32 64#usize) (i : Std.Usize) :
-  Result (Array Std.U32 64#usize)
-  := do
-  loop
-    (fun (w1, i1) => sha256.compress_loop1.body w1 i1)
-    (w, i)
-
-/-- [apeiron_word::sha256::compress]: loop body 2:
-    Source: '../../src/crypto/sha256.rs', lines 130:4-151:5 -/
-@[rust_loop_body]
-def sha256.compress_loop2.body
-  (w : Array Std.U32 64#usize) (a : Std.U32) (b : Std.U32) (c : Std.U32)
-  (d : Std.U32) (e : Std.U32) (f : Std.U32) (g : Std.U32) (h : Std.U32)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 ×
-    Std.U32 × Std.U32 × Std.U32 × Std.Usize) (Std.U32 × Std.U32 × Std.U32
-    × Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32))
-  := do
-  if i < 64#usize
-  then
-    let i1 ← lift (core.num.U32.rotate_right e 6#u32)
-    let i2 ← lift (core.num.U32.rotate_right e 11#u32)
-    let i3 ← lift (i1 ^^^ i2)
-    let i4 ← lift (core.num.U32.rotate_right e 25#u32)
-    let s1 ← lift (i3 ^^^ i4)
-    let i5 ← lift (e &&& f)
-    let i6 ← lift (~~~ e)
-    let i7 ← lift (i6 &&& g)
-    let ch ← lift (i5 ^^^ i7)
-    let i8 ← lift (core.num.U32.wrapping_add h s1)
-    let i9 ← lift (core.num.U32.wrapping_add i8 ch)
-    let i10 ← Array.index_usize sha256.K i
-    let i11 ← lift (core.num.U32.wrapping_add i9 i10)
-    let i12 ← Array.index_usize w i
-    let t1 ← lift (core.num.U32.wrapping_add i11 i12)
-    let i13 ← lift (core.num.U32.rotate_right a 2#u32)
-    let i14 ← lift (core.num.U32.rotate_right a 13#u32)
-    let i15 ← lift (i13 ^^^ i14)
-    let i16 ← lift (core.num.U32.rotate_right a 22#u32)
-    let s0 ← lift (i15 ^^^ i16)
-    let i17 ← lift (a &&& b)
-    let i18 ← lift (a &&& c)
-    let i19 ← lift (i17 ^^^ i18)
-    let i20 ← lift (b &&& c)
-    let maj ← lift (i19 ^^^ i20)
-    let t2 ← lift (core.num.U32.wrapping_add s0 maj)
-    let e1 ← lift (core.num.U32.wrapping_add d t1)
-    let a1 ← lift (core.num.U32.wrapping_add t1 t2)
-    let i21 ← i + 1#usize
-    ok (cont (a1, a, b, c, e1, e, f, g, i21))
-  else ok (done (a, b, c, d, e, f, g, h))
-
-/-- [apeiron_word::sha256::compress]: loop 2:
-    Source: '../../src/crypto/sha256.rs', lines 130:4-151:5 -/
-@[rust_loop]
-def sha256.compress_loop2
-  (w : Array Std.U32 64#usize) (a : Std.U32) (b : Std.U32) (c : Std.U32)
-  (d : Std.U32) (e : Std.U32) (f : Std.U32) (g : Std.U32) (h : Std.U32)
-  (i : Std.Usize) :
-  Result (Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 ×
-    Std.U32 × Std.U32)
-  := do
-  loop
-    (fun (a1, b1, c1, d1, e1, f1, g1, h1, i1) => sha256.compress_loop2.body w
-      a1 b1 c1 d1 e1 f1 g1 h1 i1)
-    (a, b, c, d, e, f, g, h, i)
-
-/-- [apeiron_word::sha256::compress]:
-    Source: '../../src/crypto/sha256.rs', lines 100:0-161:1 -/
-def sha256.compress
-  (state : Array Std.U32 8#usize) (block : Array Std.U8 64#usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  let w := Array.repeat 64#usize 0#u32
-  let w1 ← sha256.compress_loop0 block w 0#usize
-  let w2 ← sha256.compress_loop1 w1 16#usize
-  let a ← Array.index_usize state 0#usize
-  let b ← Array.index_usize state 1#usize
-  let c ← Array.index_usize state 2#usize
-  let d ← Array.index_usize state 3#usize
-  let e ← Array.index_usize state 4#usize
-  let f ← Array.index_usize state 5#usize
-  let g ← Array.index_usize state 6#usize
-  let h ← Array.index_usize state 7#usize
-  let (a1, b1, c1, d1, e1, f1, g1, h1) ←
-    sha256.compress_loop2 w2 a b c d e f g h 0#usize
-  let i ← Array.index_usize state 0#usize
-  let i1 ← lift (core.num.U32.wrapping_add i a1)
-  let state1 ← Array.update state 0#usize i1
-  let i2 ← Array.index_usize state1 1#usize
-  let i3 ← lift (core.num.U32.wrapping_add i2 b1)
-  let state2 ← Array.update state1 1#usize i3
-  let i4 ← Array.index_usize state2 2#usize
-  let i5 ← lift (core.num.U32.wrapping_add i4 c1)
-  let state3 ← Array.update state2 2#usize i5
-  let i6 ← Array.index_usize state3 3#usize
-  let i7 ← lift (core.num.U32.wrapping_add i6 d1)
-  let state4 ← Array.update state3 3#usize i7
-  let i8 ← Array.index_usize state4 4#usize
-  let i9 ← lift (core.num.U32.wrapping_add i8 e1)
-  let state5 ← Array.update state4 4#usize i9
-  let i10 ← Array.index_usize state5 5#usize
-  let i11 ← lift (core.num.U32.wrapping_add i10 f1)
-  let state6 ← Array.update state5 5#usize i11
-  let i12 ← Array.index_usize state6 6#usize
-  let i13 ← lift (core.num.U32.wrapping_add i12 g1)
-  let state7 ← Array.update state6 6#usize i13
-  let i14 ← Array.index_usize state7 7#usize
-  let i15 ← lift (core.num.U32.wrapping_add i14 h1)
-  Array.update state7 7#usize i15
-
-/-- [apeiron_word::sha256::sha256]: loop body 0:
-    Source: '../../src/crypto/sha256.rs', lines 176:4-182:5
-    Visibility: public -/
-@[rust_loop_body]
-def sha256.sha256_loop0.body
-  (msg : Slice Std.U8) (full : Std.Usize) (state : Array Std.U32 8#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 8#usize) × Std.Usize) (Array Std.U32
-    8#usize))
-  := do
-  if i < full
-  then
-    let block := Array.repeat 64#usize 0#u8
-    let o ← i * 64#usize
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
-    let i1 ← o + 64#usize
-    let s1 ←
-      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
-        Std.U8) msg { start := o, «end» := i1 }
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let block1 := to_slice_mut_back s2
-    let state1 ← sha256.compress state block1
-    let i2 ← i + 1#usize
-    ok (cont (state1, i2))
-  else ok (done state)
-
-/-- [apeiron_word::sha256::sha256]: loop 0:
-    Source: '../../src/crypto/sha256.rs', lines 176:4-182:5
-    Visibility: public -/
-@[rust_loop]
-def sha256.sha256_loop0
-  (msg : Slice Std.U8) (state : Array Std.U32 8#usize) (full : Std.Usize)
-  (i : Std.Usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  loop
-    (fun (state1, i1) => sha256.sha256_loop0.body msg full state1 i1)
-    (state, i)
-
-/-- [apeiron_word::sha256::sha256]: loop body 1:
-    Source: '../../src/crypto/sha256.rs', lines 196:4-201:5
-    Visibility: public -/
-@[rust_loop_body]
-def sha256.sha256_loop1.body
-  (tail : Array Std.U8 128#usize) (tail_len : Std.Usize)
-  (state : Array Std.U32 8#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U32 8#usize) × Std.Usize) (Array Std.U32
-    8#usize))
-  := do
-  if i < tail_len
-  then
-    let block := Array.repeat 64#usize 0#u8
-    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
-    let i1 ← i + 64#usize
-    let s1 ←
-      core.array.Array.index (core.ops.index.IndexSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) tail
-        { start := i, «end» := i1 }
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let block1 := to_slice_mut_back s2
-    let state1 ← sha256.compress state block1
-    ok (cont (state1, i1))
-  else ok (done state)
-
-/-- [apeiron_word::sha256::sha256]: loop 1:
-    Source: '../../src/crypto/sha256.rs', lines 196:4-201:5
-    Visibility: public -/
-@[rust_loop]
-def sha256.sha256_loop1
-  (state : Array Std.U32 8#usize) (tail : Array Std.U8 128#usize)
-  (tail_len : Std.Usize) (i : Std.Usize) :
-  Result (Array Std.U32 8#usize)
-  := do
-  loop
-    (fun (state1, i1) => sha256.sha256_loop1.body tail tail_len state1 i1)
-    (state, i)
-
-/-- [apeiron_word::sha256::sha256]: loop body 2:
-    Source: '../../src/crypto/sha256.rs', lines 205:4-208:5
-    Visibility: public -/
-@[rust_loop_body]
-def sha256.sha256_loop2.body
-  (state : Array Std.U32 8#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
-  :
-  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
-    32#usize))
-  := do
-  if i < 8#usize
-  then
-    let i1 ← 4#usize * i
-    let i2 ← i1 + 4#usize
-    let (s, index_mut_back) ←
-      core.array.Array.index_mut (core.ops.index.IndexMutSlice
-        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) out
-        { start := i1, «end» := i2 }
-    let i3 ← Array.index_usize state i
-    let a ← lift (core.num.U32.to_be_bytes i3)
-    let s1 ← lift (Array.to_slice a)
-    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
-    let i4 ← i + 1#usize
-    let out1 := index_mut_back s2
-    ok (cont (out1, i4))
-  else ok (done out)
-
-/-- [apeiron_word::sha256::sha256]: loop 2:
-    Source: '../../src/crypto/sha256.rs', lines 205:4-208:5
-    Visibility: public -/
-@[rust_loop]
-def sha256.sha256_loop2
-  (state : Array Std.U32 8#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
-  :
-  Result (Array Std.U8 32#usize)
-  := do
-  loop
-    (fun (out1, i1) => sha256.sha256_loop2.body state out1 i1)
-    (out, i)
-
-/-- [apeiron_word::sha256::sha256]:
-    Source: '../../src/crypto/sha256.rs', lines 170:0-210:1
-    Visibility: public -/
-def sha256.sha256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
-  let i := Slice.len msg
-  let full ← i / 64#usize
-  let state ← sha256.sha256_loop0 msg sha256.H0 full 0#usize
-  let i1 ← full * 64#usize
-  let rest ←
-    core.slice.index.Slice.index
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) msg
-      { start := i1 }
-  let tail := Array.repeat 128#usize 0#u8
-  let i2 := Slice.len rest
-  let (s, index_mut_back) ←
-    core.array.Array.index_mut (core.ops.index.IndexMutSlice
-      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) tail
-      { «end» := i2 }
-  let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s rest
-  let i3 := Slice.len rest
-  let tail1 := index_mut_back s1
-  let tail2 ← Array.update tail1 i3 128#u8
-  let i4 := Slice.len rest
-  let tail_len ← if i4 < 56#usize
-                   then ok 64#usize
-                   else ok 128#usize
-  let i5 := Slice.len msg
-  let i6 ← lift (UScalar.cast .U64 i5)
-  let bit_len ← lift (core.num.U64.wrapping_mul i6 8#u64)
-  let i7 ← tail_len - 8#usize
-  let (s2, index_mut_back1) ←
-    core.array.Array.index_mut (core.ops.index.IndexMutSlice
-      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) tail2
-      { start := i7, «end» := tail_len }
-  let a ← lift (core.num.U64.to_be_bytes bit_len)
-  let s3 ← lift (Array.to_slice a)
-  let s4 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s2 s3
-  let tail3 := index_mut_back1 s4
-  let state1 ← sha256.sha256_loop1 state tail3 tail_len 0#usize
-  let out := Array.repeat 32#usize 0#u8
-  sha256.sha256_loop2 state1 out 0#usize
-
-/-- [apeiron_word::sha256::sha256d]:
-    Source: '../../src/crypto/sha256.rs', lines 221:0-223:1
-    Visibility: public -/
-def sha256.sha256d (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
-  let a ← sha256.sha256 msg
-  let s ← lift (Array.to_slice a)
-  sha256.sha256 s
-
 /-- [apeiron_word::attn::cert::CertStats]
     Source: '../../nous/src/engine/attn/cert.rs', lines 38:0-47:1
     Visibility: public -/
@@ -7173,12 +3815,12 @@ def attn.alloc_i8_storage
   ok (attn.KvStorage.I8 v2 v3 v4 v5)
 
 /-- [apeiron_word::engine::FIXED_FRAC_BITS]
-    Source: 'lib.rs', lines 155:4-155:40
+    Source: 'lib.rs', lines 163:4-163:40
     Visibility: public -/
 @[global_simps, irreducible] def engine.FIXED_FRAC_BITS : Std.U32 := 32#u32
 
 /-- [apeiron_word::engine::ONE]
-    Source: 'lib.rs', lines 157:4-157:46
+    Source: 'lib.rs', lines 165:4-165:46
     Visibility: public -/
 @[global_simps, irreducible]
 def engine.ONE : Result Std.I64 := 1#i64 <<< engine.FIXED_FRAC_BITS
@@ -65184,60 +61826,6 @@ def step.Engine.next_token_state
       let o2 := as_mut_back o1
       ok (r1, { kv := ks, affine := o2 })
 
-/-- [apeiron_word::exchange::Exchange]
-    Source: '../../src/exchange.rs', lines 39:0-46:1
-    Visibility: public -/
-structure exchange.Exchange (R : Type) where
-  impulse : cell.Cell R
-  carrier_after : cell.Cell R
-  body_after : cell.Cell R
-
-/-- [apeiron_word::exchange::exchange_impulse]:
-    Source: '../../src/exchange.rs', lines 57:0-59:1
-    Visibility: public -/
-def exchange.exchange_impulse
-  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
-  (q : cell.Cell R) :
-  Result (cell.Cell R)
-  := do
-  let t ← scalarRingInst.sub p.a q.a
-  let t1 ← scalarRingInst.sub p.b q.b
-  cell.Cell.new scalarRingInst t t1
-
-/-- [apeiron_word::exchange::elastic_exchange]:
-    Source: '../../src/exchange.rs', lines 70:0-77:1
-    Visibility: public -/
-def exchange.elastic_exchange
-  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
-  (q : cell.Cell R) :
-  Result (exchange.Exchange R)
-  := do
-  let impulse ← exchange.exchange_impulse scalarRingInst p q
-  let t ← scalarRingInst.sub p.a impulse.a
-  let t1 ← scalarRingInst.sub p.b impulse.b
-  let c ← cell.Cell.new scalarRingInst t t1
-  let t2 ← scalarRingInst.add q.a impulse.a
-  let t3 ← scalarRingInst.add q.b impulse.b
-  let c1 ← cell.Cell.new scalarRingInst t2 t3
-  ok { impulse, carrier_after := c, body_after := c1 }
-
-/-- [apeiron_word::exchange::accept_derived_impulse]:
-    Source: '../../src/exchange.rs', lines 91:0-101:1
-    Visibility: public -/
-def exchange.accept_derived_impulse
-  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
-  (q : cell.Cell R) (claimed : cell.Cell R) :
-  Result (Option (exchange.Exchange R))
-  := do
-  let c ← exchange.exchange_impulse scalarRingInst p q
-  let b ←
-    cell.Cell.Insts.CoreCmpPartialEqCell.eq scalarRingInst.corecmpPartialEqInst
-      claimed c
-  if b
-  then let e ← exchange.elastic_exchange scalarRingInst p q
-       ok (some e)
-  else ok none
-
 /-- [apeiron_word::packing::ONE]
     Source: '../../nous/src/format/packing.rs', lines 30:0-30:29
     Visibility: public -/
@@ -69939,12 +66527,12 @@ def gpu.nn.Kb.cf_bits
 @[global_simps, irreducible] def gpu.nn.GLSL_EXP : Std.U32 := 27#u32
 
 /-- [apeiron_word::gpu::nn::glue::silu_mul_module::{closure}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 552:17-566:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 618:17-632:5 -/
 def gpu.nn.glue.silu_mul_module.closure :=
   Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32
 
 /-- [apeiron_word::gpu::nn::glue::silu_mul_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::silu_mul_module::{closure}<'_0, '_1, '_2, '_3, '_4>}::call_once]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 552:17-566:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 618:17-632:5 -/
 def
   gpu.nn.glue.silu_mul_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb.call_once
   (c : gpu.nn.glue.silu_mul_module.closure) (tupled_args : gpu.nn.Kb) :
@@ -69965,7 +66553,7 @@ def
   gpu.nn.Kb.store_f k5 i4 i1 o
 
 /-- Trait implementation: [apeiron_word::gpu::nn::glue::silu_mul_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::silu_mul_module::{closure}<'_0, '_1, '_2, '_3, '_4>}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 552:17-566:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 618:17-632:5 -/
 @[reducible]
 def gpu.nn.glue.silu_mul_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb :
   core.ops.function.FnOnce gpu.nn.glue.silu_mul_module.closure gpu.nn.Kb
@@ -69975,7 +66563,7 @@ def gpu.nn.glue.silu_mul_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb :
 }
 
 /-- [apeiron_word::gpu::nn::glue::silu_mul_module]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 544:0-568:1
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 610:0-634:1
     Visibility: public -/
 def gpu.nn.glue.silu_mul_module
   (n : Std.U32) («local» : Std.U32) (u_off : Std.U32) :
@@ -69995,11 +66583,11 @@ def gpu.nn.glue.silu_mul_module
   gpu.nn.Kb.finish k7 «local»
 
 /-- [apeiron_word::gpu::nn::glue::add_inplace_module::{closure}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 579:17-585:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 645:17-651:5 -/
 def gpu.nn.glue.add_inplace_module.closure := Std.U32 × Std.U32 × Std.U32
 
 /-- [apeiron_word::gpu::nn::glue::add_inplace_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::add_inplace_module::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 579:17-585:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 645:17-651:5 -/
 def
   gpu.nn.glue.add_inplace_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb.call_once
   (c : gpu.nn.glue.add_inplace_module.closure) (tupled_args : gpu.nn.Kb) :
@@ -70012,7 +66600,7 @@ def
   gpu.nn.Kb.store_f tupled_args3 i i1 s
 
 /-- Trait implementation: [apeiron_word::gpu::nn::glue::add_inplace_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::add_inplace_module::{closure}<'_0, '_1, '_2>}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 579:17-585:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 645:17-651:5 -/
 @[reducible]
 def gpu.nn.glue.add_inplace_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb
   : core.ops.function.FnOnce gpu.nn.glue.add_inplace_module.closure gpu.nn.Kb
@@ -70022,7 +66610,7 @@ def gpu.nn.glue.add_inplace_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb
 }
 
 /-- [apeiron_word::gpu::nn::glue::add_inplace_module]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 572:0-587:1
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 638:0-653:1
     Visibility: public -/
 def gpu.nn.glue.add_inplace_module
   (n : Std.U32) («local» : Std.U32) : Result (alloc.vec.Vec Std.U32) := do
@@ -70043,11 +66631,11 @@ def gpu.nn.glue.add_inplace_module
 @[global_simps, irreducible] def gpu.nn.OP_IEQ : Std.U32 := 170#u32
 
 /-- [apeiron_word::gpu::nn::glue::commit_advance_module::{closure}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 871:15-884:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 937:15-950:5 -/
 def gpu.nn.glue.commit_advance_module.closure := Std.U32 × Std.U32 × Std.U32
 
 /-- [apeiron_word::gpu::nn::glue::commit_advance_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::commit_advance_module::{closure}<'_0, '_1, '_2>}::call_once]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 871:15-884:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 937:15-950:5 -/
 def
   gpu.nn.glue.commit_advance_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb.call_once
   (c : gpu.nn.glue.commit_advance_module.closure) (tupled_args : gpu.nn.Kb) :
@@ -70066,7 +66654,7 @@ def
   gpu.nn.attn.attn_dp4a.Kb.store_u tupled_args8 i zero pos1
 
 /-- Trait implementation: [apeiron_word::gpu::nn::glue::commit_advance_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::commit_advance_module::{closure}<'_0, '_1, '_2>}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 871:15-884:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 937:15-950:5 -/
 @[reducible]
 def
   gpu.nn.glue.commit_advance_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb
@@ -70077,7 +66665,7 @@ def
 }
 
 /-- [apeiron_word::gpu::nn::glue::commit_advance_module]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 863:0-886:1
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 929:0-952:1
     Visibility: public -/
 def gpu.nn.glue.commit_advance_module
   (slot : Std.U32) : Result (alloc.vec.Vec Std.U32) := do
@@ -70095,12 +66683,12 @@ def gpu.nn.glue.commit_advance_module
   gpu.nn.Kb.finish k6 1#u32
 
 /-- [apeiron_word::gpu::nn::glue::copy_vec_module::{closure}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 1225:17-1231:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 1291:17-1297:5 -/
 def gpu.nn.glue.copy_vec_module.closure :=
   Std.U32 × Std.U32 × Std.U32 × Std.U32
 
 /-- [apeiron_word::gpu::nn::glue::copy_vec_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::copy_vec_module::{closure}<'_0, '_1, '_2, '_3>}::call_once]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 1225:17-1231:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 1291:17-1297:5 -/
 def
   gpu.nn.glue.copy_vec_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb.call_once
   (c : gpu.nn.glue.copy_vec_module.closure) (tupled_args : gpu.nn.Kb) :
@@ -70113,7 +66701,7 @@ def
   gpu.nn.Kb.store_f tupled_args3 i3 i1 v
 
 /-- Trait implementation: [apeiron_word::gpu::nn::glue::copy_vec_module::{impl core::ops::function::FnOnce<(apeiron_word::gpu::nn::Kb,), apeiron_word::gpu::nn::Kb> for apeiron_word::gpu::nn::glue::copy_vec_module::{closure}<'_0, '_1, '_2, '_3>}]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 1225:17-1231:5 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 1291:17-1297:5 -/
 @[reducible]
 def gpu.nn.glue.copy_vec_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb :
   core.ops.function.FnOnce gpu.nn.glue.copy_vec_module.closure gpu.nn.Kb
@@ -70123,12 +66711,12 @@ def gpu.nn.glue.copy_vec_module.closure.Insts.CoreOpsFunctionFnOnceTupleKbKb :
 }
 
 /-- [apeiron_word::gpu::nn::glue::copy_vec_module::LOCAL]
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 1218:4-1218:27 -/
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 1284:4-1284:27 -/
 @[global_simps, irreducible]
 def gpu.nn.glue.copy_vec_module.LOCAL : Std.U32 := 256#u32
 
 /-- [apeiron_word::gpu::nn::glue::copy_vec_module]:
-    Source: '../../nous/src/gpu/nn/glue.rs', lines 1217:0-1233:1
+    Source: '../../nous/src/gpu/nn/glue.rs', lines 1283:0-1299:1
     Visibility: public -/
 def gpu.nn.glue.copy_vec_module
   (n : Std.U32) (src_off : Std.U32) : Result (alloc.vec.Vec Std.U32) := do
@@ -93310,6 +89898,3692 @@ def solve_port.syrk.hadamard_into
   then ok (core.result.Result.Err solve_port.syrk.SyrkError.ShapeMismatch, a)
   else let n := Slice.len a
        solve_port.syrk.hadamard_into_loop a h n 0#usize
+
+/-- [apeiron_word::register::RegisterError]
+    Source: '../../nous/src/numeric/register.rs', lines 13:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive register.RegisterError where
+| LengthMismatch : register.RegisterError
+| NotPowerOfTwo : register.RegisterError
+| Overflow : register.RegisterError
+
+/-- [apeiron_word::cell::Cell]
+    Source: '../../src/cell.rs', lines 79:0-84:1
+    Visibility: public -/
+structure cell.Cell (R : Type) where
+  a : R
+  b : R
+
+/-- [apeiron_word::cell::Sigma]
+    Source: '../../src/cell.rs', lines 17:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cell.Sigma where
+| Elliptic : cell.Sigma
+| Parabolic : cell.Sigma
+| Hyperbolic : cell.Sigma
+
+/-- [apeiron_word::cell::{apeiron_word::cell::Sigma}::value]:
+    Source: '../../src/cell.rs', lines 39:4-45:5
+    Visibility: public -/
+def cell.Sigma.value (self : cell.Sigma) : Result Std.I64 := do
+  match self with
+  | cell.Sigma.Elliptic => ok (-1)#i64
+  | cell.Sigma.Parabolic => ok 0#i64
+  | cell.Sigma.Hyperbolic => ok 1#i64
+
+/-- [apeiron_word::cell::{apeiron_word::cell::Cell<i64>}::checked_mul]:
+    Source: '../../src/cell.rs', lines 279:4-290:5
+    Visibility: public -/
+def cell.CellI64.checked_mul
+  (self : cell.Cell Std.I64) (sigma : cell.Sigma) (other : cell.Cell Std.I64) :
+  Result (Option (cell.Cell Std.I64))
+  := do
+  let s ← cell.Sigma.value sigma
+  let o ← lift (I64.checked_mul self.a other.a)
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let o1 ← lift (I64.checked_mul s self.b)
+    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let o2 ← lift (I64.checked_mul val1 other.b)
+      let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        let o3 ← lift (I64.checked_add val val2)
+        let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val3 =>
+          let o4 ← lift (I64.checked_mul self.a other.b)
+          let cf4 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue val4 =>
+            let o5 ← lift (I64.checked_mul self.b other.a)
+            let cf5 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o5
+            match cf5 with
+            | core.ops.control_flow.ControlFlow.Continue val5 =>
+              let o6 ← lift (I64.checked_add val4 val5)
+              let cf6 ←
+                core.option.Option.Insts.CoreOpsTry_traitTry.branch o6
+              match cf6 with
+              | core.ops.control_flow.ControlFlow.Continue val6 =>
+                ok (some { a := val3, b := val6 })
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+                  (cell.Cell Std.I64) residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+                (cell.Cell Std.I64) residual
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+              (cell.Cell Std.I64) residual
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+            (cell.Cell Std.I64) residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+          (cell.Cell Std.I64) residual
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+        (cell.Cell Std.I64) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+      (cell.Cell Std.I64) residual
+
+/-- [apeiron_word::register::stage_block]: loop body 0:
+    Source: '../../nous/src/numeric/register.rs', lines 83:4-95:5 -/
+@[rust_loop_body]
+def register.stage_block_loop.body
+  (base : Std.Usize) (span : Std.Usize) (w : cell.Cell Std.I64)
+  (sigma : cell.Sigma) (x : Slice Std.I64) (lane : Std.Usize)
+  (err : Option register.RegisterError) :
+  Result (ControlFlow ((Slice Std.I64) × Std.Usize × (Option
+    register.RegisterError)) ((Option register.RegisterError) × (Slice
+    Std.I64)))
+  := do
+  if lane < span
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let lo ← base + lane
+      let hi ← lo + span
+      let i ← Slice.index_usize x lo
+      let i1 ← Slice.index_usize x hi
+      let o ← cell.CellI64.checked_mul w sigma { a := i, b := i1 }
+      match o with
+      | none =>
+        let lane1 ← lane + 1#usize
+        ok (cont (x, lane1, some register.RegisterError.Overflow))
+      | some out =>
+        let x1 ← Slice.update x lo out.a
+        let s ← Slice.update x1 hi out.b
+        let lane1 ← lane + 1#usize
+        ok (cont (s, lane1, err))
+    else ok (done (err, x))
+  else ok (done (err, x))
+
+/-- [apeiron_word::register::stage_block]: loop 0:
+    Source: '../../nous/src/numeric/register.rs', lines 83:4-95:5 -/
+@[rust_loop]
+def register.stage_block_loop
+  (x : Slice Std.I64) (base : Std.Usize) (span : Std.Usize)
+  (w : cell.Cell Std.I64) (sigma : cell.Sigma) (lane : Std.Usize)
+  (err : Option register.RegisterError) :
+  Result ((Option register.RegisterError) × (Slice Std.I64))
+  := do
+  loop
+    (fun (x1, lane1, err1) => register.stage_block_loop.body base span w sigma
+      x1 lane1 err1)
+    (x, lane, err)
+
+/-- [apeiron_word::register::stage_block]:
+    Source: '../../nous/src/numeric/register.rs', lines 74:0-97:1 -/
+@[reducible]
+def register.stage_block
+  (x : Slice Std.I64) (base : Std.Usize) (span : Std.Usize)
+  (w : cell.Cell Std.I64) (sigma : cell.Sigma) :
+  Result ((Option register.RegisterError) × (Slice Std.I64))
+  := do
+  register.stage_block_loop x base span w sigma 0#usize none
+
+/-- [apeiron_word::register::stage_mul]: loop body 0:
+    Source: '../../nous/src/numeric/register.rs', lines 60:4-63:5
+    Visibility: public -/
+@[rust_loop_body]
+def register.stage_mul_loop.body
+  (span : Std.Usize) (w : cell.Cell Std.I64) (sigma : cell.Sigma)
+  (block : Std.Usize) (x : Slice Std.I64) (base : Std.Usize)
+  (err : Option register.RegisterError) :
+  Result (ControlFlow ((Slice Std.I64) × Std.Usize × (Option
+    register.RegisterError)) ((Slice Std.I64) × (Option
+    register.RegisterError)))
+  := do
+  let i := Slice.len x
+  if base < i
+  then
+    let b := core.option.Option.is_none err
+    if b
+    then
+      let (err1, x1) ← register.stage_block x base span w sigma
+      let base1 ← base + block
+      ok (cont (x1, base1, err1))
+    else ok (done (x, err))
+  else ok (done (x, err))
+
+/-- [apeiron_word::register::stage_mul]: loop 0:
+    Source: '../../nous/src/numeric/register.rs', lines 60:4-63:5
+    Visibility: public -/
+@[rust_loop]
+def register.stage_mul_loop
+  (x : Slice Std.I64) (span : Std.Usize) (w : cell.Cell Std.I64)
+  (sigma : cell.Sigma) (block : Std.Usize) (base : Std.Usize)
+  (err : Option register.RegisterError) :
+  Result ((Slice Std.I64) × (Option register.RegisterError))
+  := do
+  loop
+    (fun (x1, base1, err1) => register.stage_mul_loop.body span w sigma block
+      x1 base1 err1)
+    (x, base, err)
+
+/-- [apeiron_word::register::stage_mul]:
+    Source: '../../nous/src/numeric/register.rs', lines 44:0-68:1
+    Visibility: public -/
+def register.stage_mul
+  (x : Slice Std.I64) (span : Std.Usize) (w : cell.Cell Std.I64)
+  (sigma : cell.Sigma) :
+  Result ((core.result.Result Unit register.RegisterError) × (Slice Std.I64))
+  := do
+  let b ← core.num.Usize.is_power_of_two span
+  if b
+  then
+    let i ← 1#usize <<< 16#i32
+    if span >= i
+    then ok (core.result.Result.Err register.RegisterError.NotPowerOfTwo, x)
+    else
+      let block ← 2#usize * span
+      let i1 := Slice.len x
+      let i2 ← i1 % block
+      if i2 != 0#usize
+      then ok (core.result.Result.Err register.RegisterError.LengthMismatch, x)
+      else
+        let (x1, err) ←
+          register.stage_mul_loop x span w sigma block 0#usize none
+        match err with
+        | none => ok (core.result.Result.Ok (), x1)
+        | some e => ok (core.result.Result.Err e, x1)
+  else ok (core.result.Result.Err register.RegisterError.NotPowerOfTwo, x)
+
+/-- [apeiron_word::stream::Parabolic]
+    Source: '../../nous/src/stream.rs', lines 55:0-60:1
+    Visibility: public -/
+structure stream.Parabolic where
+  num : cell.Cell Std.I64
+  den : cell.Cell Std.I64
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::from_i64]:
+    Source: '../../src/scalar.rs', lines 105:4-107:5
+    Visibility: public -/
+def I64.Insts.Apeiron_wordScalarRing.from_i64
+  (v : Std.I64) : Result Std.I64 := do
+  ok v
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::mul]:
+    Source: '../../src/scalar.rs', lines 102:4-104:5
+    Visibility: public -/
+def I64.Insts.Apeiron_wordScalarRing.mul
+  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
+  ok (core.num.I64.wrapping_mul self other)
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::sub]:
+    Source: '../../src/scalar.rs', lines 99:4-101:5
+    Visibility: public -/
+def I64.Insts.Apeiron_wordScalarRing.sub
+  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
+  ok (core.num.I64.wrapping_sub self other)
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::add]:
+    Source: '../../src/scalar.rs', lines 96:4-98:5
+    Visibility: public -/
+def I64.Insts.Apeiron_wordScalarRing.add
+  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
+  ok (core.num.I64.wrapping_add self other)
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::ONE]
+    Source: '../../src/scalar.rs', lines 94:4-94:24
+    Visibility: public -/
+@[global_simps, irreducible]
+def I64.Insts.Apeiron_wordScalarRing.ONE : Std.I64 := 1#i64
+
+/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::ZERO]
+    Source: '../../src/scalar.rs', lines 93:4-93:25
+    Visibility: public -/
+@[global_simps, irreducible]
+def I64.Insts.Apeiron_wordScalarRing.ZERO : Std.I64 := 0#i64
+
+/-- Trait declaration: [apeiron_word::scalar::Ring]
+    Source: '../../src/scalar.rs', lines 28:0-46:1
+    Visibility: public -/
+structure scalar.Ring (Self : Type) where
+  ZERO : Result Self
+  ONE : Result Self
+  coremarkerCopyInst : core.marker.Copy Self
+  corecmpPartialEqInst : core.cmp.PartialEq Self Self
+  add : Self → Self → Result Self
+  sub : Self → Self → Result Self
+  mul : Self → Self → Result Self
+  from_i64 : Std.I64 → Result Self
+
+/-- Trait implementation: [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}]
+    Source: '../../src/scalar.rs', lines 92:0-108:1 -/
+@[reducible]
+def I64.Insts.Apeiron_wordScalarRing : scalar.Ring Std.I64 := {
+  ZERO := ok I64.Insts.Apeiron_wordScalarRing.ZERO
+  ONE := ok I64.Insts.Apeiron_wordScalarRing.ONE
+  coremarkerCopyInst := core.marker.CopyI64
+  corecmpPartialEqInst := core.cmp.PartialEqI64
+  add := I64.Insts.Apeiron_wordScalarRing.add
+  sub := I64.Insts.Apeiron_wordScalarRing.sub
+  mul := I64.Insts.Apeiron_wordScalarRing.mul
+  from_i64 := I64.Insts.Apeiron_wordScalarRing.from_i64
+}
+
+/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::new]:
+    Source: '../../src/cell.rs', lines 89:4-91:5
+    Visibility: public -/
+def cell.Cell.new
+  {R : Type} (scalarRingInst : scalar.Ring R) (a : R) (b : R) :
+  Result (cell.Cell R)
+  := do
+  ok { a, b }
+
+/-- [apeiron_word::stream::{apeiron_word::stream::Parabolic}::push]:
+    Source: '../../nous/src/stream.rs', lines 81:4-90:5
+    Visibility: public -/
+def stream.Parabolic.push
+  (self : stream.Parabolic) (k : Std.I64) (v : Std.I64) :
+  Result ((Option Unit) × stream.Parabolic)
+  := do
+  let o ← lift (I64.checked_mul k v)
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let o1 ← lift (I64.checked_add self.num.a val)
+    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let o2 ← lift (I64.checked_add self.num.b v)
+      let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val2 =>
+        let o3 ← lift (I64.checked_add self.den.a k)
+        let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val3 =>
+          let o4 ← lift (I64.checked_add self.den.b 1#i64)
+          let cf4 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o4
+          match cf4 with
+          | core.ops.control_flow.ControlFlow.Continue val4 =>
+            let c ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing val1 val2
+            let c1 ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing val3 val4
+            ok (some (), { num := c, den := c1 })
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let o5 ←
+              core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+                Unit residual
+            ok (o5, self)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let o4 ←
+            core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+              Unit residual
+          ok (o4, self)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let o3 ←
+          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+            Unit residual
+        ok (o3, self)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let o2 ←
+        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+          Unit residual
+      ok (o2, self)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let o1 ←
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+        Unit residual
+    ok (o1, self)
+
+/-- [apeiron_word::stream::{apeiron_word::stream::Parabolic}::read]:
+    Source: '../../nous/src/stream.rs', lines 102:4-107:5
+    Visibility: public -/
+def stream.Parabolic.read
+  (self : stream.Parabolic) (q : Std.I64) :
+  Result (Option (Std.I64 × Std.I64))
+  := do
+  let query ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing 1#i64 q
+  let o ← cell.CellI64.checked_mul query cell.Sigma.Parabolic self.num
+  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let o1 ← cell.CellI64.checked_mul query cell.Sigma.Parabolic self.den
+    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      ok (some (val.b, val1.b))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+        (Std.I64 × Std.I64) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
+      (Std.I64 × Std.I64) residual
+
+/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::norm_form]:
+    Source: '../../src/cell.rs', lines 160:4-163:5
+    Visibility: public -/
+def cell.Cell.norm_form
+  {R : Type} (scalarRingInst : scalar.Ring R) (self : cell.Cell R)
+  (sigma : cell.Sigma) :
+  Result R
+  := do
+  let i ← cell.Sigma.value sigma
+  let s ← scalarRingInst.from_i64 i
+  let t ← scalarRingInst.mul self.a self.a
+  let t1 ← scalarRingInst.mul s self.b
+  let t2 ← scalarRingInst.mul t1 self.b
+  scalarRingInst.sub t t2
+
+/-- [apeiron_word::cell::{apeiron_word::cell::Cell<R>}::mul]:
+    Source: '../../src/cell.rs', lines 127:4-133:5
+    Visibility: public -/
+def cell.Cell.mul
+  {R : Type} (scalarRingInst : scalar.Ring R) (self : cell.Cell R)
+  (sigma : cell.Sigma) (other : cell.Cell R) :
+  Result (cell.Cell R)
+  := do
+  let i ← cell.Sigma.value sigma
+  let s ← scalarRingInst.from_i64 i
+  let t ← scalarRingInst.mul self.a other.a
+  let t1 ← scalarRingInst.mul s self.b
+  let t2 ← scalarRingInst.mul t1 other.b
+  let t3 ← scalarRingInst.add t t2
+  let t4 ← scalarRingInst.mul self.a other.b
+  let t5 ← scalarRingInst.mul self.b other.a
+  let t6 ← scalarRingInst.add t4 t5
+  ok { a := t3, b := t6 }
+
+/-- [apeiron_word::carrier::point_density]:
+    Source: '../../src/carrier.rs', lines 49:0-53:1
+    Visibility: public -/
+def carrier.point_density
+  {R : Type} (scalarRingInst : scalar.Ring R) (sigma : cell.Sigma)
+  (amplitude : R) (direction : cell.Cell R) :
+  Result R
+  := do
+  let t ← scalarRingInst.ZERO
+  let c ← cell.Cell.new scalarRingInst amplitude t
+  let c1 ← cell.Cell.mul scalarRingInst c sigma direction
+  cell.Cell.norm_form scalarRingInst c1 sigma
+
+/-- [apeiron_word::carrier::point_flux]:
+    Source: '../../src/carrier.rs', lines 65:0-73:1
+    Visibility: public -/
+def carrier.point_flux
+  {R : Type} (scalarRingInst : scalar.Ring R) (sigma : cell.Sigma)
+  (amplitude : R) (direction : cell.Cell R) (previous : R) (next : R) :
+  Result R
+  := do
+  let t ← carrier.point_density scalarRingInst sigma amplitude direction
+  let t1 ← scalarRingInst.sub next previous
+  scalarRingInst.mul t t1
+
+/-- [apeiron_word::carrier::conservative_density_step]:
+    Source: '../../src/carrier.rs', lines 92:0-109:1
+    Visibility: public -/
+def carrier.conservative_density_step
+  (density : Std.I64) (incoming : Std.I64) (outgoing : Std.I64)
+  (source : Std.I64) :
+  Result (Option Std.I64)
+  := do
+  let o ← lift (I64.checked_sub outgoing incoming)
+  match o with
+  | none => ok none
+  | some net =>
+    let o1 ← lift (I64.checked_sub density net)
+    match o1 with
+    | none => ok none
+    | some after_net => ok (I64.checked_add after_net source)
+
+/-- [apeiron_word::carrier::diffusive_flux_half]:
+    Source: '../../src/carrier.rs', lines 127:0-147:1
+    Visibility: public -/
+def carrier.diffusive_flux_half
+  (left : Std.I64) (right : Std.I64) : Result (Option Std.I64) := do
+  let o ← lift (I64.checked_sub right left)
+  match o with
+  | none => ok none
+  | some difference =>
+    let o1 ← lift (I64.checked_rem difference 2#i64)
+    match o1 with
+    | none => ok none
+    | some remainder =>
+      if remainder != 0#i64
+      then ok none
+      else
+        let o2 ← lift (I64.checked_div difference 2#i64)
+        match o2 with
+        | none => ok none
+        | some half => ok (I64.checked_sub 0#i64 half)
+
+/-- [apeiron_word::carrier::DensityLine3]
+    Source: '../../src/carrier.rs', lines 154:0-161:1
+    Visibility: public -/
+structure carrier.DensityLine3 where
+  left : Std.I64
+  center : Std.I64
+  right : Std.I64
+
+/-- [apeiron_word::carrier::diffusive_line3_step]:
+    Source: '../../src/carrier.rs', lines 183:0-212:1
+    Visibility: public -/
+def carrier.diffusive_line3_step
+  (old : carrier.DensityLine3) (source : carrier.DensityLine3) :
+  Result (Option carrier.DensityLine3)
+  := do
+  let o ← carrier.diffusive_flux_half old.left old.center
+  match o with
+  | none => ok none
+  | some face_left =>
+    let o1 ← carrier.diffusive_flux_half old.center old.right
+    match o1 with
+    | none => ok none
+    | some face_right =>
+      let o2 ←
+        carrier.conservative_density_step old.left 0#i64 face_left source.left
+      match o2 with
+      | none => ok none
+      | some left =>
+        let o3 ←
+          carrier.conservative_density_step old.center face_left face_right
+            source.center
+        match o3 with
+        | none => ok none
+        | some center =>
+          let o4 ←
+            carrier.conservative_density_step old.right face_right 0#i64
+              source.right
+          match o4 with
+          | none => ok none
+          | some right => ok (some { left, center, right })
+
+/-- [apeiron_word::cell::{impl core::clone::Clone for apeiron_word::cell::Sigma}::clone]:
+    Source: '../../src/cell.rs', lines 16:16-16:21
+    Visibility: public -/
+def cell.Sigma.Insts.CoreCloneClone.clone
+  (self : cell.Sigma) : Result cell.Sigma := do
+  ok self
+
+/-- Trait implementation: [apeiron_word::cell::{impl core::clone::Clone for apeiron_word::cell::Sigma}]
+    Source: '../../src/cell.rs', lines 16:16-16:21 -/
+@[reducible]
+impl_def cell.Sigma.Insts.CoreCloneClone : core.clone.Clone cell.Sigma := {
+  clone := cell.Sigma.Insts.CoreCloneClone.clone
+  clone_from := core.clone.Clone.clone_from.default
+    cell.Sigma.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [apeiron_word::cell::{impl core::marker::Copy for apeiron_word::cell::Sigma}]
+    Source: '../../src/cell.rs', lines 16:23-16:27 -/
+@[reducible]
+def cell.Sigma.Insts.CoreMarkerCopy : core.marker.Copy cell.Sigma := {
+  cloneInst := cell.Sigma.Insts.CoreCloneClone
+}
+
+/-- [apeiron_word::cell::{impl core::cmp::PartialEq<apeiron_word::cell::Sigma> for apeiron_word::cell::Sigma}::eq]:
+    Source: '../../src/cell.rs', lines 16:29-16:38
+    Visibility: public -/
+def cell.Sigma.Insts.CoreCmpPartialEqSigma.eq
+  (self : cell.Sigma) (other : cell.Sigma) : Result Bool := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [apeiron_word::cell::{impl core::cmp::PartialEq<apeiron_word::cell::Cell<R>> for apeiron_word::cell::Cell<R>}::eq]:
+    Source: '../../src/cell.rs', lines 78:29-78:38
+    Visibility: public -/
+def cell.Cell.Insts.CoreCmpPartialEqCell.eq
+  {R : Type} (corecmpPartialEqInst : core.cmp.PartialEq R R)
+  (self : cell.Cell R) (other : cell.Cell R) :
+  Result Bool
+  := do
+  let b ← corecmpPartialEqInst.eq self.a other.a
+  if b
+  then corecmpPartialEqInst.eq self.b other.b
+  else ok false
+
+/-- [apeiron_word::aes::BLOCK_LEN]
+    Source: '../../src/crypto/aes.rs', lines 18:0-18:32
+    Visibility: public -/
+@[global_simps, irreducible] def aes.BLOCK_LEN : Std.Usize := 16#usize
+
+/-- [apeiron_word::aes::RCON]
+    Source: '../../src/crypto/aes.rs', lines 21:0-21:84 -/
+@[global_simps, irreducible]
+def aes.RCON : Array Std.U8 10#usize :=
+  Array.make 10#usize [
+    1#u8, 2#u8, 4#u8, 8#u8, 16#u8, 32#u8, 64#u8, 128#u8, 27#u8, 54#u8
+    ]
+
+/-- [apeiron_word::aes::ROUNDS]
+    Source: '../../src/crypto/aes.rs', lines 24:0-24:25 -/
+@[global_simps, irreducible] def aes.ROUNDS : Std.Usize := 10#usize
+
+/-- [apeiron_word::aes::SBOX]
+    Source: '../../src/crypto/aes.rs', lines 27:0-44:2 -/
+@[global_simps, irreducible]
+def aes.SBOX : Array Std.U8 256#usize :=
+  Array.make 256#usize [
+    99#u8, 124#u8, 119#u8, 123#u8, 242#u8, 107#u8, 111#u8, 197#u8, 48#u8, 1#u8,
+    103#u8, 43#u8, 254#u8, 215#u8, 171#u8, 118#u8, 202#u8, 130#u8, 201#u8,
+    125#u8, 250#u8, 89#u8, 71#u8, 240#u8, 173#u8, 212#u8, 162#u8, 175#u8,
+    156#u8, 164#u8, 114#u8, 192#u8, 183#u8, 253#u8, 147#u8, 38#u8, 54#u8,
+    63#u8, 247#u8, 204#u8, 52#u8, 165#u8, 229#u8, 241#u8, 113#u8, 216#u8,
+    49#u8, 21#u8, 4#u8, 199#u8, 35#u8, 195#u8, 24#u8, 150#u8, 5#u8, 154#u8,
+    7#u8, 18#u8, 128#u8, 226#u8, 235#u8, 39#u8, 178#u8, 117#u8, 9#u8, 131#u8,
+    44#u8, 26#u8, 27#u8, 110#u8, 90#u8, 160#u8, 82#u8, 59#u8, 214#u8, 179#u8,
+    41#u8, 227#u8, 47#u8, 132#u8, 83#u8, 209#u8, 0#u8, 237#u8, 32#u8, 252#u8,
+    177#u8, 91#u8, 106#u8, 203#u8, 190#u8, 57#u8, 74#u8, 76#u8, 88#u8, 207#u8,
+    208#u8, 239#u8, 170#u8, 251#u8, 67#u8, 77#u8, 51#u8, 133#u8, 69#u8, 249#u8,
+    2#u8, 127#u8, 80#u8, 60#u8, 159#u8, 168#u8, 81#u8, 163#u8, 64#u8, 143#u8,
+    146#u8, 157#u8, 56#u8, 245#u8, 188#u8, 182#u8, 218#u8, 33#u8, 16#u8,
+    255#u8, 243#u8, 210#u8, 205#u8, 12#u8, 19#u8, 236#u8, 95#u8, 151#u8, 68#u8,
+    23#u8, 196#u8, 167#u8, 126#u8, 61#u8, 100#u8, 93#u8, 25#u8, 115#u8, 96#u8,
+    129#u8, 79#u8, 220#u8, 34#u8, 42#u8, 144#u8, 136#u8, 70#u8, 238#u8, 184#u8,
+    20#u8, 222#u8, 94#u8, 11#u8, 219#u8, 224#u8, 50#u8, 58#u8, 10#u8, 73#u8,
+    6#u8, 36#u8, 92#u8, 194#u8, 211#u8, 172#u8, 98#u8, 145#u8, 149#u8, 228#u8,
+    121#u8, 231#u8, 200#u8, 55#u8, 109#u8, 141#u8, 213#u8, 78#u8, 169#u8,
+    108#u8, 86#u8, 244#u8, 234#u8, 101#u8, 122#u8, 174#u8, 8#u8, 186#u8,
+    120#u8, 37#u8, 46#u8, 28#u8, 166#u8, 180#u8, 198#u8, 232#u8, 221#u8,
+    116#u8, 31#u8, 75#u8, 189#u8, 139#u8, 138#u8, 112#u8, 62#u8, 181#u8,
+    102#u8, 72#u8, 3#u8, 246#u8, 14#u8, 97#u8, 53#u8, 87#u8, 185#u8, 134#u8,
+    193#u8, 29#u8, 158#u8, 225#u8, 248#u8, 152#u8, 17#u8, 105#u8, 217#u8,
+    142#u8, 148#u8, 155#u8, 30#u8, 135#u8, 233#u8, 206#u8, 85#u8, 40#u8,
+    223#u8, 140#u8, 161#u8, 137#u8, 13#u8, 191#u8, 230#u8, 66#u8, 104#u8,
+    65#u8, 153#u8, 45#u8, 15#u8, 176#u8, 84#u8, 187#u8, 22#u8
+    ]
+
+/-- [apeiron_word::aes::build_inv_sbox]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 57:4-63:5 -/
+@[rust_loop_body]
+def aes.build_inv_sbox_loop.body
+  (inv : Array Std.U8 256#usize) (i : Std.U8) :
+  Result (ControlFlow ((Array Std.U8 256#usize) × Std.U8) (Array Std.U8
+    256#usize))
+  := do
+  let i1 ← lift (UScalar.cast .Usize i)
+  let i2 ← Array.index_usize aes.SBOX i1
+  let i3 ← lift (UScalar.cast .Usize i2)
+  let (_, index_mut_back) ← Array.index_mut_usize inv i3
+  if i = core.num.U8.MAX
+  then ok (done (index_mut_back i))
+  else let i4 ← i + 1#u8
+       let a := index_mut_back i
+       ok (cont (a, i4))
+
+/-- [apeiron_word::aes::build_inv_sbox]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 57:4-63:5 -/
+@[rust_loop]
+def aes.build_inv_sbox_loop
+  (inv : Array Std.U8 256#usize) (i : Std.U8) :
+  Result (Array Std.U8 256#usize)
+  := do
+  loop
+    (fun (inv1, i1) => aes.build_inv_sbox_loop.body inv1 i1)
+    (inv, i)
+
+/-- [apeiron_word::aes::build_inv_sbox]:
+    Source: '../../src/crypto/aes.rs', lines 54:0-65:1 -/
+def aes.build_inv_sbox : Result (Array Std.U8 256#usize) := do
+  let inv := Array.repeat 256#usize 0#u8
+  aes.build_inv_sbox_loop inv 0#u8
+
+/-- [apeiron_word::aes::INV_SBOX]
+    Source: '../../src/crypto/aes.rs', lines 47:0-47:45 -/
+@[global_simps, irreducible]
+def aes.INV_SBOX : Result (Array Std.U8 256#usize) := aes.build_inv_sbox
+
+/-- [apeiron_word::aes::xtime]:
+    Source: '../../src/crypto/aes.rs', lines 70:0-73:1 -/
+def aes.xtime (a : Std.U8) : Result Std.U8 := do
+  let i ← lift (a &&& 128#u8)
+  let hi ← if i != 0#u8
+             then ok 27#u8
+             else ok 0#u8
+  let i1 ← a <<< 1#i32
+  ok (i1 ^^^ hi)
+
+/-- [apeiron_word::aes::gf_mul]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 83:4-90:5 -/
+@[rust_loop_body]
+def aes.gf_mul_loop.body
+  (a : Std.U8) (b : Std.U8) (acc : Std.U8) (i : Std.Usize) :
+  Result (ControlFlow (Std.U8 × Std.U8 × Std.U8 × Std.Usize) Std.U8)
+  := do
+  if i < 8#usize
+  then
+    let i1 ← lift (b &&& 1#u8)
+    let acc1 ← if i1 != 0#u8
+                 then ok (acc ^^^ a)
+                 else ok acc
+    let a1 ← aes.xtime a
+    let b1 ← b >>> 1#i32
+    let i2 ← i + 1#usize
+    ok (cont (a1, b1, acc1, i2))
+  else ok (done acc)
+
+/-- [apeiron_word::aes::gf_mul]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 83:4-90:5 -/
+@[rust_loop]
+def aes.gf_mul_loop
+  (a : Std.U8) (b : Std.U8) (acc : Std.U8) (i : Std.Usize) :
+  Result Std.U8
+  := do
+  loop
+    (fun (a1, b1, acc1, i1) => aes.gf_mul_loop.body a1 b1 acc1 i1)
+    (a, b, acc, i)
+
+/-- [apeiron_word::aes::gf_mul]:
+    Source: '../../src/crypto/aes.rs', lines 80:0-92:1 -/
+@[reducible]
+def aes.gf_mul (a : Std.U8) (b : Std.U8) : Result Std.U8 := do
+  aes.gf_mul_loop a b 0#u8 0#usize
+
+/-- [apeiron_word::aes::expand_key]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 103:4-110:5 -/
+@[rust_loop_body]
+def aes.expand_key_loop0.body
+  (key : Array Std.U8 16#usize) (words : Array (Array Std.U8 4#usize) 44#usize)
+  (word : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 4#usize) 44#usize) × Std.Usize)
+    (Array (Array Std.U8 4#usize) 44#usize))
+  := do
+  if word < 4#usize
+  then
+    let off ← 4#usize * word
+    let i ← Array.index_usize key off
+    let (a, index_mut_back) ← Array.index_mut_usize words word
+    let a1 ← Array.update a 0#usize i
+    let i1 ← off + 1#usize
+    let i2 ← Array.index_usize key i1
+    let words1 := index_mut_back a1
+    let (a2, index_mut_back1) ← Array.index_mut_usize words1 word
+    let a3 ← Array.update a2 1#usize i2
+    let i3 ← off + 2#usize
+    let i4 ← Array.index_usize key i3
+    let words2 := index_mut_back1 a3
+    let (a4, index_mut_back2) ← Array.index_mut_usize words2 word
+    let a5 ← Array.update a4 2#usize i4
+    let i5 ← off + 3#usize
+    let i6 ← Array.index_usize key i5
+    let words3 := index_mut_back2 a5
+    let (a6, index_mut_back3) ← Array.index_mut_usize words3 word
+    let a7 ← Array.update a6 3#usize i6
+    let word1 ← word + 1#usize
+    let a8 := index_mut_back3 a7
+    ok (cont (a8, word1))
+  else ok (done words)
+
+/-- [apeiron_word::aes::expand_key]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 103:4-110:5 -/
+@[rust_loop]
+def aes.expand_key_loop0
+  (key : Array Std.U8 16#usize) (words : Array (Array Std.U8 4#usize) 44#usize)
+  (word : Std.Usize) :
+  Result (Array (Array Std.U8 4#usize) 44#usize)
+  := do
+  loop
+    (fun (words1, word1) => aes.expand_key_loop0.body key words1 word1)
+    (words, word)
+
+/-- [apeiron_word::aes::expand_key]: loop body 1:
+    Source: '../../src/crypto/aes.rs', lines 112:4-138:5 -/
+@[rust_loop_body]
+def aes.expand_key_loop1.body
+  (words : Array (Array Std.U8 4#usize) 44#usize) (word : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 4#usize) 44#usize) × Std.Usize)
+    (Array (Array Std.U8 4#usize) 44#usize))
+  := do
+  let i ← aes.ROUNDS + 1#usize
+  let i1 ← 4#usize * i
+  if word < i1
+  then
+    let i2 ← word - 1#usize
+    let a ← Array.index_usize words i2
+    let t0 ← Array.index_usize a 0#usize
+    let a1 ← Array.index_usize words i2
+    let t1 ← Array.index_usize a1 1#usize
+    let a2 ← Array.index_usize words i2
+    let t2 ← Array.index_usize a2 2#usize
+    let a3 ← Array.index_usize words i2
+    let t3 ← Array.index_usize a3 3#usize
+    let b ← core.num.Usize.is_multiple_of word 4#usize
+    let (t01, t11, t21, t31) ←
+      if b
+      then
+        do
+        let i3 ← lift (UScalar.cast .Usize t1)
+        let i4 ← Array.index_usize aes.SBOX i3
+        let i5 ← word / 4#usize
+        let i6 ← i5 - 1#usize
+        let i7 ← Array.index_usize aes.RCON i6
+        let s0 ← lift (i4 ^^^ i7)
+        let i8 ← lift (UScalar.cast .Usize t2)
+        let s1 ← Array.index_usize aes.SBOX i8
+        let i9 ← lift (UScalar.cast .Usize t3)
+        let s2 ← Array.index_usize aes.SBOX i9
+        let i10 ← lift (UScalar.cast .Usize t0)
+        let s3 ← Array.index_usize aes.SBOX i10
+        ok (s0, s1, s2, s3)
+      else ok (t0, t1, t2, t3)
+    let i3 ← word - 4#usize
+    let a4 ← Array.index_usize words i3
+    let p0 ← Array.index_usize a4 0#usize
+    let a5 ← Array.index_usize words i3
+    let p1 ← Array.index_usize a5 1#usize
+    let a6 ← Array.index_usize words i3
+    let p2 ← Array.index_usize a6 2#usize
+    let a7 ← Array.index_usize words i3
+    let p3 ← Array.index_usize a7 3#usize
+    let (a8, index_mut_back) ← Array.index_mut_usize words word
+    let i4 ← lift (p0 ^^^ t01)
+    let a9 ← Array.update a8 0#usize i4
+    let words1 := index_mut_back a9
+    let (a10, index_mut_back1) ← Array.index_mut_usize words1 word
+    let i5 ← lift (p1 ^^^ t11)
+    let a11 ← Array.update a10 1#usize i5
+    let words2 := index_mut_back1 a11
+    let (a12, index_mut_back2) ← Array.index_mut_usize words2 word
+    let i6 ← lift (p2 ^^^ t21)
+    let a13 ← Array.update a12 2#usize i6
+    let words3 := index_mut_back2 a13
+    let (a14, index_mut_back3) ← Array.index_mut_usize words3 word
+    let i7 ← lift (p3 ^^^ t31)
+    let a15 ← Array.update a14 3#usize i7
+    let word1 ← word + 1#usize
+    let a16 := index_mut_back3 a15
+    ok (cont (a16, word1))
+  else ok (done words)
+
+/-- [apeiron_word::aes::expand_key]: loop 1:
+    Source: '../../src/crypto/aes.rs', lines 112:4-138:5 -/
+@[rust_loop]
+def aes.expand_key_loop1
+  (words : Array (Array Std.U8 4#usize) 44#usize) (word : Std.Usize) :
+  Result (Array (Array Std.U8 4#usize) 44#usize)
+  := do
+  loop
+    (fun (words1, word1) => aes.expand_key_loop1.body words1 word1)
+    (words, word)
+
+/-- [apeiron_word::aes::expand_key]: loop body 3:
+    Source: '../../src/crypto/aes.rs', lines 144:8-151:9 -/
+@[rust_loop_body]
+def aes.expand_key_loop2_loop0.body
+  (words : Array (Array Std.U8 4#usize) 44#usize) (round : Std.Usize)
+  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (col : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 11#usize) × Std.Usize)
+    (Array (Array Std.U8 16#usize) 11#usize))
+  := do
+  if col < 4#usize
+  then
+    let off ← 4#usize * col
+    let i ← 4#usize * round
+    let i1 ← i + col
+    let a ← Array.index_usize words i1
+    let i2 ← Array.index_usize a 0#usize
+    let (a1, index_mut_back) ← Array.index_mut_usize round_keys round
+    let a2 ← Array.update a1 off i2
+    let i3 ← i + col
+    let a3 ← Array.index_usize words i3
+    let i4 ← Array.index_usize a3 1#usize
+    let i5 ← off + 1#usize
+    let round_keys1 := index_mut_back a2
+    let (a4, index_mut_back1) ← Array.index_mut_usize round_keys1 round
+    let a5 ← Array.update a4 i5 i4
+    let i6 ← i + col
+    let a6 ← Array.index_usize words i6
+    let i7 ← Array.index_usize a6 2#usize
+    let i8 ← off + 2#usize
+    let round_keys2 := index_mut_back1 a5
+    let (a7, index_mut_back2) ← Array.index_mut_usize round_keys2 round
+    let a8 ← Array.update a7 i8 i7
+    let i9 ← i + col
+    let a9 ← Array.index_usize words i9
+    let i10 ← Array.index_usize a9 3#usize
+    let i11 ← off + 3#usize
+    let round_keys3 := index_mut_back2 a8
+    let (a10, index_mut_back3) ← Array.index_mut_usize round_keys3 round
+    let a11 ← Array.update a10 i11 i10
+    let col1 ← col + 1#usize
+    let a12 := index_mut_back3 a11
+    ok (cont (a12, col1))
+  else ok (done round_keys)
+
+/-- [apeiron_word::aes::expand_key]: loop 3:
+    Source: '../../src/crypto/aes.rs', lines 144:8-151:9 -/
+@[rust_loop]
+def aes.expand_key_loop2_loop0
+  (words : Array (Array Std.U8 4#usize) 44#usize)
+  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize)
+  (col : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 11#usize)
+  := do
+  loop
+    (fun (round_keys1, col1) => aes.expand_key_loop2_loop0.body words round
+      round_keys1 col1)
+    (round_keys, col)
+
+/-- [apeiron_word::aes::expand_key]: loop body 2:
+    Source: '../../src/crypto/aes.rs', lines 142:4-153:5 -/
+@[rust_loop_body]
+def aes.expand_key_loop2.body
+  (words : Array (Array Std.U8 4#usize) 44#usize)
+  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U8 16#usize) 11#usize) × Std.Usize)
+    (Array (Array Std.U8 16#usize) 11#usize))
+  := do
+  let i ← aes.ROUNDS + 1#usize
+  if round < i
+  then
+    let round_keys1 ←
+      aes.expand_key_loop2_loop0 words round_keys round 0#usize
+    let round1 ← round + 1#usize
+    ok (cont (round_keys1, round1))
+  else ok (done round_keys)
+
+/-- [apeiron_word::aes::expand_key]: loop 2:
+    Source: '../../src/crypto/aes.rs', lines 142:4-153:5 -/
+@[rust_loop]
+def aes.expand_key_loop2
+  (words : Array (Array Std.U8 4#usize) 44#usize)
+  (round_keys : Array (Array Std.U8 16#usize) 11#usize) (round : Std.Usize) :
+  Result (Array (Array Std.U8 16#usize) 11#usize)
+  := do
+  loop
+    (fun (round_keys1, round1) => aes.expand_key_loop2.body words round_keys1
+      round1)
+    (round_keys, round)
+
+/-- [apeiron_word::aes::expand_key]:
+    Source: '../../src/crypto/aes.rs', lines 99:0-155:1 -/
+def aes.expand_key
+  (key : Array Std.U8 16#usize) :
+  Result (Array (Array Std.U8 16#usize) 11#usize)
+  := do
+  let a := Array.repeat 4#usize 0#u8
+  let words := Array.repeat 44#usize a
+  let words1 ← aes.expand_key_loop0 key words 0#usize
+  let words2 ← aes.expand_key_loop1 words1 4#usize
+  let a1 := Array.repeat 16#usize 0#u8
+  let round_keys := Array.repeat 11#usize a1
+  aes.expand_key_loop2 words2 round_keys 0#usize
+
+/-- [apeiron_word::aes::add_round_key]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 162:4-165:5 -/
+@[rust_loop_body]
+def aes.add_round_key_loop.body
+  (rk : Array Std.U8 16#usize) (state : Array Std.U8 16#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < aes.BLOCK_LEN
+  then
+    let i1 ← Array.index_usize rk i
+    let i2 ← Array.index_usize state i
+    let i3 ← lift (i2 ^^^ i1)
+    let a ← Array.update state i i3
+    let i4 ← i + 1#usize
+    ok (cont (a, i4))
+  else ok (done state)
+
+/-- [apeiron_word::aes::add_round_key]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 162:4-165:5 -/
+@[rust_loop]
+def aes.add_round_key_loop
+  (state : Array Std.U8 16#usize) (rk : Array Std.U8 16#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (state1, i1) => aes.add_round_key_loop.body rk state1 i1)
+    (state, i)
+
+/-- [apeiron_word::aes::add_round_key]:
+    Source: '../../src/crypto/aes.rs', lines 160:0-166:1 -/
+@[reducible]
+def aes.add_round_key
+  (state : Array Std.U8 16#usize) (rk : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  aes.add_round_key_loop state rk 0#usize
+
+/-- [apeiron_word::aes::sub_bytes]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 173:4-176:5 -/
+@[rust_loop_body]
+def aes.sub_bytes_loop.body
+  (sbox : Array Std.U8 256#usize) (state : Array Std.U8 16#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < aes.BLOCK_LEN
+  then
+    let i1 ← Array.index_usize state i
+    let i2 ← lift (UScalar.cast .Usize i1)
+    let i3 ← Array.index_usize sbox i2
+    let a ← Array.update state i i3
+    let i4 ← i + 1#usize
+    ok (cont (a, i4))
+  else ok (done state)
+
+/-- [apeiron_word::aes::sub_bytes]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 173:4-176:5 -/
+@[rust_loop]
+def aes.sub_bytes_loop
+  (state : Array Std.U8 16#usize) (sbox : Array Std.U8 256#usize)
+  (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (state1, i1) => aes.sub_bytes_loop.body sbox state1 i1)
+    (state, i)
+
+/-- [apeiron_word::aes::sub_bytes]:
+    Source: '../../src/crypto/aes.rs', lines 171:0-177:1 -/
+@[reducible]
+def aes.sub_bytes
+  (state : Array Std.U8 16#usize) (sbox : Array Std.U8 256#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  aes.sub_bytes_loop state sbox 0#usize
+
+/-- [apeiron_word::aes::shift_rows]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 184:4-212:5 -/
+@[rust_loop_body]
+def aes.shift_rows_loop.body
+  (state : Array Std.U8 16#usize) (r : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if r < 4#usize
+  then
+    let a0 ← Array.index_usize state r
+    let i ← r + 4#usize
+    let a1 ← Array.index_usize state i
+    let i1 ← r + 8#usize
+    let a2 ← Array.index_usize state i1
+    let i2 ← r + 12#usize
+    let a3 ← Array.index_usize state i2
+    let state1 ←
+      match r.val with
+      | 1 =>
+        do
+        let state2 ← Array.update state 1#usize a1
+        let i3 ← 1#usize + 4#usize
+        let state3 ← Array.update state2 i3 a2
+        let i4 ← 1#usize + 8#usize
+        let state4 ← Array.update state3 i4 a3
+        let i5 ← 1#usize + 12#usize
+        Array.update state4 i5 a0
+      | 2 =>
+        do
+        let state2 ← Array.update state 2#usize a2
+        let i3 ← 2#usize + 4#usize
+        let state3 ← Array.update state2 i3 a3
+        let i4 ← 2#usize + 8#usize
+        let state4 ← Array.update state3 i4 a0
+        let i5 ← 2#usize + 12#usize
+        Array.update state4 i5 a1
+      | _ =>
+        do
+        let state2 ← Array.update state r a3
+        let state3 ← Array.update state2 i a0
+        let state4 ← Array.update state3 i1 a1
+        Array.update state4 i2 a2
+    let r1 ← r + 1#usize
+    ok (cont (state1, r1))
+  else ok (done state)
+
+/-- [apeiron_word::aes::shift_rows]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 184:4-212:5 -/
+@[rust_loop]
+def aes.shift_rows_loop
+  (state : Array Std.U8 16#usize) (r : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (state1, r1) => aes.shift_rows_loop.body state1 r1)
+    (state, r)
+
+/-- [apeiron_word::aes::shift_rows]:
+    Source: '../../src/crypto/aes.rs', lines 182:0-213:1 -/
+@[reducible]
+def aes.shift_rows
+  (state : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
+  aes.shift_rows_loop state 1#usize
+
+/-- [apeiron_word::aes::inv_shift_rows]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 220:4-248:5 -/
+@[rust_loop_body]
+def aes.inv_shift_rows_loop.body
+  (state : Array Std.U8 16#usize) (r : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if r < 4#usize
+  then
+    let a0 ← Array.index_usize state r
+    let i ← r + 4#usize
+    let a1 ← Array.index_usize state i
+    let i1 ← r + 8#usize
+    let a2 ← Array.index_usize state i1
+    let i2 ← r + 12#usize
+    let a3 ← Array.index_usize state i2
+    let state1 ←
+      match r.val with
+      | 1 =>
+        do
+        let state2 ← Array.update state 1#usize a3
+        let i3 ← 1#usize + 4#usize
+        let state3 ← Array.update state2 i3 a0
+        let i4 ← 1#usize + 8#usize
+        let state4 ← Array.update state3 i4 a1
+        let i5 ← 1#usize + 12#usize
+        Array.update state4 i5 a2
+      | 2 =>
+        do
+        let state2 ← Array.update state 2#usize a2
+        let i3 ← 2#usize + 4#usize
+        let state3 ← Array.update state2 i3 a3
+        let i4 ← 2#usize + 8#usize
+        let state4 ← Array.update state3 i4 a0
+        let i5 ← 2#usize + 12#usize
+        Array.update state4 i5 a1
+      | _ =>
+        do
+        let state2 ← Array.update state r a1
+        let state3 ← Array.update state2 i a2
+        let state4 ← Array.update state3 i1 a3
+        Array.update state4 i2 a0
+    let r1 ← r + 1#usize
+    ok (cont (state1, r1))
+  else ok (done state)
+
+/-- [apeiron_word::aes::inv_shift_rows]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 220:4-248:5 -/
+@[rust_loop]
+def aes.inv_shift_rows_loop
+  (state : Array Std.U8 16#usize) (r : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (state1, r1) => aes.inv_shift_rows_loop.body state1 r1)
+    (state, r)
+
+/-- [apeiron_word::aes::inv_shift_rows]:
+    Source: '../../src/crypto/aes.rs', lines 218:0-249:1 -/
+@[reducible]
+def aes.inv_shift_rows
+  (state : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
+  aes.inv_shift_rows_loop state 1#usize
+
+/-- [apeiron_word::aes::mix_column]:
+    Source: '../../src/crypto/aes.rs', lines 254:0-263:1 -/
+def aes.mix_column (a : Slice Std.U8) : Result (Slice Std.U8) := do
+  let a0 ← Slice.index_usize a 0#usize
+  let a1 ← Slice.index_usize a 1#usize
+  let a2 ← Slice.index_usize a 2#usize
+  let a3 ← Slice.index_usize a 3#usize
+  let i ← aes.gf_mul a0 2#u8
+  let i1 ← aes.gf_mul a1 3#u8
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← lift (i2 ^^^ a2)
+  let i4 ← lift (i3 ^^^ a3)
+  let a4 ← Slice.update a 0#usize i4
+  let i5 ← aes.gf_mul a1 2#u8
+  let i6 ← lift (a0 ^^^ i5)
+  let i7 ← aes.gf_mul a2 3#u8
+  let i8 ← lift (i6 ^^^ i7)
+  let i9 ← lift (i8 ^^^ a3)
+  let a5 ← Slice.update a4 1#usize i9
+  let i10 ← lift (a0 ^^^ a1)
+  let i11 ← aes.gf_mul a2 2#u8
+  let i12 ← lift (i10 ^^^ i11)
+  let i13 ← aes.gf_mul a3 3#u8
+  let i14 ← lift (i12 ^^^ i13)
+  let a6 ← Slice.update a5 2#usize i14
+  let i15 ← aes.gf_mul a0 3#u8
+  let i16 ← lift (i15 ^^^ a1)
+  let i17 ← lift (i16 ^^^ a2)
+  let i18 ← aes.gf_mul a3 2#u8
+  let i19 ← lift (i17 ^^^ i18)
+  Slice.update a6 3#usize i19
+
+/-- [apeiron_word::aes::inv_mix_column]:
+    Source: '../../src/crypto/aes.rs', lines 269:0-278:1 -/
+def aes.inv_mix_column (a : Slice Std.U8) : Result (Slice Std.U8) := do
+  let a0 ← Slice.index_usize a 0#usize
+  let a1 ← Slice.index_usize a 1#usize
+  let a2 ← Slice.index_usize a 2#usize
+  let a3 ← Slice.index_usize a 3#usize
+  let i ← aes.gf_mul a0 14#u8
+  let i1 ← aes.gf_mul a1 11#u8
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← aes.gf_mul a2 13#u8
+  let i4 ← lift (i2 ^^^ i3)
+  let i5 ← aes.gf_mul a3 9#u8
+  let i6 ← lift (i4 ^^^ i5)
+  let a4 ← Slice.update a 0#usize i6
+  let i7 ← aes.gf_mul a0 9#u8
+  let i8 ← aes.gf_mul a1 14#u8
+  let i9 ← lift (i7 ^^^ i8)
+  let i10 ← aes.gf_mul a2 11#u8
+  let i11 ← lift (i9 ^^^ i10)
+  let i12 ← aes.gf_mul a3 13#u8
+  let i13 ← lift (i11 ^^^ i12)
+  let a5 ← Slice.update a4 1#usize i13
+  let i14 ← aes.gf_mul a0 13#u8
+  let i15 ← aes.gf_mul a1 9#u8
+  let i16 ← lift (i14 ^^^ i15)
+  let i17 ← aes.gf_mul a2 14#u8
+  let i18 ← lift (i16 ^^^ i17)
+  let i19 ← aes.gf_mul a3 11#u8
+  let i20 ← lift (i18 ^^^ i19)
+  let a6 ← Slice.update a5 2#usize i20
+  let i21 ← aes.gf_mul a0 11#u8
+  let i22 ← aes.gf_mul a1 13#u8
+  let i23 ← lift (i21 ^^^ i22)
+  let i24 ← aes.gf_mul a2 9#u8
+  let i25 ← lift (i23 ^^^ i24)
+  let i26 ← aes.gf_mul a3 14#u8
+  let i27 ← lift (i25 ^^^ i26)
+  Slice.update a6 3#usize i27
+
+/-- [apeiron_word::aes::aes128_encrypt_block]: loop body 1:
+    Source: '../../src/crypto/aes.rs', lines 300:8-304:9
+    Visibility: public -/
+@[rust_loop_body]
+def aes.aes128_encrypt_block_loop0_loop0.body
+  (s : Array Std.U8 16#usize) (c : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if c < 4#usize
+  then
+    let o ← 4#usize * c
+    let i ← o + 4#usize
+    let (s1, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) s
+        { start := o, «end» := i }
+    let s2 ← aes.mix_column s1
+    let c1 ← c + 1#usize
+    let s3 := index_mut_back s2
+    ok (cont (s3, c1))
+  else ok (done s)
+
+/-- [apeiron_word::aes::aes128_encrypt_block]: loop 1:
+    Source: '../../src/crypto/aes.rs', lines 300:8-304:9
+    Visibility: public -/
+@[rust_loop]
+def aes.aes128_encrypt_block_loop0_loop0
+  (s : Array Std.U8 16#usize) (c : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (s1, c1) => aes.aes128_encrypt_block_loop0_loop0.body s1 c1)
+    (s, c)
+
+/-- [apeiron_word::aes::aes128_encrypt_block]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 296:10-296:24
+    Visibility: public -/
+@[rust_loop_body]
+def aes.aes128_encrypt_block_loop0.body
+  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
+  (round : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if round < aes.ROUNDS
+  then
+    let s1 ← aes.sub_bytes s aes.SBOX
+    let s2 ← aes.shift_rows s1
+    let s3 ← aes.aes128_encrypt_block_loop0_loop0 s2 0#usize
+    let a ← Array.index_usize rk round
+    let s4 ← aes.add_round_key s3 a
+    let round1 ← round + 1#usize
+    ok (cont (s4, round1))
+  else ok (done s)
+
+/-- [apeiron_word::aes::aes128_encrypt_block]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 296:10-296:24
+    Visibility: public -/
+@[rust_loop]
+def aes.aes128_encrypt_block_loop0
+  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
+  (round : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (s1, round1) => aes.aes128_encrypt_block_loop0.body rk s1 round1)
+    (s, round)
+
+/-- [apeiron_word::aes::aes128_encrypt_block]:
+    Source: '../../src/crypto/aes.rs', lines 290:0-313:1
+    Visibility: public -/
+def aes.aes128_encrypt_block
+  (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let rk ← aes.expand_key key
+  let a ← Array.index_usize rk 0#usize
+  let block1 ← aes.add_round_key block a
+  let s ← aes.aes128_encrypt_block_loop0 rk block1 1#usize
+  let s1 ← aes.sub_bytes s aes.SBOX
+  let s2 ← aes.shift_rows s1
+  let a1 ← Array.index_usize rk aes.ROUNDS
+  aes.add_round_key s2 a1
+
+/-- [apeiron_word::aes::aes128_decrypt_block]: loop body 1:
+    Source: '../../src/crypto/aes.rs', lines 335:8-339:9
+    Visibility: public -/
+@[rust_loop_body]
+def aes.aes128_decrypt_block_loop0_loop0.body
+  (s : Array Std.U8 16#usize) (c : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if c < 4#usize
+  then
+    let o ← 4#usize * c
+    let i ← o + 4#usize
+    let (s1, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) s
+        { start := o, «end» := i }
+    let s2 ← aes.inv_mix_column s1
+    let c1 ← c + 1#usize
+    let s3 := index_mut_back s2
+    ok (cont (s3, c1))
+  else ok (done s)
+
+/-- [apeiron_word::aes::aes128_decrypt_block]: loop 1:
+    Source: '../../src/crypto/aes.rs', lines 335:8-339:9
+    Visibility: public -/
+@[rust_loop]
+def aes.aes128_decrypt_block_loop0_loop0
+  (s : Array Std.U8 16#usize) (c : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (s1, c1) => aes.aes128_decrypt_block_loop0_loop0.body s1 c1)
+    (s, c)
+
+/-- [apeiron_word::aes::aes128_decrypt_block]: loop body 0:
+    Source: '../../src/crypto/aes.rs', lines 330:10-331:30
+    Visibility: public -/
+@[rust_loop_body]
+def aes.aes128_decrypt_block_loop0.body
+  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
+  (round : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if round > 0#usize
+  then
+    let s1 ← aes.inv_shift_rows s
+    let a ← aes.INV_SBOX
+    let s2 ← aes.sub_bytes s1 a
+    let a1 ← Array.index_usize rk round
+    let s3 ← aes.add_round_key s2 a1
+    let s4 ← aes.aes128_decrypt_block_loop0_loop0 s3 0#usize
+    let round1 ← round - 1#usize
+    ok (cont (s4, round1))
+  else ok (done s)
+
+/-- [apeiron_word::aes::aes128_decrypt_block]: loop 0:
+    Source: '../../src/crypto/aes.rs', lines 330:10-331:30
+    Visibility: public -/
+@[rust_loop]
+def aes.aes128_decrypt_block_loop0
+  (rk : Array (Array Std.U8 16#usize) 11#usize) (s : Array Std.U8 16#usize)
+  (round : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (s1, round1) => aes.aes128_decrypt_block_loop0.body rk s1 round1)
+    (s, round)
+
+/-- [apeiron_word::aes::aes128_decrypt_block]:
+    Source: '../../src/crypto/aes.rs', lines 324:0-346:1
+    Visibility: public -/
+def aes.aes128_decrypt_block
+  (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let rk ← aes.expand_key key
+  let a ← Array.index_usize rk aes.ROUNDS
+  let block1 ← aes.add_round_key block a
+  let round ← aes.ROUNDS - 1#usize
+  let s ← aes.aes128_decrypt_block_loop0 rk block1 round
+  let s1 ← aes.inv_shift_rows s
+  let a1 ← aes.INV_SBOX
+  let s2 ← aes.sub_bytes s1 a1
+  let a2 ← Array.index_usize rk 0#usize
+  aes.add_round_key s2 a2
+
+/-- [apeiron_word::chacha::ONETIME_KEY_LEN]
+    Source: '../../src/crypto/chacha.rs', lines 32:0-32:38
+    Visibility: public -/
+@[global_simps, irreducible] def chacha.ONETIME_KEY_LEN : Std.Usize := 32#usize
+
+/-- [apeiron_word::chacha::BLOCK_LEN]
+    Source: '../../src/crypto/chacha.rs', lines 35:0-35:32
+    Visibility: public -/
+@[global_simps, irreducible] def chacha.BLOCK_LEN : Std.Usize := 64#usize
+
+/-- [apeiron_word::chacha::TAG_LEN]
+    Source: '../../src/crypto/chacha.rs', lines 38:0-38:30
+    Visibility: public -/
+@[global_simps, irreducible] def chacha.TAG_LEN : Std.Usize := 16#usize
+
+/-- [apeiron_word::chacha::Error]
+    Source: '../../src/crypto/chacha.rs', lines 42:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive chacha.Error where
+| CiphertextTooShort : chacha.Error
+| AuthenticationFailed : chacha.Error
+
+/-- [apeiron_word::chacha::CONSTANTS]
+    Source: '../../src/crypto/chacha.rs', lines 50:0-50:81 -/
+@[global_simps, irreducible]
+def chacha.CONSTANTS : Array Std.U32 4#usize :=
+  Array.make 4#usize [
+    1634760805#u32, 857760878#u32, 2036477234#u32, 1797285236#u32
+    ]
+
+/-- [apeiron_word::chacha::quarter_round]:
+    Source: '../../src/crypto/chacha.rs', lines 55:0-64:1 -/
+def chacha.quarter_round
+  (s : Array Std.U32 16#usize) (a : Std.Usize) (b : Std.Usize) (c : Std.Usize)
+  (d : Std.Usize) :
+  Result (Array Std.U32 16#usize)
+  := do
+  let i ← Array.index_usize s a
+  let i1 ← Array.index_usize s b
+  let i2 ← lift (core.num.U32.wrapping_add i i1)
+  let s1 ← Array.update s a i2
+  let i3 ← Array.index_usize s1 d
+  let i4 ← Array.index_usize s1 a
+  let i5 ← lift (i3 ^^^ i4)
+  let i6 ← lift (core.num.U32.rotate_left i5 16#u32)
+  let s2 ← Array.update s1 d i6
+  let i7 ← Array.index_usize s2 c
+  let i8 ← Array.index_usize s2 d
+  let i9 ← lift (core.num.U32.wrapping_add i7 i8)
+  let s3 ← Array.update s2 c i9
+  let i10 ← Array.index_usize s3 b
+  let i11 ← Array.index_usize s3 c
+  let i12 ← lift (i10 ^^^ i11)
+  let i13 ← lift (core.num.U32.rotate_left i12 12#u32)
+  let s4 ← Array.update s3 b i13
+  let i14 ← Array.index_usize s4 a
+  let i15 ← Array.index_usize s4 b
+  let i16 ← lift (core.num.U32.wrapping_add i14 i15)
+  let s5 ← Array.update s4 a i16
+  let i17 ← Array.index_usize s5 d
+  let i18 ← Array.index_usize s5 a
+  let i19 ← lift (i17 ^^^ i18)
+  let i20 ← lift (core.num.U32.rotate_left i19 8#u32)
+  let s6 ← Array.update s5 d i20
+  let i21 ← Array.index_usize s6 c
+  let i22 ← Array.index_usize s6 d
+  let i23 ← lift (core.num.U32.wrapping_add i21 i22)
+  let s7 ← Array.update s6 c i23
+  let i24 ← Array.index_usize s7 b
+  let i25 ← Array.index_usize s7 c
+  let i26 ← lift (i24 ^^^ i25)
+  let i27 ← lift (core.num.U32.rotate_left i26 7#u32)
+  Array.update s7 b i27
+
+/-- [apeiron_word::chacha::le32_at]:
+    Source: '../../src/crypto/chacha.rs', lines 70:0-72:1 -/
+def chacha.le32_at
+  (bytes : Slice Std.U8) (o : Std.Usize) : Result Std.U32 := do
+  let i ← Slice.index_usize bytes o
+  let i1 ← o + 1#usize
+  let i2 ← Slice.index_usize bytes i1
+  let i3 ← o + 2#usize
+  let i4 ← Slice.index_usize bytes i3
+  let i5 ← o + 3#usize
+  let i6 ← Slice.index_usize bytes i5
+  ok (core.num.U32.from_le_bytes (Array.make 4#usize [ i, i2, i4, i6 ]))
+
+/-- [apeiron_word::chacha::write_le32_at]:
+    Source: '../../src/crypto/chacha.rs', lines 77:0-83:1 -/
+def chacha.write_le32_at
+  (out : Slice Std.U8) (o : Std.Usize) (v : Std.U32) :
+  Result (Slice Std.U8)
+  := do
+  let b ← lift (core.num.U32.to_le_bytes v)
+  let i ← Array.index_usize b 0#usize
+  let out1 ← Slice.update out o i
+  let i1 ← Array.index_usize b 1#usize
+  let i2 ← o + 1#usize
+  let out2 ← Slice.update out1 i2 i1
+  let i3 ← Array.index_usize b 2#usize
+  let i4 ← o + 2#usize
+  let out3 ← Slice.update out2 i4 i3
+  let i5 ← Array.index_usize b 3#usize
+  let i6 ← o + 3#usize
+  Slice.update out3 i6 i5
+
+/-- [apeiron_word::chacha::permute]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 91:4-102:5 -/
+@[rust_loop_body]
+def chacha.permute_loop.body
+  (state : Array Std.U32 16#usize) (round : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
+    16#usize))
+  := do
+  if round < 10#usize
+  then
+    let state1 ← chacha.quarter_round state 0#usize 4#usize 8#usize 12#usize
+    let state2 ← chacha.quarter_round state1 1#usize 5#usize 9#usize 13#usize
+    let state3 ←
+      chacha.quarter_round state2 2#usize 6#usize 10#usize 14#usize
+    let state4 ←
+      chacha.quarter_round state3 3#usize 7#usize 11#usize 15#usize
+    let state5 ←
+      chacha.quarter_round state4 0#usize 5#usize 10#usize 15#usize
+    let state6 ←
+      chacha.quarter_round state5 1#usize 6#usize 11#usize 12#usize
+    let state7 ← chacha.quarter_round state6 2#usize 7#usize 8#usize 13#usize
+    let state8 ← chacha.quarter_round state7 3#usize 4#usize 9#usize 14#usize
+    let round1 ← round + 1#usize
+    ok (cont (state8, round1))
+  else ok (done state)
+
+/-- [apeiron_word::chacha::permute]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 91:4-102:5 -/
+@[rust_loop]
+def chacha.permute_loop
+  (state : Array Std.U32 16#usize) (round : Std.Usize) :
+  Result (Array Std.U32 16#usize)
+  := do
+  loop
+    (fun (state1, round1) => chacha.permute_loop.body state1 round1)
+    (state, round)
+
+/-- [apeiron_word::chacha::permute]:
+    Source: '../../src/crypto/chacha.rs', lines 89:0-103:1 -/
+@[reducible]
+def chacha.permute
+  (state : Array Std.U32 16#usize) : Result (Array Std.U32 16#usize) := do
+  chacha.permute_loop state 0#usize
+
+/-- [apeiron_word::chacha::state_from]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 111:4-114:5 -/
+@[rust_loop_body]
+def chacha.state_from_loop0.body
+  (s : Array Std.U32 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
+    16#usize))
+  := do
+  if i < 4#usize
+  then
+    let i1 ← Array.index_usize chacha.CONSTANTS i
+    let a ← Array.update s i i1
+    let i2 ← i + 1#usize
+    ok (cont (a, i2))
+  else ok (done s)
+
+/-- [apeiron_word::chacha::state_from]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 111:4-114:5 -/
+@[rust_loop]
+def chacha.state_from_loop0
+  (s : Array Std.U32 16#usize) (i : Std.Usize) :
+  Result (Array Std.U32 16#usize)
+  := do
+  loop
+    (fun (s1, i1) => chacha.state_from_loop0.body s1 i1)
+    (s, i)
+
+/-- [apeiron_word::chacha::state_from]: loop body 1:
+    Source: '../../src/crypto/chacha.rs', lines 116:4-119:5 -/
+@[rust_loop_body]
+def chacha.state_from_loop1.body
+  (key : Array Std.U8 32#usize) (s : Array Std.U32 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
+    16#usize))
+  := do
+  if i < 8#usize
+  then
+    let s1 ← lift (Array.to_slice key)
+    let i1 ← i * 4#usize
+    let i2 ← chacha.le32_at s1 i1
+    let i3 ← 4#usize + i
+    let a ← Array.update s i3 i2
+    let i4 ← i + 1#usize
+    ok (cont (a, i4))
+  else ok (done s)
+
+/-- [apeiron_word::chacha::state_from]: loop 1:
+    Source: '../../src/crypto/chacha.rs', lines 116:4-119:5 -/
+@[rust_loop]
+def chacha.state_from_loop1
+  (key : Array Std.U8 32#usize) (s : Array Std.U32 16#usize) (i : Std.Usize) :
+  Result (Array Std.U32 16#usize)
+  := do
+  loop
+    (fun (s1, i1) => chacha.state_from_loop1.body key s1 i1)
+    (s, i)
+
+/-- [apeiron_word::chacha::state_from]: loop body 2:
+    Source: '../../src/crypto/chacha.rs', lines 122:4-125:5 -/
+@[rust_loop_body]
+def chacha.state_from_loop2.body
+  (nonce : Array Std.U8 12#usize) (s : Array Std.U32 16#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U32 16#usize) × Std.Usize) (Array Std.U32
+    16#usize))
+  := do
+  if i < 3#usize
+  then
+    let s1 ← lift (Array.to_slice nonce)
+    let i1 ← i * 4#usize
+    let i2 ← chacha.le32_at s1 i1
+    let i3 ← 13#usize + i
+    let a ← Array.update s i3 i2
+    let i4 ← i + 1#usize
+    ok (cont (a, i4))
+  else ok (done s)
+
+/-- [apeiron_word::chacha::state_from]: loop 2:
+    Source: '../../src/crypto/chacha.rs', lines 122:4-125:5 -/
+@[rust_loop]
+def chacha.state_from_loop2
+  (nonce : Array Std.U8 12#usize) (s : Array Std.U32 16#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U32 16#usize)
+  := do
+  loop
+    (fun (s1, i1) => chacha.state_from_loop2.body nonce s1 i1)
+    (s, i)
+
+/-- [apeiron_word::chacha::state_from]:
+    Source: '../../src/crypto/chacha.rs', lines 108:0-127:1 -/
+def chacha.state_from
+  (key : Array Std.U8 32#usize) (counter : Std.U32)
+  (nonce : Array Std.U8 12#usize) :
+  Result (Array Std.U32 16#usize)
+  := do
+  let s := Array.repeat 16#usize 0#u32
+  let s1 ← chacha.state_from_loop0 s 0#usize
+  let s2 ← chacha.state_from_loop1 key s1 0#usize
+  let a ← Array.update s2 12#usize counter
+  chacha.state_from_loop2 nonce a 0#usize
+
+/-- [apeiron_word::chacha::chacha20_block]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 145:4-148:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.chacha20_block_loop.body
+  (state : Array Std.U32 16#usize) (initial : Array Std.U32 16#usize)
+  (block : Array Std.U8 64#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 64#usize) × Std.Usize) (Array Std.U8
+    64#usize))
+  := do
+  if i < 16#usize
+  then
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
+    let i1 ← i * 4#usize
+    let i2 ← Array.index_usize state i
+    let i3 ← Array.index_usize initial i
+    let i4 ← lift (core.num.U32.wrapping_add i2 i3)
+    let s1 ← chacha.write_le32_at s i1 i4
+    let i5 ← i + 1#usize
+    let block1 := to_slice_mut_back s1
+    ok (cont (block1, i5))
+  else ok (done block)
+
+/-- [apeiron_word::chacha::chacha20_block]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 145:4-148:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.chacha20_block_loop
+  (state : Array Std.U32 16#usize) (initial : Array Std.U32 16#usize)
+  (block : Array Std.U8 64#usize) (i : Std.Usize) :
+  Result (Array Std.U8 64#usize)
+  := do
+  loop
+    (fun (block1, i1) => chacha.chacha20_block_loop.body state initial block1
+      i1)
+    (block, i)
+
+/-- [apeiron_word::chacha::chacha20_block]:
+    Source: '../../src/crypto/chacha.rs', lines 134:0-150:1
+    Visibility: public -/
+def chacha.chacha20_block
+  (key : Array Std.U8 32#usize) (counter : Std.U32)
+  (nonce : Array Std.U8 12#usize) :
+  Result (Array Std.U8 64#usize)
+  := do
+  let state ← chacha.state_from key counter nonce
+  let state1 ← chacha.permute state
+  let block := Array.repeat 64#usize 0#u8
+  chacha.chacha20_block_loop state1 state block 0#usize
+
+/-- [apeiron_word::chacha::chacha20_xor]: loop body 1:
+    Source: '../../src/crypto/chacha.rs', lines 168:8-171:9
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.chacha20_xor_loop0_loop0.body
+  (offset : Std.Usize) (ks : Array Std.U8 64#usize) (stop : Std.Usize)
+  (data : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
+  := do
+  if i < stop
+  then
+    let i1 ← i - offset
+    let i2 ← Array.index_usize ks i1
+    let i3 ← Slice.index_usize data i
+    let i4 ← lift (i3 ^^^ i2)
+    let s ← Slice.update data i i4
+    let i5 ← i + 1#usize
+    ok (cont (s, i5))
+  else ok (done data)
+
+/-- [apeiron_word::chacha::chacha20_xor]: loop 1:
+    Source: '../../src/crypto/chacha.rs', lines 168:8-171:9
+    Visibility: public -/
+@[rust_loop]
+def chacha.chacha20_xor_loop0_loop0
+  (data : Slice Std.U8) (offset : Std.Usize) (ks : Array Std.U8 64#usize)
+  (stop : Std.Usize) (i : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (data1, i1) => chacha.chacha20_xor_loop0_loop0.body offset ks stop
+      data1 i1)
+    (data, i)
+
+/-- [apeiron_word::chacha::chacha20_xor]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 163:4-174:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.chacha20_xor_loop0.body
+  (key : Array Std.U8 32#usize) (counter : Std.U32)
+  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8)
+  (block_index : Std.Usize) (offset : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × Std.Usize × Std.Usize) (Slice
+    Std.U8))
+  := do
+  let i := Slice.len data
+  if offset < i
+  then
+    let i1 ← lift (UScalar.cast .U32 block_index)
+    let i2 ← lift (core.num.U32.wrapping_add counter i1)
+    let ks ← chacha.chacha20_block key i2 nonce
+    let «end» ← offset + chacha.BLOCK_LEN
+    let i3 := Slice.len data
+    let stop ← if «end» < i3
+                 then ok «end»
+                 else ok (Slice.len data)
+    let data1 ← chacha.chacha20_xor_loop0_loop0 data offset ks stop offset
+    let block_index1 ← block_index + 1#usize
+    ok (cont (data1, block_index1, stop))
+  else ok (done data)
+
+/-- [apeiron_word::chacha::chacha20_xor]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 163:4-174:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.chacha20_xor_loop0
+  (key : Array Std.U8 32#usize) (counter : Std.U32)
+  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8)
+  (block_index : Std.Usize) (offset : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (data1, block_index1, offset1) => chacha.chacha20_xor_loop0.body key
+      counter nonce data1 block_index1 offset1)
+    (data, block_index, offset)
+
+/-- [apeiron_word::chacha::chacha20_xor]:
+    Source: '../../src/crypto/chacha.rs', lines 160:0-175:1
+    Visibility: public -/
+@[reducible]
+def chacha.chacha20_xor
+  (key : Array Std.U8 32#usize) (counter : Std.U32)
+  (nonce : Array Std.U8 12#usize) (data : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  chacha.chacha20_xor_loop0 key counter nonce data 0#usize 0#usize
+
+/-- [apeiron_word::chacha::poly1305_clamp]:
+    Source: '../../src/crypto/chacha.rs', lines 184:0-192:1 -/
+def chacha.poly1305_clamp
+  (r : Array Std.U8 16#usize) : Result (Array Std.U8 16#usize) := do
+  let i ← Array.index_usize r 3#usize
+  let i1 ← lift (i &&& 15#u8)
+  let r1 ← Array.update r 3#usize i1
+  let i2 ← Array.index_usize r1 7#usize
+  let i3 ← lift (i2 &&& 15#u8)
+  let r2 ← Array.update r1 7#usize i3
+  let i4 ← Array.index_usize r2 11#usize
+  let i5 ← lift (i4 &&& 15#u8)
+  let r3 ← Array.update r2 11#usize i5
+  let i6 ← Array.index_usize r3 15#usize
+  let i7 ← lift (i6 &&& 15#u8)
+  let r4 ← Array.update r3 15#usize i7
+  let i8 ← Array.index_usize r4 4#usize
+  let i9 ← lift (i8 &&& 252#u8)
+  let r5 ← Array.update r4 4#usize i9
+  let i10 ← Array.index_usize r5 8#usize
+  let i11 ← lift (i10 &&& 252#u8)
+  let r6 ← Array.update r5 8#usize i11
+  let i12 ← Array.index_usize r6 12#usize
+  let i13 ← lift (i12 &&& 252#u8)
+  Array.update r6 12#usize i13
+
+/-- [apeiron_word::chacha::poly1305_limbs]:
+    Source: '../../src/crypto/chacha.rs', lines 200:0-208:1 -/
+def chacha.poly1305_limbs
+  (r : Array Std.U8 16#usize) : Result (Array Std.U64 5#usize) := do
+  let s ← lift (Array.to_slice r)
+  let i ← chacha.le32_at s 0#usize
+  let i1 ← lift (core.convert.num.FromU64U32.from i)
+  let i2 ← lift (i1 &&& 67108863#u64)
+  let s1 ← lift (Array.to_slice r)
+  let i3 ← chacha.le32_at s1 3#usize
+  let i4 ← lift (core.convert.num.FromU64U32.from i3)
+  let i5 ← i4 >>> 2#i32
+  let i6 ← lift (i5 &&& 67108863#u64)
+  let s2 ← lift (Array.to_slice r)
+  let i7 ← chacha.le32_at s2 6#usize
+  let i8 ← lift (core.convert.num.FromU64U32.from i7)
+  let i9 ← i8 >>> 4#i32
+  let i10 ← lift (i9 &&& 67108863#u64)
+  let s3 ← lift (Array.to_slice r)
+  let i11 ← chacha.le32_at s3 9#usize
+  let i12 ← lift (core.convert.num.FromU64U32.from i11)
+  let i13 ← i12 >>> 6#i32
+  let i14 ← lift (i13 &&& 67108863#u64)
+  let s4 ← lift (Array.to_slice r)
+  let i15 ← chacha.le32_at s4 12#usize
+  let i16 ← lift (core.convert.num.FromU64U32.from i15)
+  let i17 ← i16 >>> 8#i32
+  let i18 ← lift (i17 &&& 67108863#u64)
+  ok (Array.make 5#usize [ i2, i6, i10, i14, i18 ])
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 357:4-362:5 -/
+@[rust_loop_body]
+def chacha.poly1305_finish_loop0.body
+  (h : Array Std.U64 5#usize) (g : Array Std.U64 5#usize) (c : Std.U64)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 5#usize) × Std.U64 × Std.Usize) ((Array
+    Std.U64 5#usize) × Std.U64))
+  := do
+  if i < 4#usize
+  then
+    let i1 ← Array.index_usize h i
+    let i2 ← lift (core.num.U64.wrapping_add i1 c)
+    let g1 ← Array.update g i i2
+    let i3 ← Array.index_usize g1 i
+    let c1 ← i3 >>> 26#i32
+    let i4 ← lift (i3 &&& 67108863#u64)
+    let a ← Array.update g1 i i4
+    let i5 ← i + 1#usize
+    ok (cont (a, c1, i5))
+  else ok (done (g, c))
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 357:4-362:5 -/
+@[rust_loop]
+def chacha.poly1305_finish_loop0
+  (h : Array Std.U64 5#usize) (g : Array Std.U64 5#usize) (c : Std.U64)
+  (i : Std.Usize) :
+  Result ((Array Std.U64 5#usize) × Std.U64)
+  := do
+  loop
+    (fun (g1, c1, i1) => chacha.poly1305_finish_loop0.body h g1 c1 i1)
+    (g, c, i)
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop body 1:
+    Source: '../../src/crypto/chacha.rs', lines 395:4-401:5 -/
+@[rust_loop_body]
+def chacha.poly1305_finish_loop1.body
+  (s : Array Std.U8 16#usize) (f : Array Std.U32 4#usize) (carry : Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 4#usize) × Std.U32 × Std.Usize) (Array
+    Std.U32 4#usize))
+  := do
+  if i < 4#usize
+  then
+    let s1 ← lift (Array.to_slice s)
+    let i1 ← i * 4#usize
+    let pad ← chacha.le32_at s1 i1
+    let i2 ← Array.index_usize f i
+    let i3 ← lift (core.convert.num.FromU64U32.from i2)
+    let i4 ← lift (core.convert.num.FromU64U32.from pad)
+    let i5 ← i3 + i4
+    let i6 ← lift (core.convert.num.FromU64U32.from carry)
+    let sum ← i5 + i6
+    let i7 ← lift (UScalar.cast .U32 sum)
+    let a ← Array.update f i i7
+    let i8 ← sum >>> 32#i32
+    let carry1 ← lift (UScalar.cast .U32 i8)
+    let i9 ← i + 1#usize
+    ok (cont (a, carry1, i9))
+  else ok (done f)
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop 1:
+    Source: '../../src/crypto/chacha.rs', lines 395:4-401:5 -/
+@[rust_loop]
+def chacha.poly1305_finish_loop1
+  (s : Array Std.U8 16#usize) (f : Array Std.U32 4#usize) (carry : Std.U32)
+  (i : Std.Usize) :
+  Result (Array Std.U32 4#usize)
+  := do
+  loop
+    (fun (f1, carry1, i1) => chacha.poly1305_finish_loop1.body s f1 carry1 i1)
+    (f, carry, i)
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop body 2:
+    Source: '../../src/crypto/chacha.rs', lines 405:4-408:5 -/
+@[rust_loop_body]
+def chacha.poly1305_finish_loop2.body
+  (f : Array Std.U32 4#usize) (tag : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < 4#usize
+  then
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut tag)
+    let i1 ← i * 4#usize
+    let i2 ← Array.index_usize f i
+    let s1 ← chacha.write_le32_at s i1 i2
+    let i3 ← i + 1#usize
+    let tag1 := to_slice_mut_back s1
+    ok (cont (tag1, i3))
+  else ok (done tag)
+
+/-- [apeiron_word::chacha::poly1305_finish]: loop 2:
+    Source: '../../src/crypto/chacha.rs', lines 405:4-408:5 -/
+@[rust_loop]
+def chacha.poly1305_finish_loop2
+  (f : Array Std.U32 4#usize) (tag : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (tag1, i1) => chacha.poly1305_finish_loop2.body f tag1 i1)
+    (tag, i)
+
+/-- [apeiron_word::chacha::poly1305_finish]:
+    Source: '../../src/crypto/chacha.rs', lines 333:0-410:1 -/
+def chacha.poly1305_finish
+  (h : Array Std.U64 5#usize) (s : Array Std.U8 16#usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let i ← Array.index_usize h 1#usize
+  let c ← i >>> 26#i32
+  let i1 ← lift (i &&& 67108863#u64)
+  let h1 ← Array.update h 1#usize i1
+  let i2 ← Array.index_usize h1 2#usize
+  let i3 ← i2 + c
+  let h2 ← Array.update h1 2#usize i3
+  let i4 ← Array.index_usize h2 2#usize
+  let c1 ← i4 >>> 26#i32
+  let i5 ← lift (i4 &&& 67108863#u64)
+  let h3 ← Array.update h2 2#usize i5
+  let i6 ← Array.index_usize h3 3#usize
+  let i7 ← i6 + c1
+  let h4 ← Array.update h3 3#usize i7
+  let i8 ← Array.index_usize h4 3#usize
+  let c2 ← i8 >>> 26#i32
+  let i9 ← lift (i8 &&& 67108863#u64)
+  let h5 ← Array.update h4 3#usize i9
+  let i10 ← Array.index_usize h5 4#usize
+  let i11 ← i10 + c2
+  let h6 ← Array.update h5 4#usize i11
+  let i12 ← Array.index_usize h6 4#usize
+  let c3 ← i12 >>> 26#i32
+  let i13 ← lift (i12 &&& 67108863#u64)
+  let h7 ← Array.update h6 4#usize i13
+  let i14 ← c3 * 5#u64
+  let i15 ← Array.index_usize h7 0#usize
+  let i16 ← i15 + i14
+  let h8 ← Array.update h7 0#usize i16
+  let i17 ← Array.index_usize h8 0#usize
+  let c4 ← i17 >>> 26#i32
+  let i18 ← lift (i17 &&& 67108863#u64)
+  let h9 ← Array.update h8 0#usize i18
+  let i19 ← Array.index_usize h9 1#usize
+  let i20 ← i19 + c4
+  let h10 ← Array.update h9 1#usize i20
+  let g := Array.repeat 5#usize 0#u64
+  let i21 ← Array.index_usize h10 0#usize
+  let i22 ← lift (core.num.U64.wrapping_add i21 5#u64)
+  let c5 ← i22 >>> 26#i32
+  let i23 ← lift (core.num.U64.wrapping_add i21 5#u64)
+  let i24 ← lift (i23 &&& 67108863#u64)
+  let a ← Array.update g 0#usize i24
+  let (g1, c6) ← chacha.poly1305_finish_loop0 h10 a c5 1#usize
+  let i25 ← Array.index_usize h10 4#usize
+  let i26 ← lift (core.num.U64.wrapping_add i25 c6)
+  let i27 ← 1#u64 <<< 26#i32
+  let i28 ← lift (core.num.U64.wrapping_sub i26 i27)
+  let g2 ← Array.update g1 4#usize i28
+  let i29 ← Array.index_usize g2 4#usize
+  let i30 ← i29 >>> 63#i32
+  let mask ← lift (core.num.U64.wrapping_sub i30 1#u64)
+  let h0 ← Array.index_usize h10 0#usize
+  let h11 ← Array.index_usize h10 1#usize
+  let h21 ← Array.index_usize h10 2#usize
+  let h31 ← Array.index_usize h10 3#usize
+  let g0 ← Array.index_usize g2 0#usize
+  let g11 ← Array.index_usize g2 1#usize
+  let g21 ← Array.index_usize g2 2#usize
+  let g3 ← Array.index_usize g2 3#usize
+  let i31 ← lift (~~~ mask)
+  let i32 ← lift (h0 &&& i31)
+  let i33 ← lift (g0 &&& mask)
+  let i34 ← lift (i32 ||| i33)
+  let h12 ← Array.update h10 0#usize i34
+  let i35 ← lift (~~~ mask)
+  let i36 ← lift (h11 &&& i35)
+  let i37 ← lift (g11 &&& mask)
+  let i38 ← lift (i36 ||| i37)
+  let h13 ← Array.update h12 1#usize i38
+  let i39 ← lift (~~~ mask)
+  let i40 ← lift (h21 &&& i39)
+  let i41 ← lift (g21 &&& mask)
+  let i42 ← lift (i40 ||| i41)
+  let h14 ← Array.update h13 2#usize i42
+  let i43 ← lift (~~~ mask)
+  let i44 ← lift (h31 &&& i43)
+  let i45 ← lift (g3 &&& mask)
+  let i46 ← lift (i44 ||| i45)
+  let h15 ← Array.update h14 3#usize i46
+  let i47 ← lift (~~~ mask)
+  let i48 ← lift (i25 &&& i47)
+  let i49 ← lift (i29 &&& mask)
+  let i50 ← lift (i48 ||| i49)
+  let h16 ← Array.update h15 4#usize i50
+  let i51 ← Array.index_usize h16 0#usize
+  let i52 ← Array.index_usize h16 1#usize
+  let i53 ← i52 <<< 26#i32
+  let i54 ← lift (i51 ||| i53)
+  let f0 ← lift (UScalar.cast .U32 i54)
+  let i55 ← i52 >>> 6#i32
+  let i56 ← Array.index_usize h16 2#usize
+  let i57 ← i56 <<< 20#i32
+  let i58 ← lift (i55 ||| i57)
+  let f1 ← lift (UScalar.cast .U32 i58)
+  let i59 ← i56 >>> 12#i32
+  let i60 ← Array.index_usize h16 3#usize
+  let i61 ← i60 <<< 14#i32
+  let i62 ← lift (i59 ||| i61)
+  let f2 ← lift (UScalar.cast .U32 i62)
+  let i63 ← i60 >>> 18#i32
+  let i64 ← Array.index_usize h16 4#usize
+  let i65 ← i64 <<< 8#i32
+  let i66 ← lift (i63 ||| i65)
+  let f3 ← lift (UScalar.cast .U32 i66)
+  let f ←
+    chacha.poly1305_finish_loop1 s (Array.make 4#usize [ f0, f1, f2, f3 ])
+      0#u32 0#usize
+  let tag := Array.repeat 16#usize 0#u8
+  chacha.poly1305_finish_loop2 f tag 0#usize
+
+/-- [apeiron_word::chacha::poly1305_absorb]:
+    Source: '../../src/crypto/chacha.rs', lines 288:0-327:1 -/
+def chacha.poly1305_absorb
+  (h : Array Std.U64 5#usize) (block : Array Std.U8 16#usize)
+  (rl : Array Std.U64 5#usize) (sl : Array Std.U64 5#usize) (hibit : Std.U64) :
+  Result (Array Std.U64 5#usize)
+  := do
+  let s ← lift (Array.to_slice block)
+  let i ← chacha.le32_at s 0#usize
+  let t0 ← lift (core.convert.num.FromU64U32.from i)
+  let s1 ← lift (Array.to_slice block)
+  let i1 ← chacha.le32_at s1 4#usize
+  let t1 ← lift (core.convert.num.FromU64U32.from i1)
+  let s2 ← lift (Array.to_slice block)
+  let i2 ← chacha.le32_at s2 8#usize
+  let t2 ← lift (core.convert.num.FromU64U32.from i2)
+  let s3 ← lift (Array.to_slice block)
+  let i3 ← chacha.le32_at s3 12#usize
+  let t3 ← lift (core.convert.num.FromU64U32.from i3)
+  let i4 ← lift (t0 &&& 67108863#u64)
+  let i5 ← Array.index_usize h 0#usize
+  let i6 ← i5 + i4
+  let h1 ← Array.update h 0#usize i6
+  let i7 ← t0 >>> 26#i32
+  let i8 ← t1 <<< 6#i32
+  let i9 ← lift (i7 ||| i8)
+  let i10 ← lift (i9 &&& 67108863#u64)
+  let i11 ← Array.index_usize h1 1#usize
+  let i12 ← i11 + i10
+  let h2 ← Array.update h1 1#usize i12
+  let i13 ← t1 >>> 20#i32
+  let i14 ← t2 <<< 12#i32
+  let i15 ← lift (i13 ||| i14)
+  let i16 ← lift (i15 &&& 67108863#u64)
+  let i17 ← Array.index_usize h2 2#usize
+  let i18 ← i17 + i16
+  let h3 ← Array.update h2 2#usize i18
+  let i19 ← t2 >>> 14#i32
+  let i20 ← t3 <<< 18#i32
+  let i21 ← lift (i19 ||| i20)
+  let i22 ← lift (i21 &&& 67108863#u64)
+  let i23 ← Array.index_usize h3 3#usize
+  let i24 ← i23 + i22
+  let h4 ← Array.update h3 3#usize i24
+  let i25 ← t3 >>> 8#i32
+  let i26 ← lift (i25 ||| hibit)
+  let i27 ← lift (i26 &&& 67108863#u64)
+  let i28 ← Array.index_usize h4 4#usize
+  let i29 ← i28 + i27
+  let h5 ← Array.update h4 4#usize i29
+  let i30 ← Array.index_usize h5 0#usize
+  let i31 ← Array.index_usize rl 0#usize
+  let i32 ← i30 * i31
+  let i33 ← Array.index_usize h5 1#usize
+  let i34 ← Array.index_usize sl 4#usize
+  let i35 ← i33 * i34
+  let i36 ← i32 + i35
+  let i37 ← Array.index_usize h5 2#usize
+  let i38 ← Array.index_usize sl 3#usize
+  let i39 ← i37 * i38
+  let i40 ← i36 + i39
+  let i41 ← Array.index_usize h5 3#usize
+  let i42 ← Array.index_usize sl 2#usize
+  let i43 ← i41 * i42
+  let i44 ← i40 + i43
+  let i45 ← Array.index_usize h5 4#usize
+  let i46 ← Array.index_usize sl 1#usize
+  let i47 ← i45 * i46
+  let d0 ← i44 + i47
+  let i48 ← Array.index_usize rl 1#usize
+  let i49 ← i30 * i48
+  let i50 ← i33 * i31
+  let i51 ← i49 + i50
+  let i52 ← i37 * i34
+  let i53 ← i51 + i52
+  let i54 ← i41 * i38
+  let i55 ← i53 + i54
+  let i56 ← i45 * i42
+  let d1 ← i55 + i56
+  let i57 ← Array.index_usize rl 2#usize
+  let i58 ← i30 * i57
+  let i59 ← i33 * i48
+  let i60 ← i58 + i59
+  let i61 ← i37 * i31
+  let i62 ← i60 + i61
+  let i63 ← i41 * i34
+  let i64 ← i62 + i63
+  let i65 ← i45 * i38
+  let d2 ← i64 + i65
+  let i66 ← Array.index_usize rl 3#usize
+  let i67 ← i30 * i66
+  let i68 ← i33 * i57
+  let i69 ← i67 + i68
+  let i70 ← i37 * i48
+  let i71 ← i69 + i70
+  let i72 ← i41 * i31
+  let i73 ← i71 + i72
+  let i74 ← i45 * i34
+  let d3 ← i73 + i74
+  let i75 ← Array.index_usize rl 4#usize
+  let i76 ← i30 * i75
+  let i77 ← i33 * i66
+  let i78 ← i76 + i77
+  let i79 ← i37 * i57
+  let i80 ← i78 + i79
+  let i81 ← i41 * i48
+  let i82 ← i80 + i81
+  let i83 ← i45 * i31
+  let d4 ← i82 + i83
+  let c ← d0 >>> 26#i32
+  let i84 ← lift (d0 &&& 67108863#u64)
+  let h6 ← Array.update h5 0#usize i84
+  let d11 ← d1 + c
+  let c1 ← d11 >>> 26#i32
+  let i85 ← lift (d11 &&& 67108863#u64)
+  let h7 ← Array.update h6 1#usize i85
+  let d21 ← d2 + c1
+  let c2 ← d21 >>> 26#i32
+  let i86 ← lift (d21 &&& 67108863#u64)
+  let h8 ← Array.update h7 2#usize i86
+  let d31 ← d3 + c2
+  let c3 ← d31 >>> 26#i32
+  let i87 ← lift (d31 &&& 67108863#u64)
+  let h9 ← Array.update h8 3#usize i87
+  let d41 ← d4 + c3
+  let c4 ← d41 >>> 26#i32
+  let i88 ← lift (d41 &&& 67108863#u64)
+  let h10 ← Array.update h9 4#usize i88
+  let i89 ← c4 * 5#u64
+  let i90 ← Array.index_usize h10 0#usize
+  let i91 ← i90 + i89
+  let h11 ← Array.update h10 0#usize i91
+  let i92 ← Array.index_usize h11 0#usize
+  let c5 ← i92 >>> 26#i32
+  let i93 ← lift (i92 &&& 67108863#u64)
+  let h12 ← Array.update h11 0#usize i93
+  let i94 ← Array.index_usize h12 1#usize
+  let i95 ← i94 + c5
+  Array.update h12 1#usize i95
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 220:4-223:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.poly1305_mac_loop0.body
+  (otk : Array Std.U8 32#usize) (r : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < 16#usize
+  then
+    let i1 ← Array.index_usize otk i
+    let a ← Array.update r i i1
+    let i2 ← i + 1#usize
+    ok (cont (a, i2))
+  else ok (done r)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 220:4-223:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.poly1305_mac_loop0
+  (otk : Array Std.U8 32#usize) (r : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (r1, i1) => chacha.poly1305_mac_loop0.body otk r1 i1)
+    (r, i)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop body 1:
+    Source: '../../src/crypto/chacha.rs', lines 227:4-230:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.poly1305_mac_loop1.body
+  (otk : Array Std.U8 32#usize) (s : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < 16#usize
+  then
+    let i1 ← 16#usize + i
+    let i2 ← Array.index_usize otk i1
+    let a ← Array.update s i i2
+    let i3 ← i + 1#usize
+    ok (cont (a, i3))
+  else ok (done s)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop 1:
+    Source: '../../src/crypto/chacha.rs', lines 227:4-230:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.poly1305_mac_loop1
+  (otk : Array Std.U8 32#usize) (s : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (s1, i1) => chacha.poly1305_mac_loop1.body otk s1 i1)
+    (s, i)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop body 2:
+    Source: '../../src/crypto/chacha.rs', lines 236:4-239:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.poly1305_mac_loop2.body
+  (rl : Array Std.U64 5#usize) (s_limbs : Array Std.U64 5#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) (Array Std.U64
+    5#usize))
+  := do
+  if i < 5#usize
+  then
+    let i1 ← Array.index_usize rl i
+    let i2 ← i1 * 5#u64
+    let a ← Array.update s_limbs i i2
+    let i3 ← i + 1#usize
+    ok (cont (a, i3))
+  else ok (done s_limbs)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop 2:
+    Source: '../../src/crypto/chacha.rs', lines 236:4-239:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.poly1305_mac_loop2
+  (rl : Array Std.U64 5#usize) (s_limbs : Array Std.U64 5#usize)
+  (i : Std.Usize) :
+  Result (Array Std.U64 5#usize)
+  := do
+  loop
+    (fun (s_limbs1, i1) => chacha.poly1305_mac_loop2.body rl s_limbs1 i1)
+    (s_limbs, i)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop body 3:
+    Source: '../../src/crypto/chacha.rs', lines 245:4-266:5
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.poly1305_mac_loop3.body
+  (msg : Slice Std.U8) (rl : Array Std.U64 5#usize)
+  (s_limbs : Array Std.U64 5#usize) (h : Array Std.U64 5#usize)
+  (offset : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) ((Array Std.U64
+    5#usize) × Std.Usize))
+  := do
+  let i := Slice.len msg
+  let i1 ← i - offset
+  if i1 >= 16#usize
+  then
+    let i2 ← Slice.index_usize msg offset
+    let i3 ← offset + 1#usize
+    let i4 ← Slice.index_usize msg i3
+    let i5 ← offset + 2#usize
+    let i6 ← Slice.index_usize msg i5
+    let i7 ← offset + 3#usize
+    let i8 ← Slice.index_usize msg i7
+    let i9 ← offset + 4#usize
+    let i10 ← Slice.index_usize msg i9
+    let i11 ← offset + 5#usize
+    let i12 ← Slice.index_usize msg i11
+    let i13 ← offset + 6#usize
+    let i14 ← Slice.index_usize msg i13
+    let i15 ← offset + 7#usize
+    let i16 ← Slice.index_usize msg i15
+    let i17 ← offset + 8#usize
+    let i18 ← Slice.index_usize msg i17
+    let i19 ← offset + 9#usize
+    let i20 ← Slice.index_usize msg i19
+    let i21 ← offset + 10#usize
+    let i22 ← Slice.index_usize msg i21
+    let i23 ← offset + 11#usize
+    let i24 ← Slice.index_usize msg i23
+    let i25 ← offset + 12#usize
+    let i26 ← Slice.index_usize msg i25
+    let i27 ← offset + 13#usize
+    let i28 ← Slice.index_usize msg i27
+    let i29 ← offset + 14#usize
+    let i30 ← Slice.index_usize msg i29
+    let i31 ← offset + 15#usize
+    let i32 ← Slice.index_usize msg i31
+    let i33 ← 1#u64 <<< 24#i32
+    let h1 ←
+      chacha.poly1305_absorb h
+        (Array.make 16#usize [
+          i2, i4, i6, i8, i10, i12, i14, i16, i18, i20, i22, i24, i26, i28,
+          i30, i32
+          ]) rl s_limbs i33
+    let offset1 ← offset + 16#usize
+    ok (cont (h1, offset1))
+  else ok (done (h, offset))
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop 3:
+    Source: '../../src/crypto/chacha.rs', lines 245:4-266:5
+    Visibility: public -/
+@[rust_loop]
+def chacha.poly1305_mac_loop3
+  (msg : Slice Std.U8) (rl : Array Std.U64 5#usize)
+  (s_limbs : Array Std.U64 5#usize) (h : Array Std.U64 5#usize)
+  (offset : Std.Usize) :
+  Result ((Array Std.U64 5#usize) × Std.Usize)
+  := do
+  loop
+    (fun (h1, offset1) => chacha.poly1305_mac_loop3.body msg rl s_limbs h1
+      offset1)
+    (h, offset)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop body 4:
+    Source: '../../src/crypto/chacha.rs', lines 272:8-275:9
+    Visibility: public -/
+@[rust_loop_body]
+def chacha.poly1305_mac_loop4.body
+  (msg : Slice Std.U8) (offset : Std.Usize) (rest : Std.Usize)
+  (last : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  if i < rest
+  then
+    let i1 ← offset + i
+    let i2 ← Slice.index_usize msg i1
+    let a ← Array.update last i i2
+    let i3 ← i + 1#usize
+    ok (cont (a, i3))
+  else ok (done last)
+
+/-- [apeiron_word::chacha::poly1305_mac]: loop 4:
+    Source: '../../src/crypto/chacha.rs', lines 272:8-275:9
+    Visibility: public -/
+@[rust_loop]
+def chacha.poly1305_mac_loop4
+  (msg : Slice Std.U8) (offset : Std.Usize) (rest : Std.Usize)
+  (last : Array Std.U8 16#usize) (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (last1, i1) => chacha.poly1305_mac_loop4.body msg offset rest last1
+      i1)
+    (last, i)
+
+/-- [apeiron_word::chacha::poly1305_mac]:
+    Source: '../../src/crypto/chacha.rs', lines 217:0-281:1
+    Visibility: public -/
+def chacha.poly1305_mac
+  (otk : Array Std.U8 32#usize) (msg : Slice Std.U8) :
+  Result (Array Std.U8 16#usize)
+  := do
+  let r := Array.repeat 16#usize 0#u8
+  let r1 ← chacha.poly1305_mac_loop0 otk r 0#usize
+  let r2 ← chacha.poly1305_clamp r1
+  let s := Array.repeat 16#usize 0#u8
+  let s1 ← chacha.poly1305_mac_loop1 otk s 0#usize
+  let rl ← chacha.poly1305_limbs r2
+  let s_limbs := Array.repeat 5#usize 0#u64
+  let s_limbs1 ← chacha.poly1305_mac_loop2 rl s_limbs 0#usize
+  let h := Array.repeat 5#usize 0#u64
+  let (h1, offset) ← chacha.poly1305_mac_loop3 msg rl s_limbs1 h 0#usize
+  let i := Slice.len msg
+  let rest ← i - offset
+  if rest > 0#usize
+  then
+    let last := Array.repeat 16#usize 0#u8
+    let last1 ← chacha.poly1305_mac_loop4 msg offset rest last 0#usize
+    let last2 ← Array.update last1 rest 1#u8
+    let h2 ← chacha.poly1305_absorb h1 last2 rl s_limbs1 0#u64
+    chacha.poly1305_finish h2 s1
+  else chacha.poly1305_finish h1 s1
+
+/-- [apeiron_word::chacha::tags_equal]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 422:4-425:5 -/
+@[rust_loop_body]
+def chacha.tags_equal_loop.body
+  (a : Slice Std.U8) (b : Slice Std.U8) (diff : Std.U8) (i : Std.Usize) :
+  Result (ControlFlow (Std.U8 × Std.Usize) Std.U8)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let i2 ← Slice.index_usize a i
+    let i3 ← Slice.index_usize b i
+    let i4 ← lift (i2 ^^^ i3)
+    let diff1 ← lift (diff ||| i4)
+    let i5 ← i + 1#usize
+    ok (cont (diff1, i5))
+  else ok (done diff)
+
+/-- [apeiron_word::chacha::tags_equal]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 422:4-425:5 -/
+@[rust_loop]
+def chacha.tags_equal_loop
+  (a : Slice Std.U8) (b : Slice Std.U8) (diff : Std.U8) (i : Std.Usize) :
+  Result Std.U8
+  := do
+  loop
+    (fun (diff1, i1) => chacha.tags_equal_loop.body a b diff1 i1)
+    (diff, i)
+
+/-- [apeiron_word::chacha::tags_equal]:
+    Source: '../../src/crypto/chacha.rs', lines 416:0-427:1 -/
+def chacha.tags_equal (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else let diff ← chacha.tags_equal_loop a b 0#u8 0#usize
+       ok (diff = 0#u8)
+
+/-- [apeiron_word::chacha::mac_input]:
+    Source: '../../src/crypto/chacha.rs', lines 434:0-445:1 -/
+def chacha.mac_input
+  (aad : Slice Std.U8) (ciphertext : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i := Slice.len aad
+  let i1 ← i % 16#usize
+  let i2 ← 16#usize - i1
+  let aad_pad ← i2 % 16#usize
+  let i3 := Slice.len ciphertext
+  let i4 ← i3 % 16#usize
+  let i5 ← 16#usize - i4
+  let ct_pad ← i5 % 16#usize
+  let i6 := Slice.len aad
+  let i7 ← i6 + aad_pad
+  let i8 := Slice.len ciphertext
+  let i9 ← i7 + i8
+  let i10 ← i9 + ct_pad
+  let i11 ← i10 + 16#usize
+  let buf := alloc.vec.Vec.with_capacity Std.U8 i11
+  let buf1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf aad
+  let i12 := alloc.vec.Vec.len buf1
+  let i13 ← i12 + aad_pad
+  let buf2 ← alloc.vec.Vec.resize core.clone.CloneU8 buf1 i13 0#u8
+  let buf3 ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf2 ciphertext
+  let i14 := alloc.vec.Vec.len buf3
+  let i15 ← i14 + ct_pad
+  let buf4 ← alloc.vec.Vec.resize core.clone.CloneU8 buf3 i15 0#u8
+  let i16 := Slice.len aad
+  let i17 ← lift (UScalar.cast .U64 i16)
+  let a ← lift (core.num.U64.to_le_bytes i17)
+  let s ← lift (Array.to_slice a)
+  let buf5 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf4 s
+  let i18 := Slice.len ciphertext
+  let i19 ← lift (UScalar.cast .U64 i18)
+  let a1 ← lift (core.num.U64.to_le_bytes i19)
+  let s1 ← lift (Array.to_slice a1)
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 buf5 s1
+
+/-- [apeiron_word::chacha::onetime_key]: loop body 0:
+    Source: '../../src/crypto/chacha.rs', lines 454:4-457:5 -/
+@[rust_loop_body]
+def chacha.onetime_key_loop.body
+  (block : Array Std.U8 64#usize) (otk : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i < chacha.ONETIME_KEY_LEN
+  then
+    let i1 ← Array.index_usize block i
+    let a ← Array.update otk i i1
+    let i2 ← i + 1#usize
+    ok (cont (a, i2))
+  else ok (done otk)
+
+/-- [apeiron_word::chacha::onetime_key]: loop 0:
+    Source: '../../src/crypto/chacha.rs', lines 454:4-457:5 -/
+@[rust_loop]
+def chacha.onetime_key_loop
+  (block : Array Std.U8 64#usize) (otk : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (otk1, i1) => chacha.onetime_key_loop.body block otk1 i1)
+    (otk, i)
+
+/-- [apeiron_word::chacha::onetime_key]:
+    Source: '../../src/crypto/chacha.rs', lines 450:0-459:1 -/
+def chacha.onetime_key
+  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let block ← chacha.chacha20_block key 0#u32 nonce
+  let otk := Array.repeat 32#usize 0#u8
+  chacha.onetime_key_loop block otk 0#usize
+
+/-- [apeiron_word::chacha::chacha20poly1305_encrypt]:
+    Source: '../../src/crypto/chacha.rs', lines 471:0-487:1
+    Visibility: public -/
+def chacha.chacha20poly1305_encrypt
+  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
+  (aad : Slice Std.U8) (plaintext : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let otk ← chacha.onetime_key key nonce
+  let i := Slice.len plaintext
+  let i1 ← i + chacha.TAG_LEN
+  let out := alloc.vec.Vec.with_capacity Std.U8 i1
+  let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out plaintext
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out1)
+  let s1 ← chacha.chacha20_xor key 1#u32 nonce s
+  let out2 := deref_mut_back s1
+  let s2 := alloc.vec.Vec.deref out2
+  let input ← chacha.mac_input aad s2
+  let s3 := alloc.vec.Vec.deref input
+  let tag ← chacha.poly1305_mac otk s3
+  let s4 ← lift (Array.to_slice tag)
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 s4
+
+/-- [apeiron_word::chacha::chacha20poly1305_decrypt]:
+    Source: '../../src/crypto/chacha.rs', lines 504:0-528:1
+    Visibility: public -/
+def chacha.chacha20poly1305_decrypt
+  (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
+  (aad : Slice Std.U8) (ciphertext_and_tag : Slice Std.U8) :
+  Result (core.result.Result (alloc.vec.Vec Std.U8) chacha.Error)
+  := do
+  let i := Slice.len ciphertext_and_tag
+  if i < chacha.TAG_LEN
+  then ok (core.result.Result.Err chacha.Error.CiphertextTooShort)
+  else
+    let i1 := Slice.len ciphertext_and_tag
+    let split ← i1 - chacha.TAG_LEN
+    let ciphertext ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+        ciphertext_and_tag { «end» := split }
+    let tag ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8)
+        ciphertext_and_tag { start := split }
+    let otk ← chacha.onetime_key key nonce
+    let input ← chacha.mac_input aad ciphertext
+    let s := alloc.vec.Vec.deref input
+    let expected ← chacha.poly1305_mac otk s
+    let s1 ← lift (Array.to_slice expected)
+    let b ← chacha.tags_equal s1 tag
+    if b
+    then
+      let i2 := Slice.len ciphertext
+      let out := alloc.vec.Vec.with_capacity Std.U8 i2
+      let out1 ←
+        alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out ciphertext
+      let (s2, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut out1)
+      let s3 ← chacha.chacha20_xor key 1#u32 nonce s2
+      let out2 := deref_mut_back s3
+      ok (core.result.Result.Ok out2)
+    else ok (core.result.Result.Err chacha.Error.AuthenticationFailed)
+
+/-- [apeiron_word::crypto::SHA3_256_RATE]
+    Source: '../../src/crypto/keccak.rs', lines 17:0-17:33 -/
+@[global_simps, irreducible] def crypto.SHA3_256_RATE : Std.Usize := 136#usize
+
+/-- [apeiron_word::crypto::SHA3_512_RATE]
+    Source: '../../src/crypto/keccak.rs', lines 19:0-19:32 -/
+@[global_simps, irreducible] def crypto.SHA3_512_RATE : Std.Usize := 72#usize
+
+/-- [apeiron_word::crypto::RC]
+    Source: '../../src/crypto/keccak.rs', lines 26:0-51:2 -/
+@[global_simps, irreducible]
+def crypto.RC : Array Std.U64 24#usize :=
+  Array.make 24#usize [
+    1#u64, 32898#u64, 9223372036854808714#u64, 9223372039002292224#u64,
+    32907#u64, 2147483649#u64, 9223372039002292353#u64,
+    9223372036854808585#u64, 138#u64, 136#u64, 2147516425#u64, 2147483658#u64,
+    2147516555#u64, 9223372036854775947#u64, 9223372036854808713#u64,
+    9223372036854808579#u64, 9223372036854808578#u64, 9223372036854775936#u64,
+    32778#u64, 9223372039002259466#u64, 9223372039002292353#u64,
+    9223372036854808704#u64, 2147483649#u64, 9223372039002292232#u64
+    ]
+
+/-- [apeiron_word::crypto::ROT]
+    Source: '../../src/crypto/keccak.rs', lines 54:0-60:2 -/
+@[global_simps, irreducible]
+def crypto.ROT : Array Std.U32 25#usize :=
+  Array.make 25#usize [
+    0#u32, 1#u32, 62#u32, 28#u32, 27#u32, 36#u32, 44#u32, 6#u32, 55#u32,
+    20#u32, 3#u32, 10#u32, 43#u32, 25#u32, 39#u32, 41#u32, 45#u32, 15#u32,
+    21#u32, 8#u32, 18#u32, 2#u32, 61#u32, 56#u32, 14#u32
+    ]
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 1:
+    Source: '../../src/crypto/keccak.rs', lines 77:8-80:9
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop0.body
+  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U64 5#usize) × Std.Usize) (Array Std.U64
+    5#usize))
+  := do
+  if x < 5#usize
+  then
+    let i ← Array.index_usize state x
+    let i1 ← x + 5#usize
+    let i2 ← Array.index_usize state i1
+    let i3 ← lift (i ^^^ i2)
+    let i4 ← x + 10#usize
+    let i5 ← Array.index_usize state i4
+    let i6 ← lift (i3 ^^^ i5)
+    let i7 ← x + 15#usize
+    let i8 ← Array.index_usize state i7
+    let i9 ← lift (i6 ^^^ i8)
+    let i10 ← x + 20#usize
+    let i11 ← Array.index_usize state i10
+    let i12 ← lift (i9 ^^^ i11)
+    let a ← Array.update c x i12
+    let x1 ← x + 1#usize
+    ok (cont (a, x1))
+  else ok (done c)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 1:
+    Source: '../../src/crypto/keccak.rs', lines 77:8-80:9
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop0
+  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
+  :
+  Result (Array Std.U64 5#usize)
+  := do
+  loop
+    (fun (c1, x1) => crypto.keccak_f1600_loop0_loop0.body state c1 x1)
+    (c, x)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 3:
+    Source: '../../src/crypto/keccak.rs', lines 85:12-88:13
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop1_loop0.body
+  (x : Std.Usize) (d : Std.U64) (state : Array Std.U64 25#usize)
+  (y : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if y < 5#usize
+  then
+    let i ← 5#usize * y
+    let i1 ← x + i
+    let i2 ← Array.index_usize state i1
+    let i3 ← lift (i2 ^^^ d)
+    let a ← Array.update state i1 i3
+    let y1 ← y + 1#usize
+    ok (cont (a, y1))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 3:
+    Source: '../../src/crypto/keccak.rs', lines 85:12-88:13
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop1_loop0
+  (state : Array Std.U64 25#usize) (x : Std.Usize) (d : Std.U64)
+  (y : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, y1) => crypto.keccak_f1600_loop0_loop1_loop0.body x d state1
+      y1)
+    (state, y)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 2:
+    Source: '../../src/crypto/keccak.rs', lines 82:8-90:9
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop1.body
+  (c : Array Std.U64 5#usize) (state : Array Std.U64 25#usize) (x : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if x < 5#usize
+  then
+    let i ← x + 4#usize
+    let i1 ← i % 5#usize
+    let i2 ← Array.index_usize c i1
+    let i3 ← x + 1#usize
+    let i4 ← i3 % 5#usize
+    let i5 ← Array.index_usize c i4
+    let i6 ← lift (core.num.U64.rotate_left i5 1#u32)
+    let d ← lift (i2 ^^^ i6)
+    let state1 ← crypto.keccak_f1600_loop0_loop1_loop0 state x d 0#usize
+    let x1 ← x + 1#usize
+    ok (cont (state1, x1))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 2:
+    Source: '../../src/crypto/keccak.rs', lines 82:8-90:9
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop1
+  (state : Array Std.U64 25#usize) (c : Array Std.U64 5#usize) (x : Std.Usize)
+  :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, x1) => crypto.keccak_f1600_loop0_loop1.body c state1 x1)
+    (state, x)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 5:
+    Source: '../../src/crypto/keccak.rs', lines 97:12-100:13
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop2_loop0.body
+  (state : Array Std.U64 25#usize) (y : Std.Usize) (b : Array Std.U64 25#usize)
+  (x : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if x < 5#usize
+  then
+    let i ← 5#usize * y
+    let i1 ← x + i
+    let i2 ← Array.index_usize state i1
+    let i3 ← x + i
+    let i4 ← Array.index_usize crypto.ROT i3
+    let i5 ← lift (core.num.U64.rotate_left i2 i4)
+    let i6 ← 2#usize * x
+    let i7 ← 3#usize * y
+    let i8 ← i6 + i7
+    let i9 ← i8 % 5#usize
+    let i10 ← 5#usize * i9
+    let i11 ← y + i10
+    let a ← Array.update b i11 i5
+    let x1 ← x + 1#usize
+    ok (cont (a, x1))
+  else ok (done b)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 5:
+    Source: '../../src/crypto/keccak.rs', lines 97:12-100:13
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop2_loop0
+  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
+  (x : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (b1, x1) => crypto.keccak_f1600_loop0_loop2_loop0.body state y b1 x1)
+    (b, x)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 4:
+    Source: '../../src/crypto/keccak.rs', lines 95:8-102:9
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop2.body
+  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if y < 5#usize
+  then
+    let b1 ← crypto.keccak_f1600_loop0_loop2_loop0 state b y 0#usize
+    let y1 ← y + 1#usize
+    ok (cont (b1, y1))
+  else ok (done b)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 4:
+    Source: '../../src/crypto/keccak.rs', lines 95:8-102:9
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop2
+  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
+  :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (b1, y1) => crypto.keccak_f1600_loop0_loop2.body state b1 y1)
+    (b, y)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 7:
+    Source: '../../src/crypto/keccak.rs', lines 108:12-112:13
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop3_loop0.body
+  (b : Array Std.U64 25#usize) (y : Std.Usize) (state : Array Std.U64 25#usize)
+  (x : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if x < 5#usize
+  then
+    let i ← 5#usize * y
+    let i1 ← x + i
+    let i2 ← Array.index_usize b i1
+    let i3 ← x + 1#usize
+    let i4 ← i3 % 5#usize
+    let i5 ← i4 + i
+    let i6 ← Array.index_usize b i5
+    let i7 ← lift (~~~ i6)
+    let i8 ← x + 2#usize
+    let i9 ← i8 % 5#usize
+    let i10 ← i9 + i
+    let i11 ← Array.index_usize b i10
+    let i12 ← lift (i7 &&& i11)
+    let i13 ← x + i
+    let i14 ← lift (i2 ^^^ i12)
+    let a ← Array.update state i13 i14
+    ok (cont (a, i3))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 7:
+    Source: '../../src/crypto/keccak.rs', lines 108:12-112:13
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop3_loop0
+  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
+  (x : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, x1) => crypto.keccak_f1600_loop0_loop3_loop0.body b y state1
+      x1)
+    (state, x)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 6:
+    Source: '../../src/crypto/keccak.rs', lines 106:8-114:9
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0_loop3.body
+  (b : Array Std.U64 25#usize) (state : Array Std.U64 25#usize) (y : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if y < 5#usize
+  then
+    let state1 ← crypto.keccak_f1600_loop0_loop3_loop0 state b y 0#usize
+    let y1 ← y + 1#usize
+    ok (cont (state1, y1))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 6:
+    Source: '../../src/crypto/keccak.rs', lines 106:8-114:9
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0_loop3
+  (state : Array Std.U64 25#usize) (b : Array Std.U64 25#usize) (y : Std.Usize)
+  :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, y1) => crypto.keccak_f1600_loop0_loop3.body b state1 y1)
+    (state, y)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop body 0:
+    Source: '../../src/crypto/keccak.rs', lines 71:4-119:5
+    Visibility: public -/
+@[rust_loop_body]
+def crypto.keccak_f1600_loop0.body
+  (state : Array Std.U64 25#usize) (round : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if round < 24#usize
+  then
+    let rc ← Array.index_usize crypto.RC round
+    let c := Array.repeat 5#usize 0#u64
+    let c1 ← crypto.keccak_f1600_loop0_loop0 state c 0#usize
+    let state1 ← crypto.keccak_f1600_loop0_loop1 state c1 0#usize
+    let b := Array.repeat 25#usize 0#u64
+    let b1 ← crypto.keccak_f1600_loop0_loop2 state1 b 0#usize
+    let state2 ← crypto.keccak_f1600_loop0_loop3 state1 b1 0#usize
+    let i ← Array.index_usize state2 0#usize
+    let i1 ← lift (i ^^^ rc)
+    let a ← Array.update state2 0#usize i1
+    let round1 ← round + 1#usize
+    ok (cont (a, round1))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::keccak_f1600]: loop 0:
+    Source: '../../src/crypto/keccak.rs', lines 71:4-119:5
+    Visibility: public -/
+@[rust_loop]
+def crypto.keccak_f1600_loop0
+  (state : Array Std.U64 25#usize) (round : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, round1) => crypto.keccak_f1600_loop0.body state1 round1)
+    (state, round)
+
+/-- [apeiron_word::crypto::keccak_f1600]:
+    Source: '../../src/crypto/keccak.rs', lines 69:0-120:1
+    Visibility: public -/
+@[reducible]
+def crypto.keccak_f1600
+  (state : Array Std.U64 25#usize) : Result (Array Std.U64 25#usize) := do
+  crypto.keccak_f1600_loop0 state 0#usize
+
+/-- [apeiron_word::crypto::absorb_block]: loop body 0:
+    Source: '../../src/crypto/keccak.rs', lines 130:4-143:5 -/
+@[rust_loop_body]
+def crypto.absorb_block_loop.body
+  (block : Slice Std.U8) (lanes : Std.Usize) (state : Array Std.U64 25#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) (Array Std.U64
+    25#usize))
+  := do
+  if i < lanes
+  then
+    let o ← i * 8#usize
+    let i1 ← Slice.index_usize block o
+    let i2 ← o + 1#usize
+    let i3 ← Slice.index_usize block i2
+    let i4 ← o + 2#usize
+    let i5 ← Slice.index_usize block i4
+    let i6 ← o + 3#usize
+    let i7 ← Slice.index_usize block i6
+    let i8 ← o + 4#usize
+    let i9 ← Slice.index_usize block i8
+    let i10 ← o + 5#usize
+    let i11 ← Slice.index_usize block i10
+    let i12 ← o + 6#usize
+    let i13 ← Slice.index_usize block i12
+    let i14 ← o + 7#usize
+    let i15 ← Slice.index_usize block i14
+    let i16 ←
+      lift (core.num.U64.from_le_bytes
+        (Array.make 8#usize [ i1, i3, i5, i7, i9, i11, i13, i15 ]))
+    let i17 ← Array.index_usize state i
+    let i18 ← lift (i17 ^^^ i16)
+    let a ← Array.update state i i18
+    let i19 ← i + 1#usize
+    ok (cont (a, i19))
+  else ok (done state)
+
+/-- [apeiron_word::crypto::absorb_block]: loop 0:
+    Source: '../../src/crypto/keccak.rs', lines 130:4-143:5 -/
+@[rust_loop]
+def crypto.absorb_block_loop
+  (state : Array Std.U64 25#usize) (block : Slice Std.U8) (lanes : Std.Usize)
+  (i : Std.Usize) :
+  Result (Array Std.U64 25#usize)
+  := do
+  loop
+    (fun (state1, i1) => crypto.absorb_block_loop.body block lanes state1 i1)
+    (state, i)
+
+/-- [apeiron_word::crypto::absorb_block]:
+    Source: '../../src/crypto/keccak.rs', lines 126:0-144:1 -/
+def crypto.absorb_block
+  (state : Array Std.U64 25#usize) (block : Slice Std.U8) :
+  Result (Array Std.U64 25#usize)
+  := do
+  let i := Slice.len block
+  let left_val ← i % 8#usize
+  massert (left_val = 0#usize)
+  let i1 := Slice.len block
+  let lanes ← i1 / 8#usize
+  crypto.absorb_block_loop state block lanes 0#usize
+
+/-- [apeiron_word::crypto::sponge]: loop body 0:
+    Source: '../../src/crypto/keccak.rs', lines 162:4-166:5 -/
+@[rust_loop_body]
+def crypto.sponge_loop0.body
+  (msg : Slice Std.U8) (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (consumed : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 25#usize) × Std.Usize) ((Array Std.U64
+    25#usize) × Std.Usize))
+  := do
+  let i ← consumed + rate
+  let i1 := Slice.len msg
+  if i <= i1
+  then
+    let s ←
+      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
+        Std.U8) msg { start := consumed, «end» := i }
+    let state1 ← crypto.absorb_block state s
+    let state2 ← crypto.keccak_f1600 state1
+    ok (cont (state2, i))
+  else ok (done (state, consumed))
+
+/-- [apeiron_word::crypto::sponge]: loop 0:
+    Source: '../../src/crypto/keccak.rs', lines 162:4-166:5 -/
+@[rust_loop]
+def crypto.sponge_loop0
+  (msg : Slice Std.U8) (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (consumed : Std.Usize) :
+  Result ((Array Std.U64 25#usize) × Std.Usize)
+  := do
+  loop
+    (fun (state1, consumed1) => crypto.sponge_loop0.body msg rate state1
+      consumed1)
+    (state, consumed)
+
+/-- [apeiron_word::crypto::sponge]: loop body 1:
+    Source: '../../src/crypto/keccak.rs', lines 180:4-184:5 -/
+@[rust_loop_body]
+def crypto.sponge_loop1.body
+  (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 200#usize) × Std.Usize) (Array Std.U8
+    200#usize))
+  := do
+  let i1 ← rate / 8#usize
+  if i < i1
+  then
+    let o ← i * 8#usize
+    let i2 ← o + 8#usize
+    let (s, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
+        { start := o, «end» := i2 }
+    let i3 ← Array.index_usize state i
+    let a ← lift (core.num.U64.to_le_bytes i3)
+    let s1 ← lift (Array.to_slice a)
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let i4 ← i + 1#usize
+    let squeezed1 := index_mut_back s2
+    ok (cont (squeezed1, i4))
+  else ok (done squeezed)
+
+/-- [apeiron_word::crypto::sponge]: loop 1:
+    Source: '../../src/crypto/keccak.rs', lines 180:4-184:5 -/
+@[rust_loop]
+def crypto.sponge_loop1
+  (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
+  Result (Array Std.U8 200#usize)
+  := do
+  loop
+    (fun (squeezed1, i1) => crypto.sponge_loop1.body rate state squeezed1 i1)
+    (squeezed, i)
+
+/-- [apeiron_word::crypto::sponge]: loop body 3:
+    Source: '../../src/crypto/keccak.rs', lines 191:12-195:13 -/
+@[rust_loop_body]
+def crypto.sponge_loop2_loop0.body
+  (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 200#usize) × Std.Usize) (Array Std.U8
+    200#usize))
+  := do
+  let i1 ← rate / 8#usize
+  if i < i1
+  then
+    let o ← i * 8#usize
+    let i2 ← o + 8#usize
+    let (s, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
+        { start := o, «end» := i2 }
+    let i3 ← Array.index_usize state i
+    let a ← lift (core.num.U64.to_le_bytes i3)
+    let s1 ← lift (Array.to_slice a)
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let i4 ← i + 1#usize
+    let squeezed1 := index_mut_back s2
+    ok (cont (squeezed1, i4))
+  else ok (done squeezed)
+
+/-- [apeiron_word::crypto::sponge]: loop 3:
+    Source: '../../src/crypto/keccak.rs', lines 191:12-195:13 -/
+@[rust_loop]
+def crypto.sponge_loop2_loop0
+  (rate : Std.Usize) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (i : Std.Usize) :
+  Result (Array Std.U8 200#usize)
+  := do
+  loop
+    (fun (squeezed1, i1) => crypto.sponge_loop2_loop0.body rate state squeezed1
+      i1)
+    (squeezed, i)
+
+/-- [apeiron_word::crypto::sponge]: loop body 2:
+    Source: '../../src/crypto/keccak.rs', lines 187:4-202:5 -/
+@[rust_loop_body]
+def crypto.sponge_loop2.body
+  (rate : Std.Usize) (out : Slice Std.U8) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (off : Std.Usize) (filled : Std.Usize) :
+  Result (ControlFlow ((Slice Std.U8) × (Array Std.U64 25#usize) × (Array
+    Std.U8 200#usize) × Std.Usize × Std.Usize) (Slice Std.U8))
+  := do
+  let i := Slice.len out
+  if off < i
+  then
+    if filled = rate
+    then
+      let state1 ← crypto.keccak_f1600 state
+      let squeezed1 ← crypto.sponge_loop2_loop0 rate state1 squeezed 0#usize
+      let i1 ← rate - 0#usize
+      let i2 := Slice.len out
+      let i3 ← i2 - off
+      let n ← core.cmp.min core.cmp.OrdUsize i1 i3
+      let i4 ← off + n
+      let (s, index_mut_back) ←
+        core.slice.index.Slice.index_mut
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
+          { start := off, «end» := i4 }
+      let i5 ← 0#usize + n
+      let s1 ←
+        core.array.Array.index (core.ops.index.IndexSlice
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed1
+          { start := 0#usize, «end» := i5 }
+      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+      let out1 := index_mut_back s2
+      ok (cont (out1, state1, squeezed1, i4, i5))
+    else
+      let i1 ← rate - filled
+      let i2 := Slice.len out
+      let i3 ← i2 - off
+      let n ← core.cmp.min core.cmp.OrdUsize i1 i3
+      let i4 ← off + n
+      let (s, index_mut_back) ←
+        core.slice.index.Slice.index_mut
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
+          { start := off, «end» := i4 }
+      let i5 ← filled + n
+      let s1 ←
+        core.array.Array.index (core.ops.index.IndexSlice
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) squeezed
+          { start := filled, «end» := i5 }
+      let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+      let out1 := index_mut_back s2
+      ok (cont (out1, state, squeezed, i4, i5))
+  else ok (done out)
+
+/-- [apeiron_word::crypto::sponge]: loop 2:
+    Source: '../../src/crypto/keccak.rs', lines 187:4-202:5 -/
+@[rust_loop]
+def crypto.sponge_loop2
+  (rate : Std.Usize) (out : Slice Std.U8) (state : Array Std.U64 25#usize)
+  (squeezed : Array Std.U8 200#usize) (off : Std.Usize) (filled : Std.Usize) :
+  Result (Slice Std.U8)
+  := do
+  loop
+    (fun (out1, state1, squeezed1, off1, filled1) => crypto.sponge_loop2.body
+      rate out1 state1 squeezed1 off1 filled1)
+    (out, state, squeezed, off, filled)
+
+/-- [apeiron_word::crypto::sponge]:
+    Source: '../../src/crypto/keccak.rs', lines 156:0-203:1 -/
+def crypto.sponge
+  (msg : Slice Std.U8) (rate : Std.Usize) (pad10 : Std.U8) (pad_final : Std.U8)
+  (out : Slice Std.U8) :
+  Result (Slice Std.U8)
+  := do
+  let i ← rate % 8#usize
+  massert (i = 0#usize)
+  massert (rate <= 200#usize)
+  let state := Array.repeat 25#usize 0#u64
+  let (state1, consumed) ← crypto.sponge_loop0 msg rate state 0#usize
+  let rem ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) msg
+      { start := consumed }
+  let last := Array.repeat 200#usize 0#u8
+  let i1 := Slice.len rem
+  let (s, index_mut_back) ←
+    core.array.Array.index_mut (core.ops.index.IndexMutSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last
+      { «end» := i1 }
+  let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s rem
+  let i2 := Slice.len rem
+  let last1 := index_mut_back s1
+  let i3 ← Array.index_usize last1 i2
+  let i4 ← lift (i3 ^^^ pad10)
+  let last2 ← Array.update last1 i2 i4
+  let i5 ← rate - 1#usize
+  let i6 ← Array.index_usize last2 i5
+  let i7 ← lift (i6 ^^^ pad_final)
+  let last3 ← Array.update last2 i5 i7
+  let s2 ←
+    core.array.Array.index (core.ops.index.IndexSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) last3
+      { «end» := rate }
+  let state2 ← crypto.absorb_block state1 s2
+  let state3 ← crypto.keccak_f1600 state2
+  let squeezed := Array.repeat 200#usize 0#u8
+  let squeezed1 ← crypto.sponge_loop1 rate state3 squeezed 0#usize
+  crypto.sponge_loop2 rate out state3 squeezed1 0#usize 0#usize
+
+/-- [apeiron_word::crypto::sha3_256]:
+    Source: '../../src/crypto/keccak.rs', lines 209:0-213:1
+    Visibility: public -/
+def crypto.sha3_256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
+  let out := Array.repeat 32#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
+  let s1 ← crypto.sponge msg crypto.SHA3_256_RATE 6#u8 128#u8 s
+  ok (to_slice_mut_back s1)
+
+/-- [apeiron_word::crypto::sha3_512]:
+    Source: '../../src/crypto/keccak.rs', lines 219:0-223:1
+    Visibility: public -/
+def crypto.sha3_512 (msg : Slice Std.U8) : Result (Array Std.U8 64#usize) := do
+  let out := Array.repeat 64#usize 0#u8
+  let (s, to_slice_mut_back) ← lift (Array.to_slice_mut out)
+  let s1 ← crypto.sponge msg crypto.SHA3_512_RATE 6#u8 128#u8 s
+  ok (to_slice_mut_back s1)
+
+/-- [apeiron_word::sha256::K]
+    Source: '../../src/crypto/sha256.rs', lines 11:0-76:2 -/
+@[global_simps, irreducible]
+def sha256.K : Array Std.U32 64#usize :=
+  Array.make 64#usize [
+    1116352408#u32, 1899447441#u32, 3049323471#u32, 3921009573#u32,
+    961987163#u32, 1508970993#u32, 2453635748#u32, 2870763221#u32,
+    3624381080#u32, 310598401#u32, 607225278#u32, 1426881987#u32,
+    1925078388#u32, 2162078206#u32, 2614888103#u32, 3248222580#u32,
+    3835390401#u32, 4022224774#u32, 264347078#u32, 604807628#u32,
+    770255983#u32, 1249150122#u32, 1555081692#u32, 1996064986#u32,
+    2554220882#u32, 2821834349#u32, 2952996808#u32, 3210313671#u32,
+    3336571891#u32, 3584528711#u32, 113926993#u32, 338241895#u32,
+    666307205#u32, 773529912#u32, 1294757372#u32, 1396182291#u32,
+    1695183700#u32, 1986661051#u32, 2177026350#u32, 2456956037#u32,
+    2730485921#u32, 2820302411#u32, 3259730800#u32, 3345764771#u32,
+    3516065817#u32, 3600352804#u32, 4094571909#u32, 275423344#u32,
+    430227734#u32, 506948616#u32, 659060556#u32, 883997877#u32, 958139571#u32,
+    1322822218#u32, 1537002063#u32, 1747873779#u32, 1955562222#u32,
+    2024104815#u32, 2227730452#u32, 2361852424#u32, 2428436474#u32,
+    2756734187#u32, 3204031479#u32, 3329325298#u32
+    ]
+
+/-- [apeiron_word::sha256::H0]
+    Source: '../../src/crypto/sha256.rs', lines 80:0-89:2 -/
+@[global_simps, irreducible]
+def sha256.H0 : Array Std.U32 8#usize :=
+  Array.make 8#usize [
+    1779033703#u32, 3144134277#u32, 1013904242#u32, 2773480762#u32,
+    1359893119#u32, 2600822924#u32, 528734635#u32, 1541459225#u32
+    ]
+
+/-- [apeiron_word::sha256::compress]: loop body 0:
+    Source: '../../src/crypto/sha256.rs', lines 104:4-108:5 -/
+@[rust_loop_body]
+def sha256.compress_loop0.body
+  (block : Array Std.U8 64#usize) (w : Array Std.U32 64#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U32 64#usize) × Std.Usize) (Array Std.U32
+    64#usize))
+  := do
+  if i < 16#usize
+  then
+    let o ← 4#usize * i
+    let i1 ← Array.index_usize block o
+    let i2 ← o + 1#usize
+    let i3 ← Array.index_usize block i2
+    let i4 ← o + 2#usize
+    let i5 ← Array.index_usize block i4
+    let i6 ← o + 3#usize
+    let i7 ← Array.index_usize block i6
+    let i8 ←
+      lift (core.num.U32.from_be_bytes (Array.make 4#usize [ i1, i3, i5, i7 ]))
+    let a ← Array.update w i i8
+    let i9 ← i + 1#usize
+    ok (cont (a, i9))
+  else ok (done w)
+
+/-- [apeiron_word::sha256::compress]: loop 0:
+    Source: '../../src/crypto/sha256.rs', lines 104:4-108:5 -/
+@[rust_loop]
+def sha256.compress_loop0
+  (block : Array Std.U8 64#usize) (w : Array Std.U32 64#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U32 64#usize)
+  := do
+  loop
+    (fun (w1, i1) => sha256.compress_loop0.body block w1 i1)
+    (w, i)
+
+/-- [apeiron_word::sha256::compress]: loop body 1:
+    Source: '../../src/crypto/sha256.rs', lines 110:4-118:5 -/
+@[rust_loop_body]
+def sha256.compress_loop1.body
+  (w : Array Std.U32 64#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 64#usize) × Std.Usize) (Array Std.U32
+    64#usize))
+  := do
+  if i < 64#usize
+  then
+    let i1 ← i - 15#usize
+    let i2 ← Array.index_usize w i1
+    let i3 ← lift (core.num.U32.rotate_right i2 7#u32)
+    let i4 ← Array.index_usize w i1
+    let i5 ← lift (core.num.U32.rotate_right i4 18#u32)
+    let i6 ← lift (i3 ^^^ i5)
+    let i7 ← Array.index_usize w i1
+    let i8 ← i7 >>> 3#i32
+    let s0 ← lift (i6 ^^^ i8)
+    let i9 ← i - 2#usize
+    let i10 ← Array.index_usize w i9
+    let i11 ← lift (core.num.U32.rotate_right i10 17#u32)
+    let i12 ← Array.index_usize w i9
+    let i13 ← lift (core.num.U32.rotate_right i12 19#u32)
+    let i14 ← lift (i11 ^^^ i13)
+    let i15 ← Array.index_usize w i9
+    let i16 ← i15 >>> 10#i32
+    let s1 ← lift (i14 ^^^ i16)
+    let i17 ← i - 16#usize
+    let i18 ← Array.index_usize w i17
+    let i19 ← lift (core.num.U32.wrapping_add i18 s0)
+    let i20 ← i - 7#usize
+    let i21 ← Array.index_usize w i20
+    let i22 ← lift (core.num.U32.wrapping_add i19 i21)
+    let i23 ← lift (core.num.U32.wrapping_add i22 s1)
+    let a ← Array.update w i i23
+    let i24 ← i + 1#usize
+    ok (cont (a, i24))
+  else ok (done w)
+
+/-- [apeiron_word::sha256::compress]: loop 1:
+    Source: '../../src/crypto/sha256.rs', lines 110:4-118:5 -/
+@[rust_loop]
+def sha256.compress_loop1
+  (w : Array Std.U32 64#usize) (i : Std.Usize) :
+  Result (Array Std.U32 64#usize)
+  := do
+  loop
+    (fun (w1, i1) => sha256.compress_loop1.body w1 i1)
+    (w, i)
+
+/-- [apeiron_word::sha256::compress]: loop body 2:
+    Source: '../../src/crypto/sha256.rs', lines 130:4-151:5 -/
+@[rust_loop_body]
+def sha256.compress_loop2.body
+  (w : Array Std.U32 64#usize) (a : Std.U32) (b : Std.U32) (c : Std.U32)
+  (d : Std.U32) (e : Std.U32) (f : Std.U32) (g : Std.U32) (h : Std.U32)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 ×
+    Std.U32 × Std.U32 × Std.U32 × Std.Usize) (Std.U32 × Std.U32 × Std.U32
+    × Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32))
+  := do
+  if i < 64#usize
+  then
+    let i1 ← lift (core.num.U32.rotate_right e 6#u32)
+    let i2 ← lift (core.num.U32.rotate_right e 11#u32)
+    let i3 ← lift (i1 ^^^ i2)
+    let i4 ← lift (core.num.U32.rotate_right e 25#u32)
+    let s1 ← lift (i3 ^^^ i4)
+    let i5 ← lift (e &&& f)
+    let i6 ← lift (~~~ e)
+    let i7 ← lift (i6 &&& g)
+    let ch ← lift (i5 ^^^ i7)
+    let i8 ← lift (core.num.U32.wrapping_add h s1)
+    let i9 ← lift (core.num.U32.wrapping_add i8 ch)
+    let i10 ← Array.index_usize sha256.K i
+    let i11 ← lift (core.num.U32.wrapping_add i9 i10)
+    let i12 ← Array.index_usize w i
+    let t1 ← lift (core.num.U32.wrapping_add i11 i12)
+    let i13 ← lift (core.num.U32.rotate_right a 2#u32)
+    let i14 ← lift (core.num.U32.rotate_right a 13#u32)
+    let i15 ← lift (i13 ^^^ i14)
+    let i16 ← lift (core.num.U32.rotate_right a 22#u32)
+    let s0 ← lift (i15 ^^^ i16)
+    let i17 ← lift (a &&& b)
+    let i18 ← lift (a &&& c)
+    let i19 ← lift (i17 ^^^ i18)
+    let i20 ← lift (b &&& c)
+    let maj ← lift (i19 ^^^ i20)
+    let t2 ← lift (core.num.U32.wrapping_add s0 maj)
+    let e1 ← lift (core.num.U32.wrapping_add d t1)
+    let a1 ← lift (core.num.U32.wrapping_add t1 t2)
+    let i21 ← i + 1#usize
+    ok (cont (a1, a, b, c, e1, e, f, g, i21))
+  else ok (done (a, b, c, d, e, f, g, h))
+
+/-- [apeiron_word::sha256::compress]: loop 2:
+    Source: '../../src/crypto/sha256.rs', lines 130:4-151:5 -/
+@[rust_loop]
+def sha256.compress_loop2
+  (w : Array Std.U32 64#usize) (a : Std.U32) (b : Std.U32) (c : Std.U32)
+  (d : Std.U32) (e : Std.U32) (f : Std.U32) (g : Std.U32) (h : Std.U32)
+  (i : Std.Usize) :
+  Result (Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 × Std.U32 ×
+    Std.U32 × Std.U32)
+  := do
+  loop
+    (fun (a1, b1, c1, d1, e1, f1, g1, h1, i1) => sha256.compress_loop2.body w
+      a1 b1 c1 d1 e1 f1 g1 h1 i1)
+    (a, b, c, d, e, f, g, h, i)
+
+/-- [apeiron_word::sha256::compress]:
+    Source: '../../src/crypto/sha256.rs', lines 100:0-161:1 -/
+def sha256.compress
+  (state : Array Std.U32 8#usize) (block : Array Std.U8 64#usize) :
+  Result (Array Std.U32 8#usize)
+  := do
+  let w := Array.repeat 64#usize 0#u32
+  let w1 ← sha256.compress_loop0 block w 0#usize
+  let w2 ← sha256.compress_loop1 w1 16#usize
+  let a ← Array.index_usize state 0#usize
+  let b ← Array.index_usize state 1#usize
+  let c ← Array.index_usize state 2#usize
+  let d ← Array.index_usize state 3#usize
+  let e ← Array.index_usize state 4#usize
+  let f ← Array.index_usize state 5#usize
+  let g ← Array.index_usize state 6#usize
+  let h ← Array.index_usize state 7#usize
+  let (a1, b1, c1, d1, e1, f1, g1, h1) ←
+    sha256.compress_loop2 w2 a b c d e f g h 0#usize
+  let i ← Array.index_usize state 0#usize
+  let i1 ← lift (core.num.U32.wrapping_add i a1)
+  let state1 ← Array.update state 0#usize i1
+  let i2 ← Array.index_usize state1 1#usize
+  let i3 ← lift (core.num.U32.wrapping_add i2 b1)
+  let state2 ← Array.update state1 1#usize i3
+  let i4 ← Array.index_usize state2 2#usize
+  let i5 ← lift (core.num.U32.wrapping_add i4 c1)
+  let state3 ← Array.update state2 2#usize i5
+  let i6 ← Array.index_usize state3 3#usize
+  let i7 ← lift (core.num.U32.wrapping_add i6 d1)
+  let state4 ← Array.update state3 3#usize i7
+  let i8 ← Array.index_usize state4 4#usize
+  let i9 ← lift (core.num.U32.wrapping_add i8 e1)
+  let state5 ← Array.update state4 4#usize i9
+  let i10 ← Array.index_usize state5 5#usize
+  let i11 ← lift (core.num.U32.wrapping_add i10 f1)
+  let state6 ← Array.update state5 5#usize i11
+  let i12 ← Array.index_usize state6 6#usize
+  let i13 ← lift (core.num.U32.wrapping_add i12 g1)
+  let state7 ← Array.update state6 6#usize i13
+  let i14 ← Array.index_usize state7 7#usize
+  let i15 ← lift (core.num.U32.wrapping_add i14 h1)
+  Array.update state7 7#usize i15
+
+/-- [apeiron_word::sha256::sha256]: loop body 0:
+    Source: '../../src/crypto/sha256.rs', lines 176:4-182:5
+    Visibility: public -/
+@[rust_loop_body]
+def sha256.sha256_loop0.body
+  (msg : Slice Std.U8) (full : Std.Usize) (state : Array Std.U32 8#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 8#usize) × Std.Usize) (Array Std.U32
+    8#usize))
+  := do
+  if i < full
+  then
+    let block := Array.repeat 64#usize 0#u8
+    let o ← i * 64#usize
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
+    let i1 ← o + 64#usize
+    let s1 ←
+      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
+        Std.U8) msg { start := o, «end» := i1 }
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let block1 := to_slice_mut_back s2
+    let state1 ← sha256.compress state block1
+    let i2 ← i + 1#usize
+    ok (cont (state1, i2))
+  else ok (done state)
+
+/-- [apeiron_word::sha256::sha256]: loop 0:
+    Source: '../../src/crypto/sha256.rs', lines 176:4-182:5
+    Visibility: public -/
+@[rust_loop]
+def sha256.sha256_loop0
+  (msg : Slice Std.U8) (state : Array Std.U32 8#usize) (full : Std.Usize)
+  (i : Std.Usize) :
+  Result (Array Std.U32 8#usize)
+  := do
+  loop
+    (fun (state1, i1) => sha256.sha256_loop0.body msg full state1 i1)
+    (state, i)
+
+/-- [apeiron_word::sha256::sha256]: loop body 1:
+    Source: '../../src/crypto/sha256.rs', lines 196:4-201:5
+    Visibility: public -/
+@[rust_loop_body]
+def sha256.sha256_loop1.body
+  (tail : Array Std.U8 128#usize) (tail_len : Std.Usize)
+  (state : Array Std.U32 8#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U32 8#usize) × Std.Usize) (Array Std.U32
+    8#usize))
+  := do
+  if i < tail_len
+  then
+    let block := Array.repeat 64#usize 0#u8
+    let (s, to_slice_mut_back) ← lift (Array.to_slice_mut block)
+    let i1 ← i + 64#usize
+    let s1 ←
+      core.array.Array.index (core.ops.index.IndexSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) tail
+        { start := i, «end» := i1 }
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let block1 := to_slice_mut_back s2
+    let state1 ← sha256.compress state block1
+    ok (cont (state1, i1))
+  else ok (done state)
+
+/-- [apeiron_word::sha256::sha256]: loop 1:
+    Source: '../../src/crypto/sha256.rs', lines 196:4-201:5
+    Visibility: public -/
+@[rust_loop]
+def sha256.sha256_loop1
+  (state : Array Std.U32 8#usize) (tail : Array Std.U8 128#usize)
+  (tail_len : Std.Usize) (i : Std.Usize) :
+  Result (Array Std.U32 8#usize)
+  := do
+  loop
+    (fun (state1, i1) => sha256.sha256_loop1.body tail tail_len state1 i1)
+    (state, i)
+
+/-- [apeiron_word::sha256::sha256]: loop body 2:
+    Source: '../../src/crypto/sha256.rs', lines 205:4-208:5
+    Visibility: public -/
+@[rust_loop_body]
+def sha256.sha256_loop2.body
+  (state : Array Std.U32 8#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i < 8#usize
+  then
+    let i1 ← 4#usize * i
+    let i2 ← i1 + 4#usize
+    let (s, index_mut_back) ←
+      core.array.Array.index_mut (core.ops.index.IndexMutSlice
+        (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) out
+        { start := i1, «end» := i2 }
+    let i3 ← Array.index_usize state i
+    let a ← lift (core.num.U32.to_be_bytes i3)
+    let s1 ← lift (Array.to_slice a)
+    let s2 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s s1
+    let i4 ← i + 1#usize
+    let out1 := index_mut_back s2
+    ok (cont (out1, i4))
+  else ok (done out)
+
+/-- [apeiron_word::sha256::sha256]: loop 2:
+    Source: '../../src/crypto/sha256.rs', lines 205:4-208:5
+    Visibility: public -/
+@[rust_loop]
+def sha256.sha256_loop2
+  (state : Array Std.U32 8#usize) (out : Array Std.U8 32#usize) (i : Std.Usize)
+  :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (out1, i1) => sha256.sha256_loop2.body state out1 i1)
+    (out, i)
+
+/-- [apeiron_word::sha256::sha256]:
+    Source: '../../src/crypto/sha256.rs', lines 170:0-210:1
+    Visibility: public -/
+def sha256.sha256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
+  let i := Slice.len msg
+  let full ← i / 64#usize
+  let state ← sha256.sha256_loop0 msg sha256.H0 full 0#usize
+  let i1 ← full * 64#usize
+  let rest ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) msg
+      { start := i1 }
+  let tail := Array.repeat 128#usize 0#u8
+  let i2 := Slice.len rest
+  let (s, index_mut_back) ←
+    core.array.Array.index_mut (core.ops.index.IndexMutSlice
+      (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)) tail
+      { «end» := i2 }
+  let s1 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s rest
+  let i3 := Slice.len rest
+  let tail1 := index_mut_back s1
+  let tail2 ← Array.update tail1 i3 128#u8
+  let i4 := Slice.len rest
+  let tail_len ← if i4 < 56#usize
+                   then ok 64#usize
+                   else ok 128#usize
+  let i5 := Slice.len msg
+  let i6 ← lift (UScalar.cast .U64 i5)
+  let bit_len ← lift (core.num.U64.wrapping_mul i6 8#u64)
+  let i7 ← tail_len - 8#usize
+  let (s2, index_mut_back1) ←
+    core.array.Array.index_mut (core.ops.index.IndexMutSlice
+      (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) tail2
+      { start := i7, «end» := tail_len }
+  let a ← lift (core.num.U64.to_be_bytes bit_len)
+  let s3 ← lift (Array.to_slice a)
+  let s4 ← core.slice.Slice.copy_from_slice core.marker.CopyU8 s2 s3
+  let tail3 := index_mut_back1 s4
+  let state1 ← sha256.sha256_loop1 state tail3 tail_len 0#usize
+  let out := Array.repeat 32#usize 0#u8
+  sha256.sha256_loop2 state1 out 0#usize
+
+/-- [apeiron_word::sha256::sha256d]:
+    Source: '../../src/crypto/sha256.rs', lines 221:0-223:1
+    Visibility: public -/
+def sha256.sha256d (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
+  let a ← sha256.sha256 msg
+  let s ← lift (Array.to_slice a)
+  sha256.sha256 s
+
+/-- [apeiron_word::exchange::Exchange]
+    Source: '../../src/exchange.rs', lines 39:0-46:1
+    Visibility: public -/
+structure exchange.Exchange (R : Type) where
+  impulse : cell.Cell R
+  carrier_after : cell.Cell R
+  body_after : cell.Cell R
+
+/-- [apeiron_word::exchange::exchange_impulse]:
+    Source: '../../src/exchange.rs', lines 57:0-59:1
+    Visibility: public -/
+def exchange.exchange_impulse
+  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
+  (q : cell.Cell R) :
+  Result (cell.Cell R)
+  := do
+  let t ← scalarRingInst.sub p.a q.a
+  let t1 ← scalarRingInst.sub p.b q.b
+  cell.Cell.new scalarRingInst t t1
+
+/-- [apeiron_word::exchange::elastic_exchange]:
+    Source: '../../src/exchange.rs', lines 70:0-77:1
+    Visibility: public -/
+def exchange.elastic_exchange
+  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
+  (q : cell.Cell R) :
+  Result (exchange.Exchange R)
+  := do
+  let impulse ← exchange.exchange_impulse scalarRingInst p q
+  let t ← scalarRingInst.sub p.a impulse.a
+  let t1 ← scalarRingInst.sub p.b impulse.b
+  let c ← cell.Cell.new scalarRingInst t t1
+  let t2 ← scalarRingInst.add q.a impulse.a
+  let t3 ← scalarRingInst.add q.b impulse.b
+  let c1 ← cell.Cell.new scalarRingInst t2 t3
+  ok { impulse, carrier_after := c, body_after := c1 }
+
+/-- [apeiron_word::exchange::accept_derived_impulse]:
+    Source: '../../src/exchange.rs', lines 91:0-101:1
+    Visibility: public -/
+def exchange.accept_derived_impulse
+  {R : Type} (scalarRingInst : scalar.Ring R) (p : cell.Cell R)
+  (q : cell.Cell R) (claimed : cell.Cell R) :
+  Result (Option (exchange.Exchange R))
+  := do
+  let c ← exchange.exchange_impulse scalarRingInst p q
+  let b ←
+    cell.Cell.Insts.CoreCmpPartialEqCell.eq scalarRingInst.corecmpPartialEqInst
+      claimed c
+  if b
+  then let e ← exchange.elastic_exchange scalarRingInst p q
+       ok (some e)
+  else ok none
 
 /-- [apeiron_word::coord::address::H3_40]
     Source: '../../src/map/coord/address.rs', lines 25:0-27:1
@@ -120470,139 +120744,6 @@ def table.Table.build_at
       else ok (core.result.Result.Err table.StorageError.SizeOverflow)
     else ok (core.result.Result.Err table.StorageError.SizeOverflow)
 
-/-- [apeiron_word::register::RegisterError]
-    Source: '../../nous/src/numeric/register.rs', lines 13:0-20:1
-    Visibility: public -/
-@[discriminant isize]
-inductive register.RegisterError where
-| LengthMismatch : register.RegisterError
-| NotPowerOfTwo : register.RegisterError
-| Overflow : register.RegisterError
-
-/-- [apeiron_word::register::stage_block]: loop body 0:
-    Source: '../../nous/src/numeric/register.rs', lines 83:4-95:5 -/
-@[rust_loop_body]
-def register.stage_block_loop.body
-  (base : Std.Usize) (span : Std.Usize) (w : cell.Cell Std.I64)
-  (sigma : cell.Sigma) (x : Slice Std.I64) (lane : Std.Usize)
-  (err : Option register.RegisterError) :
-  Result (ControlFlow ((Slice Std.I64) × Std.Usize × (Option
-    register.RegisterError)) ((Option register.RegisterError) × (Slice
-    Std.I64)))
-  := do
-  if lane < span
-  then
-    let b := core.option.Option.is_none err
-    if b
-    then
-      let lo ← base + lane
-      let hi ← lo + span
-      let i ← Slice.index_usize x lo
-      let i1 ← Slice.index_usize x hi
-      let o ← cell.CellI64.checked_mul w sigma { a := i, b := i1 }
-      match o with
-      | none =>
-        let lane1 ← lane + 1#usize
-        ok (cont (x, lane1, some register.RegisterError.Overflow))
-      | some out =>
-        let x1 ← Slice.update x lo out.a
-        let s ← Slice.update x1 hi out.b
-        let lane1 ← lane + 1#usize
-        ok (cont (s, lane1, err))
-    else ok (done (err, x))
-  else ok (done (err, x))
-
-/-- [apeiron_word::register::stage_block]: loop 0:
-    Source: '../../nous/src/numeric/register.rs', lines 83:4-95:5 -/
-@[rust_loop]
-def register.stage_block_loop
-  (x : Slice Std.I64) (base : Std.Usize) (span : Std.Usize)
-  (w : cell.Cell Std.I64) (sigma : cell.Sigma) (lane : Std.Usize)
-  (err : Option register.RegisterError) :
-  Result ((Option register.RegisterError) × (Slice Std.I64))
-  := do
-  loop
-    (fun (x1, lane1, err1) => register.stage_block_loop.body base span w sigma
-      x1 lane1 err1)
-    (x, lane, err)
-
-/-- [apeiron_word::register::stage_block]:
-    Source: '../../nous/src/numeric/register.rs', lines 74:0-97:1 -/
-@[reducible]
-def register.stage_block
-  (x : Slice Std.I64) (base : Std.Usize) (span : Std.Usize)
-  (w : cell.Cell Std.I64) (sigma : cell.Sigma) :
-  Result ((Option register.RegisterError) × (Slice Std.I64))
-  := do
-  register.stage_block_loop x base span w sigma 0#usize none
-
-/-- [apeiron_word::register::stage_mul]: loop body 0:
-    Source: '../../nous/src/numeric/register.rs', lines 60:4-63:5
-    Visibility: public -/
-@[rust_loop_body]
-def register.stage_mul_loop.body
-  (span : Std.Usize) (w : cell.Cell Std.I64) (sigma : cell.Sigma)
-  (block : Std.Usize) (x : Slice Std.I64) (base : Std.Usize)
-  (err : Option register.RegisterError) :
-  Result (ControlFlow ((Slice Std.I64) × Std.Usize × (Option
-    register.RegisterError)) ((Slice Std.I64) × (Option
-    register.RegisterError)))
-  := do
-  let i := Slice.len x
-  if base < i
-  then
-    let b := core.option.Option.is_none err
-    if b
-    then
-      let (err1, x1) ← register.stage_block x base span w sigma
-      let base1 ← base + block
-      ok (cont (x1, base1, err1))
-    else ok (done (x, err))
-  else ok (done (x, err))
-
-/-- [apeiron_word::register::stage_mul]: loop 0:
-    Source: '../../nous/src/numeric/register.rs', lines 60:4-63:5
-    Visibility: public -/
-@[rust_loop]
-def register.stage_mul_loop
-  (x : Slice Std.I64) (span : Std.Usize) (w : cell.Cell Std.I64)
-  (sigma : cell.Sigma) (block : Std.Usize) (base : Std.Usize)
-  (err : Option register.RegisterError) :
-  Result ((Slice Std.I64) × (Option register.RegisterError))
-  := do
-  loop
-    (fun (x1, base1, err1) => register.stage_mul_loop.body span w sigma block
-      x1 base1 err1)
-    (x, base, err)
-
-/-- [apeiron_word::register::stage_mul]:
-    Source: '../../nous/src/numeric/register.rs', lines 44:0-68:1
-    Visibility: public -/
-def register.stage_mul
-  (x : Slice Std.I64) (span : Std.Usize) (w : cell.Cell Std.I64)
-  (sigma : cell.Sigma) :
-  Result ((core.result.Result Unit register.RegisterError) × (Slice Std.I64))
-  := do
-  let b ← core.num.Usize.is_power_of_two span
-  if b
-  then
-    let i ← 1#usize <<< 16#i32
-    if span >= i
-    then ok (core.result.Result.Err register.RegisterError.NotPowerOfTwo, x)
-    else
-      let block ← 2#usize * span
-      let i1 := Slice.len x
-      let i2 ← i1 % block
-      if i2 != 0#usize
-      then ok (core.result.Result.Err register.RegisterError.LengthMismatch, x)
-      else
-        let (x1, err) ←
-          register.stage_mul_loop x span w sigma block 0#usize none
-        match err with
-        | none => ok (core.result.Result.Ok (), x1)
-        | some e => ok (core.result.Result.Err e, x1)
-  else ok (core.result.Result.Err register.RegisterError.NotPowerOfTwo, x)
-
 /-- [apeiron_word::policy::decide::Op]
     Source: '../../src/policy/decide.rs', lines 18:0-29:1
     Visibility: public -/
@@ -120995,147 +121136,6 @@ def policy.decide.decide
       if granted = want
       then ok (policy.decide.Verdict.Allow granted «by»)
       else ok (policy.decide.Verdict.Attenuate granted «by»)
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::from_i64]:
-    Source: '../../src/scalar.rs', lines 105:4-107:5
-    Visibility: public -/
-def I64.Insts.Apeiron_wordScalarRing.from_i64
-  (v : Std.I64) : Result Std.I64 := do
-  ok v
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::mul]:
-    Source: '../../src/scalar.rs', lines 102:4-104:5
-    Visibility: public -/
-def I64.Insts.Apeiron_wordScalarRing.mul
-  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
-  ok (core.num.I64.wrapping_mul self other)
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::sub]:
-    Source: '../../src/scalar.rs', lines 99:4-101:5
-    Visibility: public -/
-def I64.Insts.Apeiron_wordScalarRing.sub
-  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
-  ok (core.num.I64.wrapping_sub self other)
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::add]:
-    Source: '../../src/scalar.rs', lines 96:4-98:5
-    Visibility: public -/
-def I64.Insts.Apeiron_wordScalarRing.add
-  (self : Std.I64) (other : Std.I64) : Result Std.I64 := do
-  ok (core.num.I64.wrapping_add self other)
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::ONE]
-    Source: '../../src/scalar.rs', lines 94:4-94:24
-    Visibility: public -/
-@[global_simps, irreducible]
-def I64.Insts.Apeiron_wordScalarRing.ONE : Std.I64 := 1#i64
-
-/-- [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}::ZERO]
-    Source: '../../src/scalar.rs', lines 93:4-93:25
-    Visibility: public -/
-@[global_simps, irreducible]
-def I64.Insts.Apeiron_wordScalarRing.ZERO : Std.I64 := 0#i64
-
-/-- Trait implementation: [apeiron_word::scalar::{impl apeiron_word::scalar::Ring for i64}]
-    Source: '../../src/scalar.rs', lines 92:0-108:1 -/
-@[reducible]
-def I64.Insts.Apeiron_wordScalarRing : scalar.Ring Std.I64 := {
-  ZERO := ok I64.Insts.Apeiron_wordScalarRing.ZERO
-  ONE := ok I64.Insts.Apeiron_wordScalarRing.ONE
-  coremarkerCopyInst := core.marker.CopyI64
-  corecmpPartialEqInst := core.cmp.PartialEqI64
-  add := I64.Insts.Apeiron_wordScalarRing.add
-  sub := I64.Insts.Apeiron_wordScalarRing.sub
-  mul := I64.Insts.Apeiron_wordScalarRing.mul
-  from_i64 := I64.Insts.Apeiron_wordScalarRing.from_i64
-}
-
-/-- [apeiron_word::stream::Parabolic]
-    Source: '../../nous/src/stream.rs', lines 55:0-60:1
-    Visibility: public -/
-structure stream.Parabolic where
-  num : cell.Cell Std.I64
-  den : cell.Cell Std.I64
-
-/-- [apeiron_word::stream::{apeiron_word::stream::Parabolic}::push]:
-    Source: '../../nous/src/stream.rs', lines 81:4-90:5
-    Visibility: public -/
-def stream.Parabolic.push
-  (self : stream.Parabolic) (k : Std.I64) (v : Std.I64) :
-  Result ((Option Unit) × stream.Parabolic)
-  := do
-  let o ← lift (I64.checked_mul k v)
-  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let o1 ← lift (I64.checked_add self.num.a val)
-    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val1 =>
-      let o2 ← lift (I64.checked_add self.num.b v)
-      let cf2 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val2 =>
-        let o3 ← lift (I64.checked_add self.den.a k)
-        let cf3 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o3
-        match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val3 =>
-          let o4 ← lift (I64.checked_add self.den.b 1#i64)
-          let cf4 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o4
-          match cf4 with
-          | core.ops.control_flow.ControlFlow.Continue val4 =>
-            let c ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing val1 val2
-            let c1 ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing val3 val4
-            ok (some (), { num := c, den := c1 })
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let o5 ←
-              core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-                Unit residual
-            ok (o5, self)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let o4 ←
-            core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-              Unit residual
-          ok (o4, self)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let o3 ←
-          core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-            Unit residual
-        ok (o3, self)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let o2 ←
-        core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-          Unit residual
-      ok (o2, self)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let o1 ←
-      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-        Unit residual
-    ok (o1, self)
-
-/-- [apeiron_word::stream::{apeiron_word::stream::Parabolic}::read]:
-    Source: '../../nous/src/stream.rs', lines 102:4-107:5
-    Visibility: public -/
-def stream.Parabolic.read
-  (self : stream.Parabolic) (q : Std.I64) :
-  Result (Option (Std.I64 × Std.I64))
-  := do
-  let query ← cell.Cell.new I64.Insts.Apeiron_wordScalarRing 1#i64 q
-  let o ← cell.CellI64.checked_mul query cell.Sigma.Parabolic self.num
-  let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let o1 ← cell.CellI64.checked_mul query cell.Sigma.Parabolic self.den
-    let cf1 ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val1 =>
-      ok (some (val.b, val1.b))
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-        (Std.I64 × Std.I64) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionInfallible.from_residual
-      (Std.I64 × Std.I64) residual
 
 /-- [apeiron_word::coord_port::word_coord_with]:
     Source: 'coord_port.rs', lines 46:0-48:1
@@ -123005,7 +123005,7 @@ def learn_port.word_head_head_chunked
   learn_port.head.head_chunked hidden w_head z_t dims chunk objective
 
 /-- [apeiron_word::word_mul]:
-    Source: 'lib.rs', lines 192:0-194:1
+    Source: 'lib.rs', lines 200:0-202:1
     Visibility: public -/
 def word_mul
   (a : cell.Cell Std.I64) (sigma : cell.Sigma) (b : cell.Cell Std.I64) :
@@ -123014,14 +123014,14 @@ def word_mul
   cell.Cell.mul I64.Insts.Apeiron_wordScalarRing a sigma b
 
 /-- [apeiron_word::word_norm]:
-    Source: 'lib.rs', lines 197:0-199:1
+    Source: 'lib.rs', lines 205:0-207:1
     Visibility: public -/
 def word_norm
   (a : cell.Cell Std.I64) (sigma : cell.Sigma) : Result Std.I64 := do
   cell.Cell.norm_form I64.Insts.Apeiron_wordScalarRing a sigma
 
 /-- [apeiron_word::word_point_density]:
-    Source: 'lib.rs', lines 206:0-208:1
+    Source: 'lib.rs', lines 214:0-216:1
     Visibility: public -/
 def word_point_density
   (sigma : cell.Sigma) (amplitude : Std.I64) (direction : cell.Cell Std.I64) :
@@ -123031,7 +123031,7 @@ def word_point_density
     direction
 
 /-- [apeiron_word::word_point_flux]:
-    Source: 'lib.rs', lines 211:0-219:1
+    Source: 'lib.rs', lines 219:0-227:1
     Visibility: public -/
 def word_point_flux
   (sigma : cell.Sigma) (amplitude : Std.I64) (direction : cell.Cell Std.I64)
@@ -123042,7 +123042,7 @@ def word_point_flux
     previous next
 
 /-- [apeiron_word::word_conservative_density_step]:
-    Source: 'lib.rs', lines 223:0-230:1
+    Source: 'lib.rs', lines 231:0-238:1
     Visibility: public -/
 def word_conservative_density_step
   (density : Std.I64) (incoming : Std.I64) (outgoing : Std.I64)
@@ -123052,14 +123052,14 @@ def word_conservative_density_step
   carrier.conservative_density_step density incoming outgoing source
 
 /-- [apeiron_word::word_diffusive_flux_half]:
-    Source: 'lib.rs', lines 233:0-235:1
+    Source: 'lib.rs', lines 241:0-243:1
     Visibility: public -/
 def word_diffusive_flux_half
   (left : Std.I64) (right : Std.I64) : Result (Option Std.I64) := do
   carrier.diffusive_flux_half left right
 
 /-- [apeiron_word::word_diffusive_line3_step]:
-    Source: 'lib.rs', lines 239:0-244:1
+    Source: 'lib.rs', lines 247:0-252:1
     Visibility: public -/
 def word_diffusive_line3_step
   (old : carrier.DensityLine3) (source : carrier.DensityLine3) :
@@ -123068,7 +123068,7 @@ def word_diffusive_line3_step
   carrier.diffusive_line3_step old source
 
 /-- [apeiron_word::word_exchange_impulse]:
-    Source: 'lib.rs', lines 247:0-249:1
+    Source: 'lib.rs', lines 255:0-257:1
     Visibility: public -/
 def word_exchange_impulse
   (p : cell.Cell Std.I64) (q : cell.Cell Std.I64) :
@@ -123077,7 +123077,7 @@ def word_exchange_impulse
   exchange.exchange_impulse I64.Insts.Apeiron_wordScalarRing p q
 
 /-- [apeiron_word::word_elastic_exchange]:
-    Source: 'lib.rs', lines 252:0-254:1
+    Source: 'lib.rs', lines 260:0-262:1
     Visibility: public -/
 def word_elastic_exchange
   (p : cell.Cell Std.I64) (q : cell.Cell Std.I64) :
@@ -123086,7 +123086,7 @@ def word_elastic_exchange
   exchange.elastic_exchange I64.Insts.Apeiron_wordScalarRing p q
 
 /-- [apeiron_word::word_accept_derived_impulse]:
-    Source: 'lib.rs', lines 261:0-267:1
+    Source: 'lib.rs', lines 269:0-275:1
     Visibility: public -/
 def word_accept_derived_impulse
   (p : cell.Cell Std.I64) (q : cell.Cell Std.I64) (claimed : cell.Cell Std.I64)
@@ -123096,7 +123096,7 @@ def word_accept_derived_impulse
   exchange.accept_derived_impulse I64.Insts.Apeiron_wordScalarRing p q claimed
 
 /-- [apeiron_word::word_i64_codec_encode]:
-    Source: 'lib.rs', lines 308:0-314:1
+    Source: 'lib.rs', lines 316:0-322:1
     Visibility: public -/
 def word_i64_codec_encode
   (sigma : cell.Sigma) (key : Std.I64) : Result Std.U64 := do
@@ -123106,7 +123106,7 @@ def word_i64_codec_encode
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma sigma key address
 
 /-- [apeiron_word::word_i64_codec_decode]:
-    Source: 'lib.rs', lines 317:0-321:1
+    Source: 'lib.rs', lines 325:0-329:1
     Visibility: public -/
 def word_i64_codec_decode
   (sigma : cell.Sigma) (identity : Std.U64) : Result Std.I64 := do
@@ -123114,7 +123114,7 @@ def word_i64_codec_decode
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma sigma identity
 
 /-- [apeiron_word::word_regen_hold]:
-    Source: 'lib.rs', lines 324:0-334:1
+    Source: 'lib.rs', lines 332:0-342:1
     Visibility: public -/
 def word_regen_hold
   (sigma : cell.Sigma) (key : Std.I64) :
@@ -123129,7 +123129,7 @@ def word_regen_hold
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma) sigma key address
 
 /-- [apeiron_word::word_regen_matches]:
-    Source: 'lib.rs', lines 337:0-348:1
+    Source: 'lib.rs', lines 345:0-356:1
     Visibility: public -/
 def word_regen_matches
   (sigma : cell.Sigma) (held : table.keyrep.Regen table.keyrep.I64WordCodec)
@@ -123145,7 +123145,7 @@ def word_regen_matches
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma) sigma held key address
 
 /-- [apeiron_word::word_regen_key_owned]:
-    Source: 'lib.rs', lines 351:0-359:1
+    Source: 'lib.rs', lines 359:0-367:1
     Visibility: public -/
 def word_regen_key_owned
   (sigma : cell.Sigma) (held : table.keyrep.Regen table.keyrep.I64WordCodec) :
@@ -123158,7 +123158,7 @@ def word_regen_key_owned
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma) sigma held
 
 /-- [apeiron_word::word_regen_address_held]:
-    Source: 'lib.rs', lines 362:0-371:1
+    Source: 'lib.rs', lines 370:0-379:1
     Visibility: public -/
 def word_regen_address_held
   (sigma : cell.Sigma) (held : table.keyrep.Regen table.keyrep.I64WordCodec) :
@@ -123171,7 +123171,7 @@ def word_regen_address_held
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma) () sigma held
 
 /-- [apeiron_word::word_stored_table_get_at]:
-    Source: 'lib.rs', lines 384:0-386:1
+    Source: 'lib.rs', lines 392:0-394:1
     Visibility: public -/
 def word_stored_table_get_at
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123185,7 +123185,7 @@ def word_stored_table_get_at
     state sigma key
 
 /-- [apeiron_word::word_stored_table_build_at]:
-    Source: 'lib.rs', lines 400:0-405:1
+    Source: 'lib.rs', lines 408:0-413:1
     Visibility: public -/
 def word_stored_table_build_at
   (default : Std.I64) (kvs : Slice ((cell.Sigma × Std.I64) × Std.I64)) :
@@ -123200,7 +123200,7 @@ def word_stored_table_build_at
     table.WordMerge.Insts.Apeiron_wordTableMergeI64 () default kvs ()
 
 /-- [apeiron_word::word_regen_table_get_at]:
-    Source: 'lib.rs', lines 417:0-419:1
+    Source: 'lib.rs', lines 425:0-427:1
     Visibility: public -/
 def word_regen_table_get_at
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123215,7 +123215,7 @@ def word_regen_table_get_at
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma)) state sigma key
 
 /-- [apeiron_word::word_regen_table_build_at]:
-    Source: 'lib.rs', lines 434:0-439:1
+    Source: 'lib.rs', lines 442:0-447:1
     Visibility: public -/
 def word_regen_table_build_at
   (default : Std.I64) (kvs : Slice ((cell.Sigma × Std.I64) × Std.I64)) :
@@ -123233,7 +123233,7 @@ def word_regen_table_build_at
     table.WordMerge.Insts.Apeiron_wordTableMergeI64 () default kvs ()
 
 /-- [apeiron_word::word_stored_prepared_shard_get]:
-    Source: 'lib.rs', lines 442:0-448:1
+    Source: 'lib.rs', lines 450:0-456:1
     Visibility: public -/
 def word_stored_prepared_shard_get
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123248,7 +123248,7 @@ def word_stored_prepared_shard_get
     state sigma key
 
 /-- [apeiron_word::word_stored_prepared_shard_apply]:
-    Source: 'lib.rs', lines 452:0-460:1
+    Source: 'lib.rs', lines 460:0-468:1
     Visibility: public -/
 def word_stored_prepared_shard_apply
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123266,7 +123266,7 @@ def word_stored_prepared_shard_apply
   ok (state1, result)
 
 /-- [apeiron_word::word_regen_prepared_shard_get]:
-    Source: 'lib.rs', lines 463:0-465:1
+    Source: 'lib.rs', lines 471:0-473:1
     Visibility: public -/
 def word_regen_prepared_shard_get
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123282,7 +123282,7 @@ def word_regen_prepared_shard_get
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma)) state sigma key
 
 /-- [apeiron_word::word_regen_prepared_shard_apply]:
-    Source: 'lib.rs', lines 469:0-477:1
+    Source: 'lib.rs', lines 477:0-485:1
     Visibility: public -/
 def word_regen_prepared_shard_apply
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123304,7 +123304,7 @@ def word_regen_prepared_shard_apply
   ok (state1, result)
 
 /-- [apeiron_word::word_stored_apply_get]:
-    Source: 'lib.rs', lines 485:0-487:1
+    Source: 'lib.rs', lines 493:0-495:1
     Visibility: public -/
 def word_stored_apply_get
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123318,7 +123318,7 @@ def word_stored_apply_get
     state decision
 
 /-- [apeiron_word::word_stored_apply_insert]:
-    Source: 'lib.rs', lines 494:0-506:1
+    Source: 'lib.rs', lines 502:0-514:1
     Visibility: public -/
 def word_stored_apply_insert
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123341,7 +123341,7 @@ def word_stored_apply_insert
     ok (state1, some (key1, value1))
 
 /-- [apeiron_word::word_regen_apply_get]:
-    Source: 'lib.rs', lines 509:0-511:1
+    Source: 'lib.rs', lines 517:0-519:1
     Visibility: public -/
 def word_regen_apply_get
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123356,7 +123356,7 @@ def word_regen_apply_get
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma)) state decision
 
 /-- [apeiron_word::word_regen_apply_insert]:
-    Source: 'lib.rs', lines 514:0-526:1
+    Source: 'lib.rs', lines 522:0-534:1
     Visibility: public -/
 def word_regen_apply_insert
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123382,7 +123382,7 @@ def word_regen_apply_insert
     ok (state1, some (key1, value1))
 
 /-- [apeiron_word::word_schedule_is_complete]:
-    Source: 'lib.rs', lines 529:0-534:1
+    Source: 'lib.rs', lines 537:0-542:1
     Visibility: public -/
 def word_schedule_is_complete
   (loads : Array Std.Usize 256#usize) (workers : Std.Usize) : Result Bool := do
@@ -123390,37 +123390,37 @@ def word_schedule_is_complete
   table.partition.Schedule.is_complete s
 
 /-- [apeiron_word::word_coord_finish]:
-    Source: 'lib.rs', lines 539:0-541:1
+    Source: 'lib.rs', lines 547:0-549:1
     Visibility: public -/
 def word_coord_finish (h : Std.U64) : Result Std.U64 := do
   coord.finish h
 
 /-- [apeiron_word::word_coord_spread]:
-    Source: 'lib.rs', lines 547:0-549:1
+    Source: 'lib.rs', lines 555:0-557:1
     Visibility: public -/
 def word_coord_spread (x : Std.U64) : Result coord.Addr := do
   coord.spread x
 
 /-- [apeiron_word::word_coord_unspread]:
-    Source: 'lib.rs', lines 552:0-554:1
+    Source: 'lib.rs', lines 560:0-562:1
     Visibility: public -/
 def word_coord_unspread (id : Std.U64) : Result Std.U64 := do
   coord.unspread id
 
 /-- [apeiron_word::word_coord_id]:
-    Source: 'lib.rs', lines 560:0-562:1
+    Source: 'lib.rs', lines 568:0-570:1
     Visibility: public -/
 def word_coord_id (address : coord.Addr) : Result Std.U64 := do
   ok address.id
 
 /-- [apeiron_word::word_coord_place]:
-    Source: 'lib.rs', lines 568:0-570:1
+    Source: 'lib.rs', lines 576:0-578:1
     Visibility: public -/
 def word_coord_place (address : coord.Addr) : Result Std.U64 := do
   ok address.place
 
 /-- [apeiron_word::word_stored_relocate_entry]:
-    Source: 'lib.rs', lines 578:0-589:1
+    Source: 'lib.rs', lines 586:0-597:1
     Visibility: public -/
 def word_stored_relocate_entry
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123439,7 +123439,7 @@ def word_stored_relocate_entry
     state plan reserved entry_at
 
 /-- [apeiron_word::word_regen_relocate_entry]:
-    Source: 'lib.rs', lines 595:0-606:1
+    Source: 'lib.rs', lines 603:0-614:1
     Visibility: public -/
 def word_regen_relocate_entry
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123460,7 +123460,7 @@ def word_regen_relocate_entry
     entry_at
 
 /-- [apeiron_word::word_stored_relocate_all]:
-    Source: 'lib.rs', lines 614:0-624:1
+    Source: 'lib.rs', lines 622:0-632:1
     Visibility: public -/
 def word_stored_relocate_all
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123478,7 +123478,7 @@ def word_stored_relocate_all
     state plan reserved
 
 /-- [apeiron_word::word_regen_relocate_all]:
-    Source: 'lib.rs', lines 629:0-639:1
+    Source: 'lib.rs', lines 637:0-647:1
     Visibility: public -/
 def word_regen_relocate_all
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123498,7 +123498,7 @@ def word_regen_relocate_all
     table.WordHome.Insts.Apeiron_wordTableHomeI64Sigma)) state plan reserved
 
 /-- [apeiron_word::word_stored_apply_pending_and_commit]:
-    Source: 'lib.rs', lines 648:0-667:1
+    Source: 'lib.rs', lines 656:0-675:1
     Visibility: public -/
 def word_stored_apply_pending_and_commit
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Stored
@@ -123518,7 +123518,7 @@ def word_stored_apply_pending_and_commit
     sigma value held address
 
 /-- [apeiron_word::word_regen_apply_pending_and_commit]:
-    Source: 'lib.rs', lines 673:0-692:1
+    Source: 'lib.rs', lines 681:0-700:1
     Visibility: public -/
 def word_regen_apply_pending_and_commit
   (state : table.Table Std.I64 Std.I64 table.WordHome (table.keyrep.Regen
@@ -123542,7 +123542,7 @@ def word_regen_apply_pending_and_commit
     sigma value held address
 
 /-- [apeiron_word::word_stored_publish_prepared]:
-    Source: 'lib.rs', lines 700:0-707:1
+    Source: 'lib.rs', lines 708:0-715:1
     Visibility: public -/
 def word_stored_publish_prepared
   (result : core.result.Result (table.RebuildPlan × (table.RebuildReserved
@@ -123553,7 +123553,7 @@ def word_stored_publish_prepared
   table.resources.publish_prepared result
 
 /-- [apeiron_word::word_regen_publish_prepared]:
-    Source: 'lib.rs', lines 713:0-720:1
+    Source: 'lib.rs', lines 721:0-728:1
     Visibility: public -/
 def word_regen_publish_prepared
   (result : core.result.Result (table.RebuildPlan × (table.RebuildReserved
@@ -123566,7 +123566,7 @@ def word_regen_publish_prepared
   table.resources.publish_prepared result
 
 /-- [apeiron_word::word_capacity_bound_holds]:
-    Source: 'lib.rs', lines 725:0-727:1
+    Source: 'lib.rs', lines 733:0-735:1
     Visibility: public -/
 def word_capacity_bound_holds
   (required_len : Std.Usize) (observed_capacity : Std.Usize) :
@@ -123575,40 +123575,40 @@ def word_capacity_bound_holds
   table.resources.capacity_bound_holds required_len observed_capacity
 
 /-- [apeiron_word::word_fixed_exp]:
-    Source: 'lib.rs', lines 734:0-736:1
+    Source: 'lib.rs', lines 742:0-744:1
     Visibility: public -/
 def word_fixed_exp
   (x : Std.I64) : Result (core.result.Result Std.I64 fixed_exp.ExpError) := do
   fixed_exp.fixed_exp x
 
 /-- [apeiron_word::word_act_scale]:
-    Source: 'lib.rs', lines 741:0-743:1
+    Source: 'lib.rs', lines 749:0-751:1
     Visibility: public -/
 def word_act_scale (absmax : Std.U64) : Result (Option Std.U64) := do
   pow2.act_scale absmax
 
 /-- [apeiron_word::word_f16_split]:
-    Source: 'lib.rs', lines 748:0-750:1
+    Source: 'lib.rs', lines 756:0-758:1
     Visibility: public -/
 def word_f16_split (h : Std.U16) : Result (Option (Std.I32 × Std.U32)) := do
   pow2.f16_split h
 
 /-- [apeiron_word::word_pow2_finish]:
-    Source: 'lib.rs', lines 755:0-757:1
+    Source: 'lib.rs', lines 763:0-765:1
     Visibility: public -/
 def word_pow2_finish
   (acc : Std.I64) (s : Std.U32) : Result (Option Std.I64) := do
   pow2.finish acc s
 
 /-- [apeiron_word::word_silu_fixed]:
-    Source: 'lib.rs', lines 764:0-766:1
+    Source: 'lib.rs', lines 772:0-774:1
     Visibility: public -/
 def word_silu_fixed
   (v : Std.I64) : Result (core.result.Result Std.I64 silu.SiluError) := do
   silu.silu_fixed v
 
 /-- [apeiron_word::word_rms_norm_fixed]:
-    Source: 'lib.rs', lines 774:0-779:1
+    Source: 'lib.rs', lines 782:0-787:1
     Visibility: public -/
 def word_rms_norm_fixed
   (row : Slice Std.I64) (eps_fixed : Std.I64) :
@@ -123617,7 +123617,7 @@ def word_rms_norm_fixed
   norm.rms_norm_fixed row eps_fixed
 
 /-- [apeiron_word::word_rope_rotate_fixed]:
-    Source: 'lib.rs', lines 786:0-793:1
+    Source: 'lib.rs', lines 794:0-801:1
     Visibility: public -/
 def word_rope_rotate_fixed
   (q : Slice Std.I64) (k : Slice Std.I64) (pos : Std.U32)
@@ -123628,7 +123628,7 @@ def word_rope_rotate_fixed
   rope.rope_rotate_fixed q k pos table
 
 /-- [apeiron_word::word_fixed_rsqrt]:
-    Source: 'lib.rs', lines 797:0-799:1
+    Source: 'lib.rs', lines 805:0-807:1
     Visibility: public -/
 def word_fixed_rsqrt
   (x : Std.I64) :
@@ -123637,7 +123637,7 @@ def word_fixed_rsqrt
   fixed_rsqrt.fixed_rsqrt x
 
 /-- [apeiron_word::word_fixed_sin_cos]:
-    Source: 'lib.rs', lines 803:0-805:1
+    Source: 'lib.rs', lines 811:0-813:1
     Visibility: public -/
 def word_fixed_sin_cos
   (x : Std.I64) :
@@ -123646,7 +123646,7 @@ def word_fixed_sin_cos
   fixed_trig.fixed_sin_cos x
 
 /-- [apeiron_word::word_gguf_parse_header]:
-    Source: 'lib.rs', lines 811:0-813:1
+    Source: 'lib.rs', lines 819:0-821:1
     Visibility: public -/
 def word_gguf_parse_header
   (buf : Slice Std.U8) :
@@ -123657,7 +123657,7 @@ def word_gguf_parse_header
   gguf.parse_header buf i1
 
 /-- [apeiron_word::word_q4_k_codes]:
-    Source: 'lib.rs', lines 819:0-821:1
+    Source: 'lib.rs', lines 827:0-829:1
     Visibility: public -/
 def word_q4_k_codes
   (blk : Slice Std.U8) :
@@ -123666,7 +123666,7 @@ def word_q4_k_codes
   quant.q4_k_codes blk
 
 /-- [apeiron_word::word_q6_k_codes]:
-    Source: 'lib.rs', lines 837:0-839:1
+    Source: 'lib.rs', lines 845:0-847:1
     Visibility: public -/
 def word_q6_k_codes
   (blk : Slice Std.U8) :
@@ -123675,7 +123675,7 @@ def word_q6_k_codes
   quant.q6_k_codes blk
 
 /-- [apeiron_word::word_packing_decode_block]:
-    Source: 'lib.rs', lines 856:0-861:1
+    Source: 'lib.rs', lines 864:0-869:1
     Visibility: public -/
 def word_packing_decode_block
   (p : packing.Packing) (raw : Slice Std.U8) :
@@ -123684,7 +123684,7 @@ def word_packing_decode_block
   packing.Packing.decode_block p raw
 
 /-- [apeiron_word::word_route_topk]:
-    Source: 'lib.rs', lines 867:0-869:1
+    Source: 'lib.rs', lines 875:0-877:1
     Visibility: public -/
 def word_route_topk
   (logits : Slice Std.I64) (k : Std.Usize) :
@@ -123693,7 +123693,7 @@ def word_route_topk
   moe.route_topk logits k
 
 /-- [apeiron_word::word_gate_weights]:
-    Source: 'lib.rs', lines 875:0-881:1
+    Source: 'lib.rs', lines 883:0-889:1
     Visibility: public -/
 def word_gate_weights
   (logits : Slice Std.I64) (sel : Slice Std.U32) (renorm : Bool) :
@@ -123702,7 +123702,7 @@ def word_gate_weights
   moe.gate_weights logits sel renorm
 
 /-- [apeiron_word::word_fwht_fixed]:
-    Source: 'lib.rs', lines 887:0-893:1
+    Source: 'lib.rs', lines 895:0-901:1
     Visibility: public -/
 def word_fwht_fixed
   (x : Slice Std.I64) (signs : Option (Slice Std.I8)) (block : Std.Usize) :
@@ -123711,7 +123711,7 @@ def word_fwht_fixed
   hadamard.fwht_fixed x signs block
 
 /-- [apeiron_word::word_stage_mul]:
-    Source: 'lib.rs', lines 900:0-907:1
+    Source: 'lib.rs', lines 908:0-915:1
     Visibility: public -/
 def word_stage_mul
   (x : Slice Std.I64) (span : Std.Usize) (w : cell.Cell Std.I64)
@@ -123721,7 +123721,7 @@ def word_stage_mul
   register.stage_mul x span w sigma
 
 /-- [apeiron_word::word_matvec_fixed]:
-    Source: 'lib.rs', lines 915:0-923:1
+    Source: 'lib.rs', lines 923:0-931:1
     Visibility: public -/
 def word_matvec_fixed
   (ggml_type : Std.U32) (raw : Slice Std.U8) (n_out : Std.Usize)
@@ -123731,7 +123731,7 @@ def word_matvec_fixed
   matvec.matvec_fixed ggml_type raw n_out n_in x
 
 /-- [apeiron_word::word_row_dot_fixed]:
-    Source: 'lib.rs', lines 930:0-932:1
+    Source: 'lib.rs', lines 938:0-940:1
     Visibility: public -/
 def word_row_dot_fixed
   (w_row : Slice Std.I64) (x : Slice Std.I64) :
@@ -123740,7 +123740,7 @@ def word_row_dot_fixed
   matvec.row_dot_fixed w_row x
 
 /-- [apeiron_word::word_lm_head_fixed]:
-    Source: 'lib.rs', lines 942:0-950:1
+    Source: 'lib.rs', lines 950:0-958:1
     Visibility: public -/
 def word_lm_head_fixed
   (ggml_type : Std.U32) (raw : Slice Std.U8) (vocab : Std.Usize)
@@ -123750,7 +123750,7 @@ def word_lm_head_fixed
   lm_head.lm_head_fixed ggml_type raw vocab n_embd x
 
 /-- [apeiron_word::word_kv_state_new]:
-    Source: 'lib.rs', lines 968:0-983:1
+    Source: 'lib.rs', lines 976:0-991:1
     Visibility: public -/
 def word_kv_state_new
   (n_layer : Std.Usize) (n_head : Std.Usize) (n_head_kv : Std.Usize)
@@ -123761,7 +123761,7 @@ def word_kv_state_new
     attn.KvCarrier.Q32
 
 /-- [apeiron_word::word_engine_open]:
-    Source: 'lib.rs', lines 988:0-990:1
+    Source: 'lib.rs', lines 996:0-998:1
     Visibility: public -/
 def word_engine_open
   (path : Str) :
@@ -123770,7 +123770,7 @@ def word_engine_open
   loader.Engine.open path
 
 /-- [apeiron_word::word_engine_prefill_state]:
-    Source: 'lib.rs', lines 994:0-1001:1
+    Source: 'lib.rs', lines 1002:0-1009:1
     Visibility: public -/
 def word_engine_prefill_state
   (engine : loader.Engine) (st : step.DecodeState) (tokens : Slice Std.U32)
@@ -123780,7 +123780,7 @@ def word_engine_prefill_state
   step.Engine.prefill_state engine st tokens mode
 
 /-- [apeiron_word::word_engine_next_token_state]:
-    Source: 'lib.rs', lines 1005:0-1012:1
+    Source: 'lib.rs', lines 1013:0-1020:1
     Visibility: public -/
 def word_engine_next_token_state
   (engine : loader.Engine) (st : step.DecodeState) (token_id : Std.U32)
@@ -123790,7 +123790,7 @@ def word_engine_next_token_state
   step.Engine.next_token_state engine st token_id mode
 
 /-- [apeiron_word::word_engine_generate_speculative]:
-    Source: 'lib.rs', lines 1016:0-1023:1
+    Source: 'lib.rs', lines 1024:0-1031:1
     Visibility: public -/
 def word_engine_generate_speculative
   (engine : loader.Engine) (prompt : Slice Std.U32) (n : Std.Usize)
@@ -123801,7 +123801,7 @@ def word_engine_generate_speculative
   step.spec.Engine.generate_speculative engine prompt n draft_rows
 
 /-- [apeiron_word::word_kv_append]:
-    Source: 'lib.rs', lines 1029:0-1036:1
+    Source: 'lib.rs', lines 1037:0-1044:1
     Visibility: public -/
 def word_kv_append
   (state : attn.KvState) (layer : Std.Usize) (k_rows : Slice Std.I64)
@@ -123811,7 +123811,7 @@ def word_kv_append
   attn.KvState.append state layer k_rows v_rows
 
 /-- [apeiron_word::word_attn_head]:
-    Source: 'lib.rs', lines 1043:0-1052:1
+    Source: 'lib.rs', lines 1051:0-1060:1
     Visibility: public -/
 def word_attn_head
   (state : attn.KvState) (layer : Std.Usize) (q_head : Std.Usize)
@@ -123821,7 +123821,7 @@ def word_attn_head
   attn.KvState.attn_head state layer q_head q pos out
 
 /-- [apeiron_word::word_argmax_fixed]:
-    Source: 'lib.rs', lines 1058:0-1060:1
+    Source: 'lib.rs', lines 1066:0-1068:1
     Visibility: public -/
 def word_argmax_fixed
   (logits : Slice Std.I64) :
@@ -123830,7 +123830,7 @@ def word_argmax_fixed
   sampler.argmax_fixed logits
 
 /-- [apeiron_word::word_check_fragment]:
-    Source: 'lib.rs', lines 1084:0-1086:1
+    Source: 'lib.rs', lines 1092:0-1094:1
     Visibility: public -/
 def word_check_fragment
   (words : Slice Std.U32) :
@@ -123839,7 +123839,7 @@ def word_check_fragment
   spirv.check.check_fragment words
 
 /-- [apeiron_word::word_policy_decide]:
-    Source: 'lib.rs', lines 1102:0-1111:1
+    Source: 'lib.rs', lines 1110:0-1119:1
     Visibility: public -/
 def word_policy_decide
   (rules : Slice policy.decide.Rule) (atoms : Slice policy.decide.Atom)
@@ -123850,38 +123850,38 @@ def word_policy_decide
   policy.decide.decide rules atoms facts known action want
 
 /-- [apeiron_word::word_keccakf]:
-    Source: 'lib.rs', lines 1171:0-1173:1
+    Source: 'lib.rs', lines 1179:0-1181:1
     Visibility: public -/
 def word_keccakf
   (state : Array Std.U64 25#usize) : Result (Array Std.U64 25#usize) := do
   crypto.keccak_f1600 state
 
 /-- [apeiron_word::word_sha3_256]:
-    Source: 'lib.rs', lines 1178:0-1180:1
+    Source: 'lib.rs', lines 1186:0-1188:1
     Visibility: public -/
 def word_sha3_256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
   crypto.sha3_256 msg
 
 /-- [apeiron_word::word_sha3_512]:
-    Source: 'lib.rs', lines 1183:0-1185:1
+    Source: 'lib.rs', lines 1191:0-1193:1
     Visibility: public -/
 def word_sha3_512 (msg : Slice Std.U8) : Result (Array Std.U8 64#usize) := do
   crypto.sha3_512 msg
 
 /-- [apeiron_word::word_sha256]:
-    Source: 'lib.rs', lines 1191:0-1193:1
+    Source: 'lib.rs', lines 1199:0-1201:1
     Visibility: public -/
 def word_sha256 (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
   sha256.sha256 msg
 
 /-- [apeiron_word::word_sha256d]:
-    Source: 'lib.rs', lines 1199:0-1201:1
+    Source: 'lib.rs', lines 1207:0-1209:1
     Visibility: public -/
 def word_sha256d (msg : Slice Std.U8) : Result (Array Std.U8 32#usize) := do
   sha256.sha256d msg
 
 /-- [apeiron_word::word_chacha20poly1305_encrypt]:
-    Source: 'lib.rs', lines 1214:0-1221:1
+    Source: 'lib.rs', lines 1222:0-1229:1
     Visibility: public -/
 def word_chacha20poly1305_encrypt
   (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
@@ -123891,7 +123891,7 @@ def word_chacha20poly1305_encrypt
   chacha.chacha20poly1305_encrypt key nonce aad plaintext
 
 /-- [apeiron_word::word_chacha20poly1305_decrypt]:
-    Source: 'lib.rs', lines 1229:0-1236:1
+    Source: 'lib.rs', lines 1237:0-1244:1
     Visibility: public -/
 def word_chacha20poly1305_decrypt
   (key : Array Std.U8 32#usize) (nonce : Array Std.U8 12#usize)
@@ -123901,7 +123901,7 @@ def word_chacha20poly1305_decrypt
   chacha.chacha20poly1305_decrypt key nonce aad ciphertext_and_tag
 
 /-- [apeiron_word::word_aes128_encrypt_block]:
-    Source: 'lib.rs', lines 1249:0-1254:1
+    Source: 'lib.rs', lines 1257:0-1262:1
     Visibility: public -/
 def word_aes128_encrypt_block
   (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
@@ -123910,7 +123910,7 @@ def word_aes128_encrypt_block
   aes.aes128_encrypt_block key block
 
 /-- [apeiron_word::word_aes128_decrypt_block]:
-    Source: 'lib.rs', lines 1262:0-1267:1
+    Source: 'lib.rs', lines 1270:0-1275:1
     Visibility: public -/
 def word_aes128_decrypt_block
   (key : Array Std.U8 16#usize) (block : Array Std.U8 16#usize) :
@@ -123919,7 +123919,7 @@ def word_aes128_decrypt_block
   aes.aes128_decrypt_block key block
 
 /-- [apeiron_word::word_hashtrinity_new]:
-    Source: 'lib.rs', lines 1307:0-1309:1
+    Source: 'lib.rs', lines 1315:0-1317:1
     Visibility: public -/
 def word_hashtrinity_new
   :
@@ -123930,7 +123930,7 @@ def word_hashtrinity_new
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord
 
 /-- [apeiron_word::word_hashtrinity_with_capacity]:
-    Source: 'lib.rs', lines 1312:0-1314:1
+    Source: 'lib.rs', lines 1320:0-1322:1
     Visibility: public -/
 def word_hashtrinity_with_capacity
   (cap : Std.Usize) :
@@ -123941,7 +123941,7 @@ def word_hashtrinity_with_capacity
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord cap
 
 /-- [apeiron_word::word_hashtrinity_get]:
-    Source: 'lib.rs', lines 1317:0-1322:1
+    Source: 'lib.rs', lines 1325:0-1330:1
     Visibility: public -/
 def word_hashtrinity_get
   (state : hashtrinity.Table Std.U64 Std.I64 (hashtrinity.algebra.Stored
@@ -123958,7 +123958,7 @@ def word_hashtrinity_get
   | some _ => ok o
 
 /-- [apeiron_word::word_hashtrinity_insert]:
-    Source: 'lib.rs', lines 1326:0-1333:1
+    Source: 'lib.rs', lines 1334:0-1341:1
     Visibility: public -/
 def word_hashtrinity_insert
   (state : hashtrinity.Table Std.U64 Std.I64 (hashtrinity.algebra.Stored
@@ -123973,7 +123973,7 @@ def word_hashtrinity_insert
     value
 
 /-- [apeiron_word::word_coordmap_coordinate_with_capacity]:
-    Source: 'lib.rs', lines 1336:0-1338:1
+    Source: 'lib.rs', lines 1344:0-1346:1
     Visibility: public -/
 def word_coordmap_coordinate_with_capacity
   (cap : Std.Usize) :
@@ -123984,7 +123984,7 @@ def word_coordmap_coordinate_with_capacity
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoordInv core.cmp.EqU64 cap
 
 /-- [apeiron_word::word_coordmap_get]:
-    Source: 'lib.rs', lines 1341:0-1346:1
+    Source: 'lib.rs', lines 1349:0-1354:1
     Visibility: public -/
 def word_coordmap_get
   (state : hashtrinity.Table Std.U64 Std.I64 (hashtrinity.algebra.Regen
@@ -124002,7 +124002,7 @@ def word_coordmap_get
   | some _ => ok o
 
 /-- [apeiron_word::word_coordmap_insert]:
-    Source: 'lib.rs', lines 1349:0-1356:1
+    Source: 'lib.rs', lines 1357:0-1364:1
     Visibility: public -/
 def word_coordmap_insert
   (state : hashtrinity.Table Std.U64 Std.I64 (hashtrinity.algebra.Regen
@@ -124017,21 +124017,21 @@ def word_coordmap_insert
     value
 
 /-- [apeiron_word::word_count_home]:
-    Source: 'lib.rs', lines 1362:0-1364:1
+    Source: 'lib.rs', lines 1370:0-1372:1
     Visibility: public -/
 def word_count_home (c : Std.U64) : Result Std.Usize := do
   hashtrinity.freq.FreqMapKI64.count_home
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord c
 
 /-- [apeiron_word::word_count_admit]:
-    Source: 'lib.rs', lines 1367:0-1369:1
+    Source: 'lib.rs', lines 1375:0-1377:1
     Visibility: public -/
 def word_count_admit (n : Std.Usize) (count_max : Std.U64) : Result Bool := do
   hashtrinity.freq.FreqMapKI64.count_admit
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord n count_max
 
 /-- [apeiron_word::word_count_histogram]:
-    Source: 'lib.rs', lines 1372:0-1374:1
+    Source: 'lib.rs', lines 1380:0-1382:1
     Visibility: public -/
 def word_count_histogram
   (keys : Slice Std.U64) (homes : Slice Std.U8) (hist : Slice Std.U32) :
@@ -124041,7 +124041,7 @@ def word_count_histogram
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord keys homes hist
 
 /-- [apeiron_word::word_count_offsets]:
-    Source: 'lib.rs', lines 1377:0-1385:1
+    Source: 'lib.rs', lines 1385:0-1393:1
     Visibility: public -/
 def word_count_offsets
   (counts : Slice Std.U32) (w : Std.Usize) (n : Std.Usize)
@@ -124052,7 +124052,7 @@ def word_count_offsets
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord counts w n bstart woff
 
 /-- [apeiron_word::word_count_slot]:
-    Source: 'lib.rs', lines 1388:0-1390:1
+    Source: 'lib.rs', lines 1396:0-1398:1
     Visibility: public -/
 def word_count_slot
   (off : Slice Std.Usize) (h : Std.U8) :
@@ -124062,7 +124062,7 @@ def word_count_slot
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord off h
 
 /-- [apeiron_word::word_count_aggregate]:
-    Source: 'lib.rs', lines 1393:0-1395:1
+    Source: 'lib.rs', lines 1401:0-1403:1
     Visibility: public -/
 def word_count_aggregate
   (routed : Slice Std.U64) (lo : Std.Usize) (hi : Std.Usize) :
@@ -124072,7 +124072,7 @@ def word_count_aggregate
     U64.Insts.Apeiron_wordHashtrinityAlgebraCoord routed lo hi
 
 /-- [apeiron_word::word_parabolic_push]:
-    Source: 'lib.rs', lines 1448:0-1450:1
+    Source: 'lib.rs', lines 1456:0-1458:1
     Visibility: public -/
 def word_parabolic_push
   (st : stream.Parabolic) (k : Std.I64) (v : Std.I64) :
@@ -124081,7 +124081,7 @@ def word_parabolic_push
   stream.Parabolic.push st k v
 
 /-- [apeiron_word::word_parabolic_read]:
-    Source: 'lib.rs', lines 1456:0-1458:1
+    Source: 'lib.rs', lines 1464:0-1466:1
     Visibility: public -/
 def word_parabolic_read
   (st : stream.Parabolic) (q : Std.I64) :
