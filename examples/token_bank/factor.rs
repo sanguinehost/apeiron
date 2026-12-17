@@ -8,7 +8,9 @@
 
 use std::time::Instant;
 
-use super::{CountCell, CountSoftmax, KnContext, KnResidual, LowRank, TokenKn, ALS_ALPHA};
+use super::{
+    CountCell, CountSoftmax, KnContext, KnResidual, LowRank, NsMode, SplitMix64, TokenKn, ALS_ALPHA,
+};
 
 /// Every knob the factorized fits read. Grouped so the call site names each one and the fit
 /// function destructures the same names the block used before the split.
@@ -29,6 +31,7 @@ pub(crate) struct FactorArgs<'a> {
     pub(crate) val_ranges: &'a [(usize, usize)],
     pub(crate) low_rank_flag: bool,
     pub(crate) low_probe: bool,
+    pub(crate) low_ns: NsMode,
     pub(crate) low_d: usize,
     pub(crate) low_iters: usize,
     pub(crate) low_cells: usize,
@@ -81,6 +84,7 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
         val_ranges,
         low_rank_flag,
         low_probe,
+        low_ns,
         low_d,
         low_iters,
         low_cells,
@@ -174,13 +178,27 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
             };
             let mut rows: std::collections::HashMap<(u64, u32), u32> =
                 std::collections::HashMap::new();
+            let token_mask = (1u64 << bits) - 1;
             for doc in fit_docs {
                 for position in depth..doc.len() {
                     let mut packed = 0u64;
                     for &token in &doc[position - depth..position] {
                         packed = packed << bits | u64::from(token);
                     }
-                    let key = (packed, doc[position]);
+                    let successor = doc[position];
+                    let key = (packed, successor);
+                    // A stream prefix would fit whatever the corpus opens with, so keep a
+                    // deterministic hash sample of the distinct pairs. The stride is the table
+                    // branch's, so both paths read the same fraction of the tensor.
+                    if stride > 1 {
+                        let hash = SplitMix64::new(
+                            SplitMix64::new(packed ^ low_seed).next_u64() ^ u64::from(successor),
+                        )
+                        .next_u64();
+                        if !hash.is_multiple_of(stride as u64) {
+                            continue;
+                        }
+                    }
                     if rows.len() >= cap && !rows.contains_key(&key) {
                         continue;
                     }
@@ -199,13 +217,30 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
             ordered.sort_unstable();
             cells.clear();
             cells.reserve(ordered.len());
+            let mut read_ctx = KnContext::default();
             for ((context, successor), count) in ordered {
+                // The fallback packed the context itself, so it can read the same ALS target the
+                // table branch reads from `for_each_count`: the KN log-probability. Without this
+                // the ALS fits zero and the read only learns to cancel the unigram.
+                let target = if low_rank_flag {
+                    read_ctx.reset();
+                    for j in (0..depth).rev() {
+                        let token = ((context >> (bits * j as u32)) & token_mask) as u32;
+                        read_ctx.advance(token, kn_order, vocab);
+                    }
+                    let Some(probability) = kn.read_at(&read_ctx, successor) else {
+                        continue;
+                    };
+                    probability.ln() as f32
+                } else {
+                    0.0
+                };
                 cells.push(CountCell {
                     context,
                     successor,
                     count,
                     total: totals.get(&context).copied().unwrap_or(count),
-                    target: 0.0,
+                    target,
                 });
             }
             println!(
@@ -246,6 +281,7 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
                 low_iters,
                 std::time::Duration::from_secs_f64(low_budget),
                 threads,
+                low_ns,
             )
             .ok_or("low rank ALS outside its domain")?;
         println!(
@@ -261,6 +297,16 @@ pub(crate) fn fit_factors(args: FactorArgs<'_>) -> Result<Option<Factors>, Strin
                 .collect::<Vec<_>>(),
             report.seconds,
         );
+        if !report.cond.is_empty() {
+            println!(
+                "low rank gauge: condition numbers {:?}",
+                report
+                    .cond
+                    .iter()
+                    .map(|value| (value * 1e3).round() / 1e3)
+                    .collect::<Vec<_>>(),
+            );
+        }
         Some(model)
     } else {
         None

@@ -477,6 +477,832 @@ fn probe_row(
     keep_top(top1, PROBE_TOP);
 }
 
+/// One worker's mixture-mass accumulation.
+#[derive(Default, Clone)]
+struct MassChunk {
+    positions: u64,
+    /// The union's size at each K.
+    union: [u64; K_COUNT],
+    /// The base read's mass on the union at each K.
+    mass_p0: [f64; K_COUNT],
+    /// The twelve-expert mixture's mass on the union at each K.
+    mass_mix: [f64; K_COUNT],
+    /// Positions whose observed token is in the union at each K.
+    recall: [u64; K_COUNT],
+    /// The cut-conditional membership gain `1[y in C] · log2(1/m_C)`, in bits per position.
+    gain: [f64; K_COUNT],
+}
+
+impl MassChunk {
+    fn merge(&mut self, other: &Self) {
+        self.positions += other.positions;
+        for slot in 0..K_COUNT {
+            self.union[slot] += other.union[slot];
+            self.mass_p0[slot] += other.mass_p0[slot];
+            self.mass_mix[slot] += other.mass_mix[slot];
+            self.recall[slot] += other.recall[slot];
+            self.gain[slot] += other.gain[slot];
+        }
+    }
+}
+
+/// The mixture-mass probe: the twelve-expert convex base's mass on the buildable cut (source 6:
+/// bigram top-K union the document bag union the unigram top-K), its recall, and the membership
+/// gain of the cut-conditional read.
+///
+/// The Step-0 probe measured the mass of `p0`, the KN base expert alone. The reranker sits on the
+/// mixture, and the mixture's document experts place mass on the document bag the cut already
+/// holds, so the mixture's mass is the number the construction is gated on. The cut-conditional
+/// read is the base on the complement and `m_C · r` on the cut; it never pays an outside penalty,
+/// so the membership gain `log2(1/m_C)` on in-cut positions is a floor on what the cut can buy
+/// before any candidate features move the in-cut ranking.
+///
+/// # Complexity
+///
+/// `O(sampled positions · (vocab · order + union · experts))` time and `O(vocab)` space per worker.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the fold, the val stream, its score split, the expert configuration and the worker \
+              count are separate state pieces with no shared owner"
+)]
+pub(crate) fn rerank_mass(
+    kn: &TokenKn,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    depth_experts: usize,
+    weights: &[[f64; MAX_EXPERTS]],
+    experts: usize,
+    max_positions: usize,
+    threads: usize,
+) -> Result<(), String> {
+    if max_positions == 0 {
+        return Err("--rerank-mass must be positive".into());
+    }
+    if experts != 2 + decay.len() + patterns.len() + depth_experts {
+        return Err("--rerank-mass models the twelve-experiment convex control only".into());
+    }
+    if depth_experts != 2 {
+        return Err("--rerank-mass expects exactly two depth experts".into());
+    }
+    let started = Instant::now();
+    let total: u64 = ranges.iter().map(|&(a, b)| (b - a) as u64).sum();
+    let stride = usize::try_from(total.div_ceil(max_positions as u64).max(1))
+        .map_err(|_| "the score half is longer than the probe stride domain")?;
+    let sampled = total.div_ceil(stride as u64);
+    let uni_top = unigram_top(kn, PROBE_TOP);
+    let empty = KnContext::default();
+    let empty_view = kn.view(&empty);
+    let uni_row: Vec<f64> = (0..kn.vocab())
+        .map(|token| kn.read_view(&empty_view, token).unwrap_or(0.0))
+        .collect();
+    println!(
+        "rerank mass: {sampled} of {total} score tokens, stride {stride}, vocab {}, \
+         experts {experts}, weights {:?}",
+        kn.vocab(),
+        &weights[0][..experts]
+    );
+    let (bounds, bases) = split_ranges(ranges, threads);
+    let uni_top = uni_top.as_slice();
+    let uni_row = uni_row.as_slice();
+    let parts: Vec<MassChunk> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bounds
+            .windows(2)
+            .zip(&bases)
+            .map(|(pair, &base)| {
+                let slice = &ranges[pair[0]..pair[1]];
+                scope.spawn(move || {
+                    mass_chunk(
+                        kn,
+                        tokens,
+                        slice,
+                        stride,
+                        base,
+                        uni_top,
+                        uni_row,
+                        decay,
+                        patterns,
+                        alpha,
+                        doc_discount,
+                        weights,
+                        experts,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("rerank mass worker"))
+            .collect()
+    });
+    let mut out = MassChunk::default();
+    for part in parts {
+        out.merge(&part);
+    }
+    if out.positions == 0 {
+        return Err("rerank mass sampled no positions".into());
+    }
+    let positions = out.positions as f64;
+    println!(
+        "rerank mass: {}",
+        KS.iter()
+            .enumerate()
+            .map(|(slot, &k)| format!(
+                "K {k}: m_mix {:.4}, m_p0 {:.4}, recall {:.4}, gain {:.4} b/B, union {:.1}",
+                out.mass_mix[slot] / positions,
+                out.mass_p0[slot] / positions,
+                out.recall[slot] as f64 / positions,
+                out.gain[slot] / positions,
+                out.union[slot] as f64 / positions
+            ))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
+    println!("rerank mass wall {:.1}s", started.elapsed().as_secs_f64());
+    Ok(())
+}
+
+/// One worker's stride over the score ranges. Every expert read is the same read the score pass
+/// makes at the observed token, evaluated at each candidate in the cut.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the fold, the stream slice, the sample stride, the unigram tables and the expert \
+              configuration are separate state pieces"
+)]
+fn mass_chunk(
+    kn: &TokenKn,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    stride: usize,
+    base: u64,
+    uni_top: &[(f64, u32)],
+    uni_row: &[f64],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    weights: &[[f64; MAX_EXPERTS]],
+    experts: usize,
+) -> MassChunk {
+    let vocab = kn.vocab() as usize;
+    let mut out = MassChunk::default();
+    let mut ctx = KnContext::default();
+    let mut doc = DocCache::new(0);
+    let mut decays: Vec<DecayCache> = decay.iter().map(|&tau| DecayCache::new(tau)).collect();
+    let mut orders = DocOrders::new(patterns);
+    let mut row = vec![0.0f64; vocab];
+    // Depth 0 and the depth-1 row, the two depth experts.
+    let mut rows: [Vec<f64>; 2] = [vec![0.0f64; vocab], vec![0.0f64; vocab]];
+    let mut top1: Vec<(f64, u32)> = Vec::with_capacity(vocab);
+    let mut present: Vec<(u32, usize, bool)> = Vec::with_capacity(PROBE_TOP * 2 + 1024);
+    let mut seen: HashMap<u32, usize> = HashMap::new();
+    let mut index = base;
+    for &(a, b) in ranges {
+        let slice = &tokens[a..b];
+        ctx.reset();
+        doc.reset();
+        for cache in &mut decays {
+            cache.reset();
+        }
+        orders.reset();
+        for &y in slice {
+            if index.is_multiple_of(stride as u64) {
+                let view = kn.view(&ctx);
+                top1.clear();
+                for token in 0..vocab as u32 {
+                    let reads = kn
+                        .reads_view(&view, token)
+                        .expect("token inside the alphabet");
+                    let depth = view.depth_max();
+                    row[token as usize] = reads[depth];
+                    rows[1][token as usize] = reads[1.min(depth)];
+                    top1.push((reads[1.min(depth)], token));
+                }
+                keep_top(&mut top1, PROBE_TOP);
+                present.clear();
+                seen.clear();
+                {
+                    let mut add = |token: u32, rank: usize, in_bag: bool| {
+                        if let Some(&slot) = seen.get(&token) {
+                            present[slot].1 = present[slot].1.min(rank);
+                            present[slot].2 |= in_bag;
+                        } else {
+                            seen.insert(token, present.len());
+                            present.push((token, rank, in_bag));
+                        }
+                    };
+                    for (rank, &(_, token)) in top1[..PROBE_TOP.min(top1.len())].iter().enumerate()
+                    {
+                        add(token, rank, false);
+                    }
+                    for (token, _) in doc.iter() {
+                        add(token, usize::MAX, true);
+                    }
+                    for (rank, &(_, token)) in
+                        uni_top[..PROBE_TOP.min(uni_top.len())].iter().enumerate()
+                    {
+                        add(token, rank, false);
+                    }
+                }
+                // The mixture's probability at every candidate in the widest union.
+                let mut mixv = Vec::with_capacity(present.len());
+                for entry in &present {
+                    let token = entry.0;
+                    let c = token as usize;
+                    let p0 = row[c];
+                    let mut p = [0.0f64; MAX_EXPERTS];
+                    p[0] = p0;
+                    p[1] = (f64::from(doc.count(token)) + alpha * p0)
+                        / (f64::from(doc.total()) + alpha);
+                    for (k, cache) in decays.iter().enumerate() {
+                        p[2 + k] = (cache.weight(token) + alpha * p0) / (cache.mass() + alpha);
+                    }
+                    for k in 0..patterns.len() {
+                        let held = f64::from(orders.count(k, token));
+                        let total = f64::from(orders.total(k));
+                        p[2 + decay.len() + k] = if doc_discount > 0.0 && total > 0.0 {
+                            let kept = if held == 0.0 {
+                                0.0
+                            } else {
+                                (held - doc_discount) / total
+                            };
+                            let backoff = doc_discount * f64::from(orders.types(k)) / total;
+                            kept + backoff * p0
+                        } else {
+                            (held + alpha * p0) / (total + alpha)
+                        };
+                    }
+                    let depth_base = 2 + decay.len() + patterns.len();
+                    p[depth_base] = uni_row[c];
+                    p[depth_base + 1] = rows[1][c];
+                    let mut mix = 0.0f64;
+                    for k in 0..experts {
+                        mix += weights[0][k] * p[k];
+                    }
+                    mixv.push(mix);
+                }
+                let r1 = top1
+                    .iter()
+                    .position(|&(_, token)| token == y)
+                    .unwrap_or(usize::MAX);
+                let ru = uni_top
+                    .iter()
+                    .position(|&(_, token)| token == y)
+                    .unwrap_or(usize::MAX);
+                let in_bag_y = doc.count(y) > 0;
+                out.positions += 1;
+                for (slot, &k) in KS.iter().enumerate() {
+                    let mut mass_p0 = 0.0f64;
+                    let mut mass_mix = 0.0f64;
+                    let mut size = 0u64;
+                    for (entry, &mix) in present.iter().zip(&mixv) {
+                        let in_bag = entry.2;
+                        if in_bag || entry.1 < k {
+                            mass_p0 += row[entry.0 as usize];
+                            mass_mix += mix;
+                            size += 1;
+                        }
+                    }
+                    let inside = in_bag_y || r1 < k || ru < k;
+                    out.union[slot] += size;
+                    out.mass_p0[slot] += mass_p0;
+                    out.mass_mix[slot] += mass_mix;
+                    out.recall[slot] += u64::from(inside);
+                    if inside && mass_mix > 0.0 {
+                        out.gain[slot] += -(mass_mix.log2());
+                    }
+                }
+            }
+            ctx.advance(y, kn.order(), kn.vocab());
+            doc.push(y);
+            for cache in &mut decays {
+                cache.push(y);
+            }
+            orders.push(y);
+            index += 1;
+        }
+    }
+    out
+}
+
+/// The product-form reranker's feature count: the twelve expert logs, one interaction, and the
+/// low-rank context score.
+const FIT_D: usize = 14;
+
+/// The twelve-expert row at one token under the current document state.
+#[allow(clippy::too_many_arguments)]
+fn baseline_experts(
+    token: u32,
+    row: &[f64],
+    row1: &[f64],
+    uni_row: &[f64],
+    doc: &DocCache,
+    decays: &[DecayCache],
+    orders: &DocOrders,
+    patterns: usize,
+    alpha: f64,
+    doc_discount: f64,
+) -> [f64; MAX_EXPERTS] {
+    let c = token as usize;
+    let p0 = row[c];
+    let mut p = [0.0f64; MAX_EXPERTS];
+    p[0] = p0;
+    p[1] = (f64::from(doc.count(token)) + alpha * p0) / (f64::from(doc.total()) + alpha);
+    for (k, cache) in decays.iter().enumerate() {
+        p[2 + k] = (cache.weight(token) + alpha * p0) / (cache.mass() + alpha);
+    }
+    for k in 0..patterns {
+        let held = f64::from(orders.count(k, token));
+        let total = f64::from(orders.total(k));
+        p[2 + decays.len() + k] = if doc_discount > 0.0 && total > 0.0 {
+            let kept = if held == 0.0 {
+                0.0
+            } else {
+                (held - doc_discount) / total
+            };
+            let backoff = doc_discount * f64::from(orders.types(k)) / total;
+            kept + backoff * p0
+        } else {
+            (held + alpha * p0) / (total + alpha)
+        };
+    }
+    let depth_base = 2 + decays.len() + patterns;
+    p[depth_base] = uni_row[c];
+    p[depth_base + 1] = row1[c];
+    p
+}
+
+/// The mixture probability of a twelve-expert row.
+fn mix_of(p: &[f64; MAX_EXPERTS], weights: &[f64; MAX_EXPERTS], experts: usize) -> f64 {
+    (0..experts).map(|k| weights[k] * p[k]).sum()
+}
+
+/// The candidate features: the twelve expert logs, `log p0` times the matched depth, and the
+/// low-rank context score `u_x · V[y]`.
+///
+/// Every feature is a function of the context and the candidate token. None reads the observed
+/// target beyond naming the candidate, and the depth is the count's own matched-order statistic.
+fn candidate_features(p: &[f64; MAX_EXPERTS], depth: f64, low: f64) -> [f64; FIT_D] {
+    let mut f = [0.0f64; FIT_D];
+    for k in 0..12 {
+        f[k] = p[k].max(f64::MIN_POSITIVE).ln();
+    }
+    f[12] = f[0] * depth;
+    f[13] = low;
+    f
+}
+
+fn dot(a: &[f64; FIT_D], b: &[f64; FIT_D]) -> f64 {
+    (0..FIT_D).map(|i| a[i] * b[i]).sum()
+}
+
+/// Solve `a x = b` by Gauss-Jordan with partial pivoting.
+fn solve(mut a: [[f64; FIT_D]; FIT_D], mut b: [f64; FIT_D]) -> [f64; FIT_D] {
+    for i in 0..FIT_D {
+        let mut pivot = i;
+        for r in (i + 1)..FIT_D {
+            if a[r][i].abs() > a[pivot][i].abs() {
+                pivot = r;
+            }
+        }
+        a.swap(i, pivot);
+        b.swap(i, pivot);
+        let d = a[i][i];
+        if d.abs() < 1e-12 {
+            continue;
+        }
+        for r in 0..FIT_D {
+            if r == i {
+                continue;
+            }
+            let factor = a[r][i] / d;
+            for c in i..FIT_D {
+                a[r][c] -= factor * a[i][c];
+            }
+            b[r] -= factor * b[i];
+        }
+    }
+    for i in 0..FIT_D {
+        let d = a[i][i];
+        b[i] = if d.abs() < 1e-12 { 0.0 } else { b[i] / d };
+    }
+    b
+}
+
+#[derive(Clone)]
+struct FitChunk {
+    positions: u64,
+    in_cut: u64,
+    g: [f64; FIT_D],
+    h: [[f64; FIT_D]; FIT_D],
+    base_bits: f64,
+    model_bits: f64,
+    /// The sum of the squared per-position gain, for the paired standard error.
+    gain_sq: f64,
+}
+
+impl FitChunk {
+    fn new() -> Self {
+        Self {
+            positions: 0,
+            in_cut: 0,
+            g: [0.0; FIT_D],
+            h: [[0.0; FIT_D]; FIT_D],
+            base_bits: 0.0,
+            model_bits: 0.0,
+            gain_sq: 0.0,
+        }
+    }
+
+    fn merge(&mut self, other: &Self) {
+        self.positions += other.positions;
+        self.in_cut += other.in_cut;
+        for i in 0..FIT_D {
+            self.g[i] += other.g[i];
+            for j in 0..FIT_D {
+                self.h[i][j] += other.h[i][j];
+            }
+        }
+        self.base_bits += other.base_bits;
+        self.model_bits += other.model_bits;
+        self.gain_sq += other.gain_sq;
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new();
+    }
+}
+
+/// The product-form reranker: one Newton step on the cut, fitted on the tune half and scored on the
+/// score half.
+///
+/// The read is the product form the corpus proves (`jointCond_eq_viewCond_mul_ratio`,
+/// `ratio_mean_one`): the base outside the cut, and `m · q(c) exp(θ·f(c)) / S` on the cut, with
+/// `m = sum_C q` and `S = sum_C q exp(θ·f)`. At `θ = 0` it is the base exactly, so the null cost is
+/// zero and the measured delta is the within-cut conditional gain. The cut is source 6 of the
+/// Step-0 probe at K = 32: the depth-1 top-32, union the document cache, union the unigram top-32.
+///
+/// # Complexity
+///
+/// `O(sampled positions · (vocab · order + union · experts²))` time and `O(vocab)` space per worker.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the fold, the val halves, the expert tables and the sample budget have no shared \
+              owner; the two passes share one state shape"
+)]
+pub(crate) fn rerank_fit(
+    kn: &TokenKn,
+    low: Option<&LowRank>,
+    tokens: &[u32],
+    tune_ranges: &[(usize, usize)],
+    score_ranges: &[(usize, usize)],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    depth_experts: usize,
+    weights: &[[f64; MAX_EXPERTS]],
+    experts: usize,
+    sample: usize,
+    bytes_per_token: f64,
+    threads: usize,
+) -> Result<(), String> {
+    if sample == 0 {
+        return Err("--rerank-fit must be positive".into());
+    }
+    if !(bytes_per_token.is_finite() && bytes_per_token > 0.0) {
+        return Err("--rerank-fit needs a positive bytes-per-token ratio".into());
+    }
+    if experts != 2 + decay.len() + patterns.len() + depth_experts + usize::from(low.is_some()) {
+        return Err("--rerank-fit models the twelve-expert control plus the low-rank slot".into());
+    }
+    if depth_experts != 2 {
+        return Err("--rerank-fit expects exactly two depth experts".into());
+    }
+    let started = Instant::now();
+    let total: u64 = tune_ranges.iter().map(|&(a, b)| (b - a) as u64).sum();
+    let stride = usize::try_from((total / sample as u64).max(1)).unwrap_or(1);
+    println!("rerank fit: stride {stride}, target {sample} positions per pass");
+    let uni_top = unigram_top(kn, PROBE_TOP);
+    let empty = KnContext::default();
+    let empty_view = kn.view(&empty);
+    let uni_row: Vec<f64> = (0..kn.vocab())
+        .map(|token| kn.read_view(&empty_view, token).unwrap_or(0.0))
+        .collect();
+    let uni_top = uni_top.as_slice();
+    let uni_row = uni_row.as_slice();
+    let mut theta = [0.0f64; FIT_D];
+    let mut fit = FitChunk::new();
+    for pass in 0..3 {
+        let (bounds, bases) = split_ranges(tune_ranges, threads);
+        let parts: Vec<FitChunk> = std::thread::scope(|scope| {
+            let handles: Vec<_> = bounds
+                .windows(2)
+                .zip(&bases)
+                .map(|(pair, &base)| {
+                    let slice = &tune_ranges[pair[0]..pair[1]];
+                    scope.spawn(move || {
+                        fit_chunk(
+                            kn,
+                            low,
+                            tokens,
+                            slice,
+                            stride,
+                            base,
+                            uni_top,
+                            uni_row,
+                            decay,
+                            patterns,
+                            alpha,
+                            doc_discount,
+                            weights,
+                            experts,
+                            &theta,
+                            false,
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("rerank fit worker"))
+                .collect()
+        });
+        fit.reset();
+        for part in parts {
+            fit.merge(&part);
+        }
+        if fit.in_cut == 0 {
+            return Err("rerank fit sampled no in-cut positions".into());
+        }
+        let mut h = fit.h;
+        let trace: f64 = (0..FIT_D).map(|i| h[i][i]).sum();
+        let ridge = 1e-6 * trace.max(1.0);
+        for i in 0..FIT_D {
+            h[i][i] += ridge;
+        }
+        let step = solve(h, fit.g);
+        let norm: f64 = step.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let scale = if norm > 8.0 { 8.0 / norm } else { 1.0 };
+        for i in 0..FIT_D {
+            theta[i] += scale * step[i];
+        }
+        println!(
+            "rerank fit pass {pass}: {} positions, {} in cut, |step| {:.4}, |theta| {:.4}",
+            fit.positions,
+            fit.in_cut,
+            norm,
+            theta.iter().map(|x| x * x).sum::<f64>().sqrt()
+        );
+        if norm < 1e-6 {
+            break;
+        }
+    }
+    let (bounds, bases) = split_ranges(score_ranges, threads);
+    let parts: Vec<FitChunk> = std::thread::scope(|scope| {
+        let handles: Vec<_> = bounds
+            .windows(2)
+            .zip(&bases)
+            .map(|(pair, &base)| {
+                let slice = &score_ranges[pair[0]..pair[1]];
+                scope.spawn(move || {
+                    fit_chunk(
+                        kn,
+                        low,
+                        tokens,
+                        slice,
+                        stride,
+                        base,
+                        uni_top,
+                        uni_row,
+                        decay,
+                        patterns,
+                        alpha,
+                        doc_discount,
+                        weights,
+                        experts,
+                        &theta,
+                        true,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("rerank score worker"))
+            .collect()
+    });
+    let mut score = FitChunk::new();
+    for part in parts {
+        score.merge(&part);
+    }
+    if score.positions == 0 {
+        return Err("rerank fit scored no positions".into());
+    }
+    let positions = score.positions as f64;
+    let base = score.base_bits / positions;
+    let gain = (score.base_bits - score.model_bits) / positions;
+    let mean_sq = score.gain_sq / positions;
+    let var = if score.positions > 1 {
+        (mean_sq - gain * gain).max(0.0) * positions / (positions - 1.0)
+    } else {
+        0.0
+    };
+    let se = (var / positions).sqrt();
+    println!(
+        "rerank fit: theta {theta:?}; {} score positions, {} in cut; base {:.4} bits/token \
+         ({:.4} b/B), gain {gain:.4} +/- {se:.4} bits/token ({:.4} +/- {:.4} b/B); wall {:.1}s",
+        score.positions,
+        score.in_cut,
+        base,
+        base / bytes_per_token,
+        gain / bytes_per_token,
+        se / bytes_per_token,
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// One worker's stride over a half. `scoring` reads the fitted `theta`; otherwise the pass
+/// accumulates the logistic gradient and covariance at `theta`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the fold, the stream slice, the sample stride, the unigram tables, the expert state \
+              and the model parameters are separate state pieces"
+)]
+fn fit_chunk(
+    kn: &TokenKn,
+    low: Option<&LowRank>,
+    tokens: &[u32],
+    ranges: &[(usize, usize)],
+    stride: usize,
+    base: u64,
+    uni_top: &[(f64, u32)],
+    uni_row: &[f64],
+    decay: &[f64],
+    patterns: &[Vec<u8>],
+    alpha: f64,
+    doc_discount: f64,
+    weights: &[[f64; MAX_EXPERTS]],
+    experts: usize,
+    theta: &[f64; FIT_D],
+    scoring: bool,
+) -> FitChunk {
+    const CUT_K: usize = 32;
+    let vocab = kn.vocab() as usize;
+    let mut out = FitChunk::new();
+    let mut ctx = KnContext::default();
+    let mut doc = DocCache::new(0);
+    let mut decays: Vec<DecayCache> = decay.iter().map(|&tau| DecayCache::new(tau)).collect();
+    let mut orders = DocOrders::new(patterns);
+    let mut row = vec![0.0f64; vocab];
+    let mut row1 = vec![0.0f64; vocab];
+    let mut top1: Vec<(f64, u32)> = Vec::with_capacity(vocab);
+    let mut cand: Vec<u32> = Vec::with_capacity(CUT_K * 2 + 1024);
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut low_s = vec![0.0f32; low.map_or(0, LowRank::width)];
+    let mut index = base;
+    for &(a, b) in ranges {
+        let slice = &tokens[a..b];
+        ctx.reset();
+        doc.reset();
+        for cache in &mut decays {
+            cache.reset();
+        }
+        orders.reset();
+        for (offset, &y) in slice.iter().enumerate() {
+            if index.is_multiple_of(stride as u64) {
+                // The low-rank feature reads the same causal window every other expert reads.
+                let low_ok = match low {
+                    Some(model) => {
+                        let take = offset.min(model.window());
+                        model.context_sum(&slice[offset - take..offset], &mut low_s)
+                    }
+                    None => false,
+                };
+                let view = kn.view(&ctx);
+                top1.clear();
+                for token in 0..vocab as u32 {
+                    let reads = kn
+                        .reads_view(&view, token)
+                        .expect("token inside the alphabet");
+                    let depth = view.depth_max();
+                    row[token as usize] = reads[depth];
+                    row1[token as usize] = reads[1.min(depth)];
+                    top1.push((reads[1.min(depth)], token));
+                }
+                keep_top(&mut top1, PROBE_TOP);
+                cand.clear();
+                seen.clear();
+                for &(_, token) in &top1[..CUT_K.min(top1.len())] {
+                    if seen.insert(token) {
+                        cand.push(token);
+                    }
+                }
+                for (token, _) in doc.iter() {
+                    if seen.insert(token) {
+                        cand.push(token);
+                    }
+                }
+                for &(_, token) in &uni_top[..CUT_K.min(uni_top.len())] {
+                    if seen.insert(token) {
+                        cand.push(token);
+                    }
+                }
+                let depth = view.depth_max() as f64 / kn.order() as f64;
+                let mut m = 0.0f64;
+                let mut s0 = [0.0f64; FIT_D];
+                let mut s2 = [[0.0f64; FIT_D]; FIT_D];
+                let mut sexp = 0.0f64;
+                for &token in &cand {
+                    let p = baseline_experts(
+                        token,
+                        &row,
+                        &row1,
+                        uni_row,
+                        &doc,
+                        &decays,
+                        &orders,
+                        patterns.len(),
+                        alpha,
+                        doc_discount,
+                    );
+                    let mix = mix_of(&p, &weights[0], experts);
+                    let low_c = low
+                        .filter(|_| low_ok)
+                        .and_then(|model| model.context_score(&low_s, token))
+                        .unwrap_or(0.0);
+                    let f = candidate_features(&p, depth, low_c);
+                    m += mix;
+                    let w = mix * dot(theta, &f).clamp(-30.0, 30.0).exp();
+                    sexp += w;
+                    for i in 0..FIT_D {
+                        s0[i] += w * f[i];
+                        for j in 0..FIT_D {
+                            s2[i][j] += w * f[i] * f[j];
+                        }
+                    }
+                }
+                let p_y = baseline_experts(
+                    y,
+                    &row,
+                    &row1,
+                    uni_row,
+                    &doc,
+                    &decays,
+                    &orders,
+                    patterns.len(),
+                    alpha,
+                    doc_discount,
+                );
+                let mix_y = mix_of(&p_y, &weights[0], experts);
+                let base_bits = -mix_y.max(f64::MIN_POSITIVE).log2();
+                out.positions += 1;
+                out.base_bits += base_bits;
+                let inside = seen.contains(&y) && m > 0.0;
+                if inside {
+                    out.in_cut += 1;
+                    let low_y = low
+                        .filter(|_| low_ok)
+                        .and_then(|model| model.context_score(&low_s, y))
+                        .unwrap_or(0.0);
+                    let f_y = candidate_features(&p_y, depth, low_y);
+                    if scoring {
+                        let gain = (dot(theta, &f_y) + m.ln() - sexp.ln()) / std::f64::consts::LN_2;
+                        out.model_bits += base_bits - gain;
+                        out.gain_sq += gain * gain;
+                    } else {
+                        let inv = 1.0 / sexp;
+                        let mut ef = [0.0f64; FIT_D];
+                        for i in 0..FIT_D {
+                            ef[i] = s0[i] * inv;
+                            out.g[i] += f_y[i] - ef[i];
+                        }
+                        for i in 0..FIT_D {
+                            for j in 0..FIT_D {
+                                out.h[i][j] += s2[i][j] * inv - ef[i] * ef[j];
+                            }
+                        }
+                    }
+                } else {
+                    out.model_bits += base_bits;
+                }
+            }
+            ctx.advance(y, kn.order(), kn.vocab());
+            doc.push(y);
+            for cache in &mut decays {
+                cache.push(y);
+            }
+            orders.push(y);
+            index += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

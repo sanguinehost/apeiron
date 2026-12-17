@@ -116,6 +116,20 @@ pub(crate) struct AlsReport {
     pub(crate) iters: usize,
     pub(crate) losses: Vec<f64>,
     pub(crate) seconds: f64,
+    /// The polar gauge's condition number `sqrt(lambda_max / lambda_min)` of `VᵀV` after each
+    /// sweep, when the gauge is on. A `NaN` entry means the gauge was refused as singular.
+    pub(crate) cond: Vec<f64>,
+}
+
+/// The polar gauge after each ALS sweep.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum NsMode {
+    /// No orthogonalization; the scalar rebalance is the only gauge fix.
+    Off,
+    /// `V = U P` with the spectrum absorbed into `E`; every logit is preserved.
+    Gauge,
+    /// `V <- U` with the spectrum dropped; the model is constrained to orthonormal outputs.
+    Project,
 }
 
 /// The log-probability smoothing of the ALS target; the same add-`alpha` base as the KN unigram.
@@ -333,6 +347,39 @@ impl LowRank {
         }
     }
 
+    /// The context width `k`.
+    pub(crate) const fn window(&self) -> usize {
+        self.k
+    }
+
+    /// The output width `d`.
+    pub(crate) const fn width(&self) -> usize {
+        self.d
+    }
+
+    /// The context sum into a caller-owned `d`-slot buffer, for a candidate-side score.
+    ///
+    /// Returns `false` on an out-of-vocabulary token, the same domain as [`Self::embed`].
+    pub(crate) fn context_sum(&self, window: &[u32], s: &mut [f32]) -> bool {
+        self.embed(window, s)
+    }
+
+    /// The context-only logit `s · V[y]`, without the unigram bias or the normalizer.
+    pub(crate) fn context_score(&self, s: &[f32], y: u32) -> Option<f64> {
+        let v = self.vocab as usize;
+        let d = self.d;
+        let row = y as usize;
+        if row >= v || s.len() < d {
+            return None;
+        }
+        let vrow = &self.V[row * d..(row + 1) * d];
+        let mut z = 0.0f64;
+        for i in 0..d {
+            z += f64::from(s[i]) * f64::from(vrow[i]);
+        }
+        Some(z)
+    }
+
     /// Mean bits per scored token over up to `max_tokens` positions, first `k` of a document skipped.
     ///
     /// Returns `None` when no document has a scorable position or a scored position holds an
@@ -512,6 +559,7 @@ impl LowRank {
         max_iters: usize,
         budget: Duration,
         threads: usize,
+        ns: NsMode,
     ) -> Option<AlsReport> {
         if cells.is_empty() || max_iters == 0 || threads == 0 || bits == 0 || bits >= 32 {
             return None;
@@ -519,6 +567,7 @@ impl LowRank {
         let mask = (1u64 << bits) - 1;
         let started = Instant::now();
         let mut losses = Vec::new();
+        let mut orth = Vec::new();
         let mut iters = 0usize;
         let mut last = 0.0f64;
         for _ in 0..max_iters {
@@ -535,7 +584,17 @@ impl LowRank {
                 }
             }
             losses.push(self.solve_output(cells, bits, mask, threads));
-            self.rebalance();
+            match ns {
+                NsMode::Off => self.rebalance(),
+                NsMode::Gauge => {
+                    orth.push(self.polar_gauge(true, threads).unwrap_or(f64::NAN));
+                    self.rebalance();
+                }
+                NsMode::Project => {
+                    orth.push(self.polar_gauge(false, threads).unwrap_or(f64::NAN));
+                    self.rebalance();
+                }
+            }
             iters += 1;
             last = iter_started.elapsed().as_secs_f64();
         }
@@ -543,6 +602,7 @@ impl LowRank {
             iters,
             losses,
             seconds: started.elapsed().as_secs_f64(),
+            cond: orth,
         })
     }
 
@@ -572,6 +632,130 @@ impl LowRank {
         }
     }
 
+    /// Replace `V` by its polar factor `U`, optionally absorbing the spectrum into `E`.
+    ///
+    /// For `G = VᵀV` the polar decomposition is `V = U P` with `U = V G^{-1/2}` orthonormal and
+    /// `P = G^{1/2}` symmetric positive definite. `G` is `d × d` and is diagonalized by a cyclic
+    /// Jacobi sweep, so no iteration on the `v × d` factor is needed. This is the fixed point of
+    /// the Newton-Schulz iteration `X <- X(3I - XᵀX)/2`, computed exactly instead of iterated.
+    ///
+    /// With `absorb` the map is exactly logit-preserving: `V <- U` and `E[j] <- P E[j]`, because
+    /// `(P s) . (U y) = s . (Pᵀ U y) = s . (V y)`. Without it the spectrum is dropped, which
+    /// constrains `V` to the Stiefel manifold and changes the model.
+    ///
+    /// Returns the condition number `sqrt(lambda_max / lambda_min)` of `G`, or `None` when `V`
+    /// has no mass or `G` is numerically singular. On `None` nothing is changed, because the
+    /// spectrum then has no inverse square root and the gauge would not be exact.
+    fn polar_gauge(&mut self, absorb: bool, threads: usize) -> Option<f64> {
+        let v = self.vocab as usize;
+        let d = self.d;
+        let n = v.saturating_mul(d);
+        if n == 0 || self.V.len() != n || d == 0 {
+            return None;
+        }
+        let frob = self
+            .V
+            .iter()
+            .map(|&value| f64::from(value) * f64::from(value))
+            .sum::<f64>()
+            .sqrt();
+        if !frob.is_finite() || frob <= 0.0 {
+            return None;
+        }
+        // `x = V / ||V||_F` keeps every eigenvalue of `G = xᵀx` in `(0, 1]` and makes the
+        // singularity test scale-free.
+        let x: Vec<f64> = self
+            .V
+            .iter()
+            .map(|&value| f64::from(value) / frob)
+            .collect();
+        let mut g = vec![0.0f64; d * d];
+        for row in 0..v {
+            let xr = &x[row * d..(row + 1) * d];
+            for i in 0..d {
+                let xi = xr[i];
+                if xi == 0.0 {
+                    continue;
+                }
+                for j in i..d {
+                    g[i * d + j] += xi * xr[j];
+                }
+            }
+        }
+        for i in 0..d {
+            for j in 0..i {
+                g[i * d + j] = g[j * d + i];
+            }
+        }
+        let lambda = jacobi_eigen(&mut g, d)?;
+        let lambda_max = lambda.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let lambda_min = lambda.iter().copied().fold(f64::INFINITY, f64::min);
+        if !lambda_min.is_finite() || !lambda_max.is_finite() || lambda_min <= 1e-13 * lambda_max {
+            return None;
+        }
+        // `g` now holds the eigenvectors as columns. `G^{-1/2} = B diag(1/sqrt(lambda)) Bᵀ` and
+        // `P = frob * B diag(sqrt(lambda)) Bᵀ`, because `G` was built from `x = V / frob`.
+        let mut half = vec![0.0f64; d * d];
+        let mut inv_half = vec![0.0f64; d * d];
+        for i in 0..d {
+            for j in 0..d {
+                let mut sum = 0.0;
+                let mut inv = 0.0;
+                for l in 0..d {
+                    let b = g[i * d + l] * g[j * d + l];
+                    sum += b * lambda[l].sqrt();
+                    inv += b / lambda[l].sqrt();
+                }
+                half[i * d + j] = sum;
+                inv_half[i * d + j] = inv;
+            }
+        }
+        let u: Vec<f64> = {
+            let mut out = vec![0.0f64; n];
+            for row in 0..v {
+                let xr = &x[row * d..(row + 1) * d];
+                let or = &mut out[row * d..(row + 1) * d];
+                for i in 0..d {
+                    let mut sum = 0.0;
+                    for j in 0..d {
+                        sum += xr[j] * inv_half[j * d + i];
+                    }
+                    or[i] = sum;
+                }
+            }
+            out
+        };
+        for (value, &factor) in self.V.iter_mut().zip(&u) {
+            *value = factor as f32;
+        }
+        if absorb {
+            // `E[j][token] <- P E[j][token]` for every position and token, in parallel over rows.
+            let rows = self.k * v;
+            let step = rows.div_ceil(threads.max(1)).max(1);
+            let half = &half;
+            let scale = frob;
+            std::thread::scope(|scope| {
+                for chunk in self.E.chunks_mut(step * d) {
+                    scope.spawn(move || {
+                        let mut row = vec![0.0f64; d];
+                        for target in chunk.chunks_mut(d) {
+                            for i in 0..d {
+                                let mut sum = 0.0;
+                                for l in 0..d {
+                                    sum += half[i * d + l] * f64::from(target[l]);
+                                }
+                                row[i] = sum * scale;
+                            }
+                            for i in 0..d {
+                                target[i] = row[i] as f32;
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        Some(lambda_max.sqrt() / lambda_min.sqrt())
+    }
     /// One position block: solve every `E[j][x]` with the other positions and `V`, `b` fixed.
     fn solve_position(
         &mut self,
@@ -700,6 +884,92 @@ struct FitView<'a> {
 fn chunks_of(cells: &[CountCell], threads: usize) -> Vec<&[CountCell]> {
     let step = cells.len().div_ceil(threads.max(1)).max(1);
     cells.chunks(step).collect()
+}
+
+/// Eigenvalues and eigenvectors of a symmetric `d × d` matrix by cyclic Jacobi rotations.
+///
+/// On return `a` holds the eigenvectors in its columns, in the same order as the returned
+/// eigenvalues. Returns `None` when `a` is not `d * d` or a sweep does not drive the off-diagonal
+/// part below `1e-12` of the diagonal scale, so the caller never reads an unconverged basis.
+fn jacobi_eigen(a: &mut [f64], d: usize) -> Option<Vec<f64>> {
+    if d == 0 || a.len() != d * d {
+        return None;
+    }
+    let mut vectors = vec![0.0f64; d * d];
+    for i in 0..d {
+        vectors[i * d + i] = 1.0;
+    }
+    let mut off;
+    for _ in 0..32 {
+        off = 0.0f64;
+        for p in 0..d {
+            for q in p + 1..d {
+                off = off.max(a[p * d + q].abs());
+            }
+        }
+        let scale = a
+            .iter()
+            .step_by(d + 1)
+            .fold(0.0f64, |acc, value| acc.max(value.abs()))
+            .max(f64::MIN_POSITIVE);
+        if off <= 1e-14 * scale {
+            break;
+        }
+        for p in 0..d {
+            for q in p + 1..d {
+                let apq = a[p * d + q];
+                if apq == 0.0 {
+                    continue;
+                }
+                let tau = (a[q * d + q] - a[p * d + p]) / (2.0 * apq);
+                let t = tau.signum() / (tau.abs() + (1.0 + tau * tau).sqrt());
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let s = t * c;
+                for k in 0..d {
+                    let akp = a[k * d + p];
+                    let akq = a[k * d + q];
+                    a[k * d + p] = c * akp - s * akq;
+                    a[k * d + q] = s * akp + c * akq;
+                }
+                for k in 0..d {
+                    let apk = a[p * d + k];
+                    let aqk = a[q * d + k];
+                    a[p * d + k] = c * apk - s * aqk;
+                    a[q * d + k] = s * apk + c * aqk;
+                }
+                for k in 0..d {
+                    let vkp = vectors[k * d + p];
+                    let vkq = vectors[k * d + q];
+                    vectors[k * d + p] = c * vkp - s * vkq;
+                    vectors[k * d + q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    // The residual of the last sweep, not of the sweep that was tested. A rotation on the final
+    // pass leaves a fresh off-diagonal entry, so the loop's `off` can be stale.
+    off = 0.0f64;
+    for p in 0..d {
+        for q in p + 1..d {
+            off = off.max(a[p * d + q].abs());
+        }
+    }
+    let scale = a
+        .iter()
+        .step_by(d + 1)
+        .fold(0.0f64, |acc, v| acc.max(v.abs()))
+        .max(f64::MIN_POSITIVE);
+    if off > 1e-11 * scale {
+        return None;
+    }
+    let mut lambda: Vec<f64> = (0..d).map(|i| a[i * d + i]).collect();
+    for value in &mut lambda {
+        if !value.is_finite() {
+            return None;
+        }
+    }
+    a.copy_from_slice(&vectors);
+    Some(lambda)
 }
 
 /// Decode the context token at `offset` back from the newest symbol.
@@ -901,14 +1171,26 @@ mod tests {
                 }
             }
         }
-        let mut model = LowRank::new(vocab as u32, 1, 3, 7).unwrap();
-        let report = model
-            .fit_als(&cells, 3, 20, Duration::from_secs(5), 2)
-            .unwrap();
-        assert!(report.iters >= 2, "{report:?}");
-        for x in 0..vocab {
-            let p = model.prob(&[x as u32], ((x + 1) % vocab) as u32).unwrap();
-            assert!(p > 0.5, "p({x}) = {p}, {report:?}");
+        for mode in [NsMode::Off, NsMode::Gauge, NsMode::Project] {
+            let mut model = LowRank::new(vocab as u32, 1, 3, 7).unwrap();
+            let report = model
+                .fit_als(&cells, 3, 20, Duration::from_secs(5), 2, mode)
+                .unwrap();
+            assert!(report.iters >= 2, "{mode:?} {report:?}");
+            let first = report.losses.first().copied().unwrap_or(f64::NAN);
+            let last = report.losses.last().copied().unwrap_or(f64::NAN);
+            assert!(last < first, "{mode:?} {first} -> {last}, {report:?}");
+            // Dropping the spectrum constrains the model; the two logit-preserving modes must
+            // still learn the deterministic successor.
+            if mode != NsMode::Project {
+                for x in 0..vocab {
+                    let p = model.prob(&[x as u32], ((x + 1) % vocab) as u32).unwrap();
+                    assert!(p > 0.5, "{mode:?} p({x}) = {p}, {report:?}");
+                }
+            }
+            if mode != NsMode::Off {
+                assert_eq!(report.cond.len(), report.iters, "{mode:?} {report:?}");
+            }
         }
     }
 
@@ -922,7 +1204,109 @@ mod tests {
             target: (1.1f32 / 2.2).ln(),
         }];
         let mut model = LowRank::new(2, 1, 2, 1).unwrap();
-        let report = model.fit_als(&cells, 1, 4, Duration::ZERO, 1).unwrap();
+        let report = model
+            .fit_als(&cells, 1, 4, Duration::ZERO, 1, NsMode::Off)
+            .unwrap();
         assert_eq!(report.iters, 0);
+    }
+
+    #[test]
+    fn jacobi_reconstructs_a_symmetric_matrix() {
+        let d = 5usize;
+        let mut a = vec![0.0f64; d * d];
+        for i in 0..d {
+            for j in 0..d {
+                a[i * d + j] = 1.0 / (1.0 + i as f64 + 2.0 * j as f64);
+            }
+        }
+        for i in 0..d {
+            for j in 0..i {
+                let value = a[i * d + j];
+                a[j * d + i] = value;
+            }
+        }
+        let original = a.clone();
+        let lambda = jacobi_eigen(&mut a, d).unwrap();
+        // `a` now holds the eigenvectors B; reconstruct B diag(lambda) B^T.
+        let mut rebuilt = vec![0.0f64; d * d];
+        for i in 0..d {
+            for j in 0..d {
+                let mut sum = 0.0;
+                for l in 0..d {
+                    sum += a[i * d + l] * lambda[l] * a[j * d + l];
+                }
+                rebuilt[i * d + j] = sum;
+            }
+        }
+        let error: f64 = original
+            .iter()
+            .zip(&rebuilt)
+            .map(|(x, y)| (x - y) * (x - y))
+            .sum::<f64>()
+            .sqrt();
+        let norm: f64 = original.iter().map(|x| x * x).sum::<f64>().sqrt();
+        assert!(error < 1e-12 * norm, "error {error}, norm {norm}");
+        for i in 0..d {
+            for j in 0..d {
+                let dot: f64 = (0..d).map(|k| a[k * d + i] * a[k * d + j]).sum();
+                let target = if i == j { 1.0 } else { 0.0 };
+                assert!((dot - target).abs() < 1e-12, "B^T B at ({i},{j}) = {dot}");
+            }
+        }
+    }
+
+    #[test]
+    fn polar_gauge_preserves_every_logit() {
+        let vocab = 9u32;
+        let k = 3usize;
+        let d = 4usize;
+        let mut model = LowRank::new(vocab, k, d, 11).unwrap();
+        for (i, value) in model.E.iter_mut().enumerate() {
+            *value = ((i * 37 % 23) as f32 - 11.0) / 7.0;
+        }
+        for (i, value) in model.V.iter_mut().enumerate() {
+            *value = ((i * 53 % 19) as f32 - 9.0) / 5.0;
+        }
+        let context = [2u32, 0, 8];
+        let mut s = vec![0.0f32; d];
+        assert!(model.context_sum(&context, &mut s));
+        let before: Vec<f64> = (0..vocab)
+            .map(|y| model.context_score(&s, y).unwrap())
+            .collect();
+        let cond = model.polar_gauge(true, 2).unwrap();
+        assert!(cond.is_finite() && cond >= 1.0, "{cond}");
+        // The gauge rebuilds `s` from the new `E`, so this checks the absorbed form end to end.
+        assert!(model.context_sum(&context, &mut s));
+        let after: Vec<f64> = (0..vocab)
+            .map(|y| model.context_score(&s, y).unwrap())
+            .collect();
+        for y in 0..vocab as usize {
+            assert!(
+                (before[y] - after[y]).abs() < 1e-5,
+                "y={y} before={} after={}",
+                before[y],
+                after[y]
+            );
+        }
+    }
+
+    #[test]
+    fn polar_gauge_makes_v_orthonormal() {
+        let vocab = 12u32;
+        let d = 5usize;
+        let mut model = LowRank::new(vocab, 2, d, 3).unwrap();
+        for (i, value) in model.V.iter_mut().enumerate() {
+            *value = ((i * 29 % 17) as f32 - 8.0) / 3.0;
+        }
+        assert!(model.polar_gauge(false, 1).is_some());
+        for i in 0..d {
+            for j in 0..d {
+                let dot: f64 = (0..vocab as usize)
+                    .map(|y| f64::from(model.V[y * d + i]) * f64::from(model.V[y * d + j]))
+                    .sum();
+                let target = if i == j { 1.0 } else { 0.0 };
+                assert!((dot - target).abs() < 1e-5, "V^T V at ({i},{j}) = {dot}");
+            }
+        }
     }
 }
