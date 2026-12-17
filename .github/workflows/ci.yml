@@ -183,7 +183,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: System packages
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends opam libgmp-dev pkg-config binutils bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends opam libgmp-dev pkg-config libzstd-dev binutils bubblewrap
 
       - name: Cache opam root and Aeneas build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -191,7 +191,7 @@ jobs:
           path: |
             ${{ env.APEIRON_OPAMROOT }}
             ${{ env.APEIRON_AENEAS_BUILD_ROOT }}
-          key: ${{ runner.os }}-aeneas-${{ hashFiles('proof/opam-switch.export', 'proof/patches/PINS', 'proof/bootstrap.sh') }}
+          key: ${{ runner.os }}-aeneas-${{ hashFiles('proof/opam-switch.export', 'proof/patches/PINS', 'proof/bootstrap.sh', 'proof/tool-identity.py') }}
 
       - name: OCaml closure (pinned switch export)
         run: |
@@ -208,7 +208,10 @@ jobs:
           "$RUNNER_TEMP/elan-init" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Aeneas and Charon (pinned, stripped digests)
+      - name: Tool identity tests
+        run: python3 proof/tool-identity-test.py
+
+      - name: Aeneas and Charon (pinned source, recorded receipt)
         run: proof/bootstrap.sh --step-timeout 3000
 
       - name: Extraction audit and freshness
