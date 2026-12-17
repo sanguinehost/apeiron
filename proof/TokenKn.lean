@@ -31,50 +31,6 @@ def core.marker.PhantomData (T : Type) := Unit
 
 
 
-/-- [apeiron_token::hashtrinity::freq::FreqSide]
-    Source: '../../src/map/hashtrinity/freq.rs', lines 403:0-409:1 -/
-structure hashtrinity.freq.FreqSide (V : Type) where
-  coords : alloc.vec.Vec Std.U64
-  vals : alloc.vec.Vec (core.mem.maybe_uninit.MaybeUninit V)
-  live : alloc.vec.Vec Bool
-
-/-- [apeiron_token::hashtrinity::overflow::Node]
-    Source: '../../src/map/hashtrinity/overflow.rs', lines 165:0-177:1 -/
-structure hashtrinity.overflow.Node (K : Type) (V : Type) where
-  key : Std.U64
-  entries : alloc.vec.Vec (K × (Option V))
-  left : Std.U32
-  right : Std.U32
-  height : Std.U32
-  alive : Bool
-
-/-- [apeiron_token::hashtrinity::overflow::Overflow]
-    Source: '../../src/map/hashtrinity/overflow.rs', lines 183:0-188:1 -/
-structure hashtrinity.overflow.Overflow (K : Type) (V : Type) where
-  nodes : alloc.vec.Vec (hashtrinity.overflow.Node K V)
-  free : alloc.vec.Vec Std.U32
-  root : Std.U32
-  len : Std.Usize
-
-/-- [apeiron_token::hashtrinity::freq::FreqLine]
-    Source: '../../src/map/hashtrinity/freq.rs', lines 557:0-574:1 -/
-structure hashtrinity.freq.FreqLine (V : Type) where
-  ctrl : Slice Std.U8
-  slots : Slice (Std.U64 × (core.mem.maybe_uninit.MaybeUninit V))
-  gshift : Std.U32
-  gmask : Std.Usize
-  bits : Std.U32
-  len : Std.Usize
-  side : hashtrinity.freq.FreqSide V
-  overflow : Option (hashtrinity.overflow.Overflow Std.U64 V)
-
-/-- [apeiron_token::hashtrinity::freq::FreqMap]
-    Source: '../../src/map/hashtrinity/freq.rs', lines 1249:0-1252:1
-    Visibility: public -/
-structure hashtrinity.freq.FreqMap (K : Type) (V : Type) where
-  inner : hashtrinity.freq.FreqLine V
-  _k : core.marker.PhantomData K
-
 /-- [apeiron_token::token_kn::Keying]
     Source: '../../nous/src/token_kn.rs', lines 64:0-73:1 -/
 @[discriminant isize]
@@ -320,6 +276,50 @@ def token_kn.PairTable.get
   token_kn.PairTable.get_loop { start := 0#usize, «end» := slots }
     self.keys self.codes self.overflow self.len key slots index
 
+/-- [apeiron_token::hashtrinity::overflow::Node]
+    Source: '../../src/map/hashtrinity/overflow.rs', lines 165:0-177:1 -/
+structure hashtrinity.overflow.Node (K : Type) (V : Type) where
+  key : Std.U64
+  entries : alloc.vec.Vec (K × (Option V))
+  left : Std.U32
+  right : Std.U32
+  height : Std.U32
+  alive : Bool
+
+/-- [apeiron_token::hashtrinity::overflow::Overflow]
+    Source: '../../src/map/hashtrinity/overflow.rs', lines 183:0-188:1 -/
+structure hashtrinity.overflow.Overflow (K : Type) (V : Type) where
+  nodes : alloc.vec.Vec (hashtrinity.overflow.Node K V)
+  free : alloc.vec.Vec Std.U32
+  root : Std.U32
+  len : Std.Usize
+
+/-- [apeiron_token::hashtrinity::freq::FreqSide]
+    Source: '../../src/map/hashtrinity/freq.rs', lines 403:0-409:1 -/
+structure hashtrinity.freq.FreqSide (V : Type) where
+  coords : alloc.vec.Vec Std.U64
+  vals : alloc.vec.Vec (core.mem.maybe_uninit.MaybeUninit V)
+  live : alloc.vec.Vec Bool
+
+/-- [apeiron_token::hashtrinity::freq::FreqLine]
+    Source: '../../src/map/hashtrinity/freq.rs', lines 557:0-574:1 -/
+structure hashtrinity.freq.FreqLine (V : Type) where
+  ctrl : Slice Std.U8
+  slots : Slice (Std.U64 × (core.mem.maybe_uninit.MaybeUninit V))
+  gshift : Std.U32
+  gmask : Std.Usize
+  bits : Std.U32
+  len : Std.Usize
+  side : hashtrinity.freq.FreqSide V
+  overflow : Option (hashtrinity.overflow.Overflow Std.U64 V)
+
+/-- [apeiron_token::hashtrinity::freq::FreqMap]
+    Source: '../../src/map/hashtrinity/freq.rs', lines 1249:0-1252:1
+    Visibility: public -/
+structure hashtrinity.freq.FreqMap (K : Type) (V : Type) where
+  inner : hashtrinity.freq.FreqLine V
+  _k : core.marker.PhantomData K
+
 /-- [apeiron_token::token_kn::Level]
     Source: '../../nous/src/token_kn.rs', lines 556:0-563:1 -/
 structure token_kn.Level where
@@ -386,7 +386,7 @@ def token_kn.shard_of
   ok (i2 &&& mask)
 
 /-- [apeiron_token::token_kn::table_get]:
-    Source: '../../nous/src/token_kn.rs', lines 2394:0-2396:1 -/
+    Source: '../../nous/src/token_kn.rs', lines 2823:0-2825:1 -/
 def token_kn.table_get
   (map : token_kn.PairTable) (key : Std.U64) : Result Std.U32 := do
   token_kn.PairTable.get map key
@@ -486,7 +486,7 @@ def token_kn.TokenKn.read_exact_count_at
     ok (some (i, i1))
 
 /-- [apeiron_token::word_context_stat_increment]:
-    Source: 'lib.rs', lines 28:0-33:1
+    Source: 'lib.rs', lines 31:0-36:1
     Visibility: public -/
 def word_context_stat_increment
   (stat : token_kn.ContextStat) (count : Std.U32) :
@@ -495,7 +495,7 @@ def word_context_stat_increment
   token_kn.ContextStat.increment stat count
 
 /-- [apeiron_token::word_token_kn_read_exact_count]:
-    Source: 'lib.rs', lines 40:0-47:1
+    Source: 'lib.rs', lines 43:0-50:1
     Visibility: public -/
 def word_token_kn_read_exact_count
   (kn : token_kn.TokenKn) (view : token_kn.KnView) (token : Std.U32)
