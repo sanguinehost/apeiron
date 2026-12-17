@@ -94,25 +94,19 @@ if [ -e "$CHARON_DRIVER" ]; then
 fi
 tool_sha256 "$AENEAS"
 
-# Fail-closed tool identity (added 2026-10-05). The block above PRINTS the tool digests; this
-# asserts the selected translator is the pinned one. Before this, an ambient `AENEAS_HOME` (see the
-# header) could select a different translator and change the evidence's tool identity with no
-# refusal — the script only printed the digest. A repin is deliberate: edit `proof/patches/PINS`.
-PINNED_TRANSLATOR_SHA256=$(sed -n 's/^AENEAS_TRANSLATOR_SHA256=//p' "$PROOF_DIR/patches/PINS")
-if [ -z "$PINNED_TRANSLATOR_SHA256" ]; then
-    echo "tool-identity: FAIL proof/patches/PINS has no AENEAS_TRANSLATOR_SHA256" >&2
-    exit 2
-fi
+# Fail-closed tool identity. The block above PRINTS the tool digests; this asserts the selected
+# translator is the pinned one: its digest matches a known PINS set or a bootstrap receipt whose
+# source fields equal the current PINS and opam export. An ambient `AENEAS_HOME` (see the header)
+# cannot silently select a different translator; a rebuild is accepted only through a receipt
+# recorded by proof/bootstrap.sh.
 SELECTED_TRANSLATOR_SHA256=$(sha256sum "$AENEAS" | cut -d' ' -f1)
-CANON_TRANSLATOR_SHA256=$(sed -n 's/^AENEAS_TRANSLATOR_CANON_SHA256=//p' "$PROOF_DIR/patches/PINS")
-HOST_TRANSLATOR_SHA256=$(sed -n 's/^AENEAS_TRANSLATOR_HOST_SHA256=//p' "$PROOF_DIR/patches/PINS")
-if [ "$SELECTED_TRANSLATOR_SHA256" != "$PINNED_TRANSLATOR_SHA256" ] && [ "$SELECTED_TRANSLATOR_SHA256" != "$CANON_TRANSLATOR_SHA256" ] \
-    && [ "$SELECTED_TRANSLATOR_SHA256" != "$HOST_TRANSLATOR_SHA256" ]; then
-    echo "tool-identity: FAIL selected translator sha256=$SELECTED_TRANSLATOR_SHA256 != pinned $PINNED_TRANSLATOR_SHA256, canonical $CANON_TRANSLATOR_SHA256 or host $HOST_TRANSLATOR_SHA256 (AENEAS_HOME=$AENEAS_HOME)" >&2
-    echo "tool-identity: a rebuild that does not reproduce the pinned translator has not reproduced the translator; set AENEAS_HOME to the pinned install, or repin deliberately in proof/patches/PINS" >&2
+if ! python3 "$PROOF_DIR/tool-identity.py" check --proof "$PROOF_DIR" --home "$AENEAS_HOME" \
+    --tools aeneas --quiet; then
+    echo "tool-identity: FAIL selected translator sha256=$SELECTED_TRANSLATOR_SHA256 matches no PINS set and no valid bootstrap receipt (AENEAS_HOME=$AENEAS_HOME)" >&2
+    echo "tool-identity: run proof/bootstrap.sh from the pinned sources, or repin deliberately in proof/patches/PINS" >&2
     exit 1
 fi
-echo "tool-identity: OK translator $SELECTED_TRANSLATOR_SHA256 == pinned"
+echo "tool-identity: OK translator $SELECTED_TRANSLATOR_SHA256 == accepted identity"
 
 echo "== source =="
 # Every listed source must exist: a missing live source fails the digest stage instead of being

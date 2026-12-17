@@ -22,20 +22,18 @@ cd proof && lake build TokenKn TokenKnRefine
 cd proof/corpus && lake build AxiomAudit
 ```
 
-`extract.sh` refuses unless `target/aeneas/{aeneas,charon,charon-driver}` hash to a `PINS` set: the
-original installation (`*_SHA256`), the CI runner image's canonical build (`*_CANON_SHA256`), or the
-recorded host build (`*_HOST_SHA256`). It overwrites `proof/TokenKn.lean`; the freshness check is
-`git diff --exit-code proof/TokenKn.lean`. `proof/regen.sh --check` covers `ApeironWord.lean` only.
+`extract.sh` refuses unless `target/aeneas/{aeneas,charon,charon-driver}` hash to a `PINS` set
+(original `*_SHA256`, canonical runner `*_CANON_SHA256`, or host `*_HOST_SHA256`) or match a valid
+bootstrap receipt `target/aeneas/tool-identity.txt` whose source fields equal the current
+`proof/patches/PINS` and opam switch export. It overwrites `proof/TokenKn.lean`; the freshness check
+is `git diff --exit-code proof/TokenKn.lean`. `proof/regen.sh --check` covers `ApeironWord.lean` only.
 
-The committed file is the host-build regeneration: Aeneas `505b6ca` and Charon `b104e24` built from
-the pinned sources with both patches, the opam closure at `/tmp/apeiron-opam`, and the
-`*_HOST_SHA256` binaries. It reproduces the earlier release-build body exactly; the only change is
-the `Source:` line spans, which follow seven lines of edits to `nous/src/token_kn.rs` made after that
-extraction. The canonical runner digests do not reproduce on this host (Ubuntu 24.04.4, glibc
-2.39-0ubuntu8.12): the OCaml runtime and Rust startup objects that `strip` keeps differ between host
-images. The source commit, tree and patch digests are the portable identity; the host digest names
-the binary that produced the file. Regeneration is byte-identical, so the tool-identity item is
-closed.
+The committed file was generated with Aeneas `505b6ca` and Charon `b104e24` built from the pinned
+sources with both patches and the opam closure at `/tmp/apeiron-opam`; its `Source:` spans follow
+the current `nous/src/token_kn.rs`. Regeneration is byte-identical under that source identity. The
+exact binary digest is a host receipt (`*_HOST_SHA256` in `PINS` names this host's build; a fresh
+bootstrap records its own), while the source commits, trees, patch digests, base-file digests,
+archive digest and opam switch export are the portable identity.
 
 ## Result
 

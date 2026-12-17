@@ -4,9 +4,10 @@
 #   proof/token_extract/extract.sh
 #
 # The tools are read from `target/aeneas` (the `proof/bootstrap.sh` install). The script asserts a
-# PINS digest for each tool before it translates, so a release archive or an unpinned local build is
-# refused. A build accepts the original installation's digests or the canonical `*_CANON_SHA256`
-# set that a fresh `bootstrap.sh` produces; `proof/bootstrap.sh` is the only supported producer.
+# PINS digest or a valid bootstrap receipt for each tool before it translates, so a release archive
+# or an unpinned local build is refused. A fresh `bootstrap.sh` records its host-bound stripped
+# digests in `tool-identity.txt` beside the binaries together with the source pins it verified;
+# `proof/bootstrap.sh` is the only supported producer.
 set -euo pipefail
 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -22,18 +23,11 @@ for f in "$CHARON" "$CHARON_DRIVER" "$AENEAS"; do
     [ -x "$f" ] || { echo "extract: missing executable $f (run proof/bootstrap.sh)" >&2; exit 2; }
 done
 
-. "$PROOF_DIR/patches/PINS"
-check_digest() {
-    got=$(sha256sum "$1" | cut -d' ' -f1)
-    [ "$got" = "$2" ] || [ "$got" = "$3" ] || [ "$got" = "$4" ] || {
-        echo "extract: $1 sha256=$got != pinned $2, canonical $3 or host $4" >&2
-        echo "extract: the translator that produced the committed file is identified by these pins" >&2
-        exit 1
-    }
-}
-check_digest "$AENEAS" "$AENEAS_TRANSLATOR_SHA256" "$AENEAS_TRANSLATOR_CANON_SHA256" "$AENEAS_TRANSLATOR_HOST_SHA256"
-check_digest "$CHARON" "$CHARON_SHA256" "$CHARON_CANON_SHA256" "$CHARON_HOST_SHA256"
-check_digest "$CHARON_DRIVER" "$CHARON_DRIVER_SHA256" "$CHARON_DRIVER_CANON_SHA256" "$CHARON_DRIVER_HOST_SHA256"
+if ! python3 "$PROOF_DIR/tool-identity.py" check --proof "$PROOF_DIR" --home "$AENEAS_HOME" \
+    --tools aeneas,charon,charon-driver; then
+    echo "extract: the translator that produced the committed file is identified by PINS or a bootstrap receipt" >&2
+    exit 1
+fi
 
 # Charon invokes the pinned rustc. The sysroot cache is keyed by the toolchain Charon reports, as in
 # `proof/regen.sh`; an empty directory is not a built sysroot and is not created here.
