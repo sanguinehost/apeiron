@@ -45,6 +45,7 @@ struct Args {
     lag: usize,
     tune_bytes: u64,
     shuffle: bool,
+    cmi: bool,
 }
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
@@ -63,6 +64,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
         lag: 4,
         tune_bytes: 0,
         shuffle: false,
+        cmi: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -82,6 +84,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
             "--lag" => args.lag = value()?.parse()?,
             "--tune-bytes" => args.tune_bytes = value()?.parse()?,
             "--shuffle" => args.shuffle = true,
+            "--cmi" => args.cmi = true,
             other => return Err(format!("unknown argument {other:?}").into()),
         }
     }
@@ -265,6 +268,36 @@ struct Score {
     bits: Vec<f64>,
     scored: u64,
     wall: f64,
+    /// Per-depth total bits: `ladder[d]` sums `-log2` of the read that stops at depth `d`.
+    ladder: Vec<f64>,
+    /// Per-depth `sum(b_d - b_{d+1})`: the information the next context byte carries.
+    delta: Vec<f64>,
+    /// Per-depth `sum((b_d - b_{d+1})^2)`, for the paired standard error.
+    delta_sq: Vec<f64>,
+}
+
+/// Print the per-depth conditional ladder and each added context byte's information.
+///
+/// `I(next byte; byte_{t-d-1} | suffix_d) = H_d - H_{d+1}` holds in expectation; the `delta` column
+/// is its paired estimate and `se` is the standard error of that estimate over positions.
+fn print_ladder(name: &str, score: &Score) {
+    let n = score.scored as f64;
+    println!("{name} conditional ladder over {n} positions:");
+    for d in 0..score.delta.len() {
+        let h0 = score.ladder[d] / n;
+        let h1 = score.ladder[d + 1] / n;
+        let mean = score.delta[d] / n;
+        let var = if score.scored > 1 {
+            ((score.delta_sq[d] - n * mean * mean) / (n - 1.0)).max(0.0)
+        } else {
+            0.0
+        };
+        let se = (var / n).sqrt();
+        println!(
+            "  depth {d} -> {}: H {h0:.4} -> {h1:.4} bits/B, CMI {mean:.4} +/- {se:.4}",
+            d + 1
+        );
+    }
 }
 
 /// Score `path` before folding each byte (`update`) or without folding it (`frozen`).
@@ -272,8 +305,8 @@ struct Score {
 /// `bits[i]` is the total for `LAMBDAS[i]`. The cell fold is read only when it is present; with no
 /// cell fold the vector has one entry, the main fold. `shuffle` draws the cell from the training
 /// cell histogram instead of the sketch, the control that keeps the cell marginal and breaks its
-/// association with the text.
-#[allow(clippy::too_many_arguments)]
+/// association with the text. `cmi` also accumulates the per-depth ladder and its paired deltas.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn score(
     fold: &mut CountFold,
     soft: &mut Option<CountFold>,
@@ -284,6 +317,7 @@ fn score(
     update: bool,
     shuffle: bool,
     cells: &[u64],
+    cmi: bool,
 ) -> Result<Score, Box<dyn Error>> {
     fold.reset();
     if let Some(soft) = soft {
@@ -298,6 +332,9 @@ fn score(
         vec![0.0]
     };
     let mut bits = vec![0.0f64; lambdas.len()];
+    let mut ladder = vec![0.0f64; fold.order()];
+    let mut delta = vec![0.0f64; fold.order().saturating_sub(1)];
+    let mut delta_sq = vec![0.0f64; fold.order().saturating_sub(1)];
     let mut reader = BufReader::with_capacity(CHUNK, File::open(path)?);
     if offset > 0 {
         reader.seek(SeekFrom::Start(offset))?;
@@ -346,6 +383,19 @@ fn score(
                 }
                 if fold.context_len() == full {
                     let p_fold = fold.read(byte).expect("symbol is in the alphabet");
+                    if cmi {
+                        let read = fold.ladder(byte).expect("symbol is in the alphabet");
+                        for d in 0..=full {
+                            ladder[d] -= read[d].max(f64::MIN_POSITIVE).log2();
+                        }
+                        for d in 0..full {
+                            let lo = read[d].max(f64::MIN_POSITIVE).ln();
+                            let hi = read[d + 1].max(f64::MIN_POSITIVE).ln();
+                            let step = (hi - lo) / std::f64::consts::LN_2;
+                            delta[d] += step;
+                            delta_sq[d] += step * step;
+                        }
+                    }
                     if let Some(soft) = soft {
                         let p_soft = soft.read(byte).expect("symbol is in the alphabet");
                         for (lambda, total) in lambdas.iter().zip(bits.iter_mut()) {
@@ -379,6 +429,9 @@ fn score(
         bits,
         scored,
         wall: start.elapsed().as_secs_f64(),
+        ladder,
+        delta,
+        delta_sq,
     })
 }
 
@@ -577,6 +630,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             false,
             args.shuffle,
             &cells,
+            args.cmi,
         )?;
         print_curve("tune", &tune, &lambdas);
         let best = tune
@@ -599,8 +653,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         false,
         args.shuffle,
         &cells,
+        args.cmi,
     )?;
     print_curve("frozen", &frozen, &lambdas);
+    if args.cmi {
+        print_ladder("frozen", &frozen);
+    }
     if soft.is_some() && args.tune_bytes == 0 {
         let best = frozen
             .bits
@@ -622,6 +680,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         true,
         args.shuffle,
         &cells,
+        args.cmi,
     )?;
     print_curve("streaming", &streaming, &lambdas);
     if soft.is_some() {
