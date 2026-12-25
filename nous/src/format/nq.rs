@@ -45,6 +45,7 @@
 
 use core::fmt;
 use std::ops::{Deref, DerefMut};
+#[cfg(target_os = "linux")]
 use std::sync::Arc;
 
 /// The pack magic: `APNQPK01`.

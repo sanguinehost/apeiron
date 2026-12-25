@@ -54,9 +54,6 @@ mod win {
         unsafe { GetProcAddress(handle, symbol.as_ptr()) }
     }
 }
-#[cfg(windows)]
-use win::dlopen;
-
 /// `dlsym(handle, name)` on Unix; on Windows the same step through `GetProcAddress`. The symbol is
 /// the Unix name spelled with a trailing NUL, so one call site serves both hosts.
 pub(crate) unsafe fn dlsym_step(lib: *mut c_void, symbol: &[u8]) -> *mut c_void {
@@ -890,6 +887,7 @@ const ST_IMPORT_MEMORY_HOST_POINTER_INFO: u32 = 1000178000;
 // `mmap`/`munmap`, declared rather than pulled in as a dependency: this file is a hand-written
 // Vulkan loader and already speaks raw FFI, and two syscalls do not justify a new crate edge in
 // `modelfold`. Signatures from `mman.h`; the constants are the Linux ABI's and are stable.
+#[cfg(unix)]
 unsafe extern "C" {
     fn mmap(
         addr: *mut c_void,
@@ -936,6 +934,15 @@ on Windows the buffer stays in RAM"
     );
     None
 }
+/// Release a mapping `map_half` returned. Windows never has one (it refuses the import), so the
+/// call is a no-op there and the `munmap` symbol stays out of the Windows link.
+#[cfg(unix)]
+unsafe fn unmap_half(ptr: *mut c_void, bytes: usize) {
+    munmap(ptr, bytes);
+}
+#[cfg(windows)]
+unsafe fn unmap_half(_ptr: *mut c_void, _bytes: usize) {}
+
 const ST_MEMORY_HOST_POINTER_PROPERTIES: u32 = 1000178001;
 const EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION: u32 = 1 << 7;
 
@@ -2384,7 +2391,7 @@ impl Vk {
         );
         if r != 0 {
             eprintln!("host-ptr: vkGetMemoryHostPointerPropertiesEXT -> {r}");
-            munmap(ptr, bytes as usize);
+            unmap_half(ptr, bytes as usize);
             return None;
         }
         let allowed = req.memory_type_bits & hp.memory_type_bits;
@@ -2425,7 +2432,7 @@ impl Vk {
 = 0x{allowed:x}, {bytes} B)",
                 req.memory_type_bits, hp.memory_type_bits
             );
-            munmap(ptr, bytes as usize);
+            unmap_half(ptr, bytes as usize);
             return None;
         }
         check(
@@ -2486,7 +2493,7 @@ impl Vk {
         );
         if r != 0 {
             eprintln!("anon-probe: hostPointerProperties -> {r}");
-            munmap(ptr, bytes as usize);
+            unmap_half(ptr, bytes as usize);
             return false;
         }
         eprintln!(
@@ -2523,7 +2530,7 @@ impl Vk {
             }
         }
         if !ok {
-            munmap(ptr, bytes as usize);
+            unmap_half(ptr, bytes as usize);
         }
         ok
     }

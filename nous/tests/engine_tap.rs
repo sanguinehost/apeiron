@@ -374,7 +374,7 @@ fn untapped_prefill_equals_single_token_steps() {
         .expect("prefill");
     let mut single = engine.state(16).expect("state");
     let _ = std::fs::remove_file(&path);
-    assert!(rows.is_empty());
+    assert_eq!(rows.len(), 0);
     assert_eq!(cols.len(), tokens.len());
     for (pos, &t) in tokens.iter().enumerate() {
         let want = engine

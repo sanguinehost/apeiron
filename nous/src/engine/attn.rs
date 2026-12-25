@@ -335,6 +335,7 @@ fn checked_geometry(
 
 /// The byte offsets of the `(key, value)` planes of `layer` in a cache file whose planes are each
 /// `plane_bytes` wide, key then value per layer.
+#[cfg(target_os = "linux")]
 fn plane_offsets(plane_bytes: usize, layer: usize) -> Option<(usize, usize)> {
     let k = plane_bytes.checked_mul(layer.checked_mul(2)?)?;
     let v = k.checked_add(plane_bytes)?;
@@ -4298,6 +4299,7 @@ mod tests {
     }
 
     /// A unique path under the temp dir for a cache-file test.
+    #[cfg(target_os = "linux")]
     fn temp_path(tag: &str) -> std::path::PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

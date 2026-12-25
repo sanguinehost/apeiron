@@ -669,7 +669,7 @@ fn build_at_separates_sigma_and_preserves_stream_order() {
     .unwrap();
     assert_eq!(table.get_at(Sigma::Parabolic, &1), &[2, 1]);
     assert_eq!(table.get_at(Sigma::Hyperbolic, &1), &[9]);
-    assert!(table.get_at(Sigma::Elliptic, &1).is_empty());
+    assert_eq!(table.get_at(Sigma::Elliptic, &1).len(), 0);
 }
 
 /// Control 1: a certified direct-index key routes by its coordinate and round-trips across growth.
@@ -1454,7 +1454,7 @@ fn encircle_reduce_all_of_an_empty_table_is_the_identity() {
         sigma: Sigma::Parabolic,
     };
     assert_eq!(table.reduce_all(&witness), AffineStep::id());
-    assert!(table.values_in_order().is_empty());
+    assert_eq!(table.values_in_order().len(), 0);
 }
 
 #[test]
