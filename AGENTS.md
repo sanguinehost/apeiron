@@ -9,22 +9,20 @@ which depends on `apeiron`. The Rust is extracted to Lean with Aeneas and Charon
 link the extracted bodies to the canonical definitions in `proof/canonical/`. The
 [book](book/src/introduction.md) is the reader's documentation.
 
-## The goal
+## What this repository is
 
-Run a 7B-class model on the 6.6 GiB laptop at about 20 tok/s on the CPU with a 200,000-token
-context, leaving at least 2 GiB available for four or five coding-agent sessions. Serve it through
-`nous/serve/` into `../intent`, replace DeepSeek usage to a measured degree, and ship the quantiser, the
-context method and the Vulkan/SPIR-V kernels as open source, with the kernels formally verified
-through Aeneas and Lean.
+This repository is the home of `apeiron` and `nous`: the algebra `R[x]/(x² - σ)` and its `Cell<i64>`
+word kernel, deterministic flat/spill tables, crypto and policy kernels, and the neural,
+count-memory, GGUF inference, quantisation and Vulkan/SPIR-V stack, with the Lean proof bridge
+alongside them.
 
-`GOAL.md` is the canonical statement of work, the acceptance criteria and the current status. The
-criteria are Q1 rate, Q2 quality, M1 memory, T1 decode, T2 turn latency, C1 context state, C2
-context quality, I1 Intent integration, I2 DeepSeek replacement, V1–V4 Vulkan/SPIR-V/Lean, O1 open
-source, G1–G3 gates and receipts, and S1 load safety.
+Changes are judged by their own correctness evidence, tests, measurements and stated scope, not
+against a fixed model-size or throughput target. A pack, a benchmark row, a demo or a single
+measurement is evidence for the artifact it measured and for nothing above it; every claim states
+what it does not cover.
 
-The card in `../sanguine.sh` is an artifact of the goal, not the goal. A pack, a benchmark row, a
-12-row sample, a 0.6B result or a single speedup is an artifact. A receipt advances a criterion; it
-does not close it. Every receipt names the criterion it advances and the part it leaves open.
+`GOAL.md` records historical planning and status. It is reference material, not a mandatory target
+for every change.
 
 ## One path
 
@@ -50,8 +48,9 @@ block core may use a different instruction; that is a dot dial on the same loop.
 
 The one exception is the correctness oracle: `matvec_fixed` on the dequantised weights, or the
 per-column `matvec_q8act`. It exists to validate the fast path, never as a production route. An
-acceptance run keeps it to at most about ten tokens. A verification campaign too slow for this
-laptop runs on a rented host (vast.ai or GCP), not on the laptop and not as a second path.
+acceptance run keeps it to at most about ten tokens. A verification campaign too slow for the
+available machine runs on a larger or rented host (for example vast.ai or a cloud VM), not as a
+second path.
 
 Debt, not precedent: the pooled `Q8_0` VNNI entry and the pooled `Q4_K`/`Q6_K` entries still sit
 beside the shared loop. They fold into it next. New work does not copy their shape.
@@ -63,8 +62,8 @@ prefill at each participant count, decode at each context, and the turn. The mec
 and the code its compiler emits, read together. A ratio copied from a table is not the mechanism,
 and an estimate from the C is a `model` until the emitted code is on disk.
 
-1. **Pin the source.** `~/llama.cpp` is a clone at the commit the comparison receipt names
-   (`049326a` today); `git -C ~/llama.cpp log -1` is the provenance line. Read the kernel that owns
+1. **Pin the source.** Keep a local `llama.cpp` clone at the commit the comparison receipt names
+   (`049326a` today); `git -C <llama.cpp-clone> log -1` is the provenance line. Read the kernel that owns
    the phase: `ggml/src/ggml-cpu/arch/x86/repack.cpp` (the repacked GEMM,
    `ggml_gemm_q8_0_4x8_q8_0`, `ggml_gemm_q4_K_8x8_q8_K`), `ggml/src/ggml-cpu/arch/x86/quants.c`
    (the vector dots), `ggml/src/ggml-cpu/vec.cpp`, `ggml/src/ggml-cpu/ops.cpp`.
@@ -89,113 +88,45 @@ port removes.
 
 ## Resource discipline
 
-**Heavy jobs run on the OVH box while its credit lasts, not here.** `ubuntu@139.99.223.161`
-(Sydney; 8 vCPU EPYC Milan, 32 GiB, 200 GB disk; A$300 trial credit to 2026-12-24 with A$233 left
-twelve days out) holds a copy of this tree under `~/Workspace/apeiron-nq` and runs one heavy job at
-a time under `~/bin/adg` (16 GiB cap, 8 jobs, 800% CPU, swap zero):
+Use the machine you have. Nothing in this repository requires a particular remote host or account.
+Run one heavy job at a time on a machine (build, test, fit, benchmark) and leave room for the
+desktop and other work. When a local resource guard is available, run heavy jobs through it; on a
+shared or memory-constrained host, check free memory and load first, cap jobs and threads for the
+machine (for example `cargo -j 1`), set swap to zero where appropriate, and do not run `cargo`,
+`bun`, `npm`, `mix`, `make`, `just` or `docker build` in parallel with another heavy job. A command
+that spawns an uncapped build is not admitted and its result is not evidence. Do not call a real
+binary by absolute path or reset `PATH`.
 
-```sh
-rsync -az --delete --exclude target/ --exclude .git --exclude .intent/ --exclude .claude/ \
-  --exclude node_modules/ --exclude _build/ --exclude deps/ --exclude dist/ ./ \
-  ubuntu@139.99.223.161:Workspace/apeiron-nq/
-ssh ubuntu@139.99.223.161 'cd ~/Workspace/apeiron-nq && ~/bin/adg run -- <command>'
-```
+**Device work.** A Vulkan or CUDA result is evidence for the device and driver it ran on; name the
+device, driver and host in the receipt. Before a **timed** device run, make sure the GPU is quiet;
+on NVIDIA, `nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader` should report
+under 10% and under 2048 MiB used, and anything higher means wait, because a kernel under a game or
+another job is measured beside it. A correctness run or a CPU build can proceed while the GPU is
+busy with other work if memory allows, but a **timed** result taken under load is not evidence. The
+target device's own measurement is the one that decides a target claim; a faster machine does not
+stand in for it. A device correctness gate (`tools/gpu-correctness-gate.sh`) needs a Vulkan device
+and therefore does not run in CI; run it on a host that has one.
 
-For an edit, `~/bin/box-push apeiron-nq` sends only the files `git status` reports and
-`~/bin/box-run apeiron-nq <command>` runs one guarded command there; the full-tree rsync above is
-the first sync only. The current uncommitted tree is 524 KB, against 300 MB for the tree.
+A host with the pinned `glslc` (the version and flags are in `tools/provenance.toml`) reproduces
+the committed `nous/src/gpu/spirv` images byte-for-byte; a host without that compiler may fail the
+byte comparison for toolchain reasons rather than a code defect, and a host without a Vulkan device
+can do the byte check but not the device tests. State the host, toolchain and what was skipped in
+the receipt. CPU-tier results (`cargo test --workspace --locked`, clippy, fmt,
+`tools/check-claims.py`, `tools/book-check.py`, `mdbook build` and `mdbook test`,
+`proof/regen.sh --check`) are decided by CPU load and free memory like any other job; a shader, a
+Vulkan device test and a GPU fit are the jobs the device decides.
 
-The box is a copy, not a checkout: it has no `.git`, and `.intent/` and `.claude/` are owner state
-and stay here. Commit here; rsync a file edited there back before committing it. The box serves six
-repositories: one heavy job at a time, and a lane does not rsync into a tree another lane is
-building. A gate result from the box is evidence for the CPU tier and the documentation checks; the
-GPU tier's pinned `glslc` is on the PC, not the box. A **timed** result from
-the box is not evidence for the laptop: the target device is the laptop (i5-10210U, 15 W, 6 MB L3),
-so a speed claim names the laptop and is confirmed here in a quiet window.
-
-**The GPU host is the Windows PC, `lucas@100.117.105.92`** (i9-14900KF, 32 threads; 64 GiB; RTX
-5080, driver 32.0.16.1742 at Vulkan 1.4; 1.9 TB disk, 668 GB free). Windows 11 has an OpenSSH
-server and a native Rust 1.100.1 MSVC toolchain. The Linux host is Ubuntu under WSL2:
-
-```sh
-ssh lucas@100.117.105.92 'wsl -d Ubuntu -- su - lucas -c "<command>"'
-```
-
-It holds `cargo`, `clang`, `cmake`, `ninja` and 953 GB on `/`; `~/.cargo/bin` is on the login PATH
-only, so a non-login shell sources `~/.cargo/env`.
-
-The PC is outside the laptop's guard and counts in the workspace's one heavy job: `cargo` runs there
-unguarded, one heavy job at a time across all three hosts. The session is elevated: every command
-there runs as administrator without a prompt, so a command that changes the machine says so first.
-
-The 5080 is a Windows Vulkan device and not a WSL one. The driver registers its ICD through the
-adapter's PnP key (`VulkanDriverName`) and the loader adds it with no value under
-`HKLM\SOFTWARE\Khronos\Vulkan\Drivers`; a second manifest for `nvoglv64.dll` under that key adds no
-device, and Windows lists one 5080 at Vulkan 1.4.351. In the guest, `/dev/dxg` and the NVIDIA
-userspace give CUDA only (`nvidia-smi`: `NVIDIA GeForce RTX 5080, 16303 MiB, 617.42`); no Vulkan
-library or ICD exists for Linux, so a guest `vulkaninfo` lists `llvmpipe` (CPU) or nothing, and a
-guest run is a GPU run only when its `vulkaninfo --summary` lists `NVIDIA GeForce RTX 5080`. A CUDA
-result from the guest is evidence for the CUDA path, not for a Vulkan kernel.
-
-The guest holds `glslc` v2026.4, built from the pinned shaderc tag into `/usr/local/bin` (SPIRV-Tools
-v2026.4 `ef96ed76`, glslang `e1b562a8`), and it reproduces all 20 committed `nous/src/gpu/spirv` images
-byte-for-byte with the flags in `tools/provenance.toml`. The guest is CPU-only, so that is the
-byte check and not a device test. Windows has no `glslc`; a Windows GPU run needs it there, and the
-`vulkaninfo --summary` on Windows, not the guest's, names a Vulkan device. The tree is synced
-through WSL: the Windows toolchain has no `rsync`, and an edit made in the guest is rsynced back
-before it is committed. The same excludes apply, and the PC's disk holds an artifact, not a tree.
-
-A PC result is evidence for the CPU tier and the documentation checks, as a box result is. A
-Windows GPU result is evidence for the PC's device; the laptop keeps its own claim. A **timed**
-result from the PC is evidence for the PC, not for the laptop. This holds for every maintainer-gate
-step and every documentation check that needs only the CPU: `cargo test --workspace --locked`,
-clippy, fmt, `tools/check-claims.py`, `tools/book-check.py`, `mdbook build` and `mdbook test`, and
-`proof/regen.sh --check`. They are decided by CPU load and free memory like any other job and run
-while a game is up. A shader, a Vulkan device test and a GPU fit are the jobs the device decides.
-
-The PC is also the CPU host that outlives the box. The OVH trial credit expires; when it does, the
-PC takes the box's role in this section. It holds 32 threads against the box's 8 and 32 GiB of 64,
-so it is the larger of the two and the one a fit campaign or a Lean build goes to first.
-
-The PC is a shared household machine. A job there is decided by CPU load and free memory, which is
-what a build consumes:
-
-```sh
-ssh lucas@100.117.105.92 'wsl -d Ubuntu -- su - lucas -c "free -m | head -2; uptime"'
-```
-
-A load average near `nproc` or free memory that cannot hold the link step means wait; an idle CPU
-with tens of GiB free means build. A game holds the 5080 — the measured case is 91–97% of it, about
-10 GiB of 16.3 GiB VRAM, 250–272 W, 20–29% of 32 threads and 13.8 GiB of 64 GiB — and free RAM stays
-near 32 GiB with one live. It makes a **timed** result useless as evidence and nothing else: a
-correctness run, a `cargo test` or a Lean build proceeds while a game is up.
-
-A job that needs the device is the exception, and it is decided by the device:
-
-```sh
-ssh lucas@100.117.105.92 'nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader'
-```
-
-Under 10% and under 2048 MiB runs it; anything else waits, because a kernel under a game is measured
-beside a game.
-
-When a command must run here it goes through
-[`~/Workspace/tools/agent-guard`](/home/lucas/Workspace/tools/agent-guard) under
-[`~/Workspace/RESOURCE_GUARD.md`](/home/lucas/Workspace/RESOURCE_GUARD.md): one heavy job across the
-workspace, cap `clamp(MemAvailable - 1 GiB, 500 MiB, 2 GiB)`, swap zero, refusal below 1 GiB. Do
-not run `cargo`, `bun`, `npm`, `mix`, `make`, `just` or `docker build` outside it; do not call a
-real binary by absolute path or reset `PATH`. A command that spawns an uncapped build is not
-admitted and its result is not evidence.
-
-**Disk is the binding resource.** The laptop is above 85% used; `intent/target` alone is
-49 GB. `target/`, `_build/`, `node_modules/`, `deps/` and `dist/` are built on the box or not at
-all, are never committed, and are never rsynced. Copy an artifact, not a tree.
+**Disk is often the binding resource.** Build products (`target/`, `_build/`, `node_modules/`,
+`deps/`, `dist/`, `proof/.lake/`, `proof/corpus/.lake/`) are never committed and are never shared
+between incompatible toolchains. Copy an artifact, not a tree, and keep enough free disk for the
+job before starting it.
 
 ## Orient
 
-1. `GOAL.md`, then `book/src/introduction.md`, then the chapter for the area you change.
+1. `book/src/introduction.md`, then the chapter for the area you change.
 2. `proof/README.md`: extraction, the bridge, exact commands, what is not established.
 3. The source you will change, read in full. A summary of a file is not the file.
+4. `GOAL.md` when you need historical planning or status; it is not an obligatory target.
 
 Where a document disagrees with the source or a gate, the source and the gate win. Fix the
 document.
@@ -206,7 +137,7 @@ For agents. The task as stated is the authorisation; do not ask for it again.
 
 - Act on a clear request. Do the whole job, in order, without a confirmation between steps.
 - Read-only commands (`git fetch`, `git status`, `git log`, `cargo test`, `ls`, `grep`) run without
-  asking, in any repository under `~/Workspace`.
+  asking, in this repository.
 - Local, reversible changes inside the task run without asking: fast-forward `git pull --ff-only`,
   add a remote, create a file the task needs. Say what changed in the report.
 - A blocker inside the task gets diagnosed and fixed in the same turn: read the failing script or
@@ -238,7 +169,7 @@ write under `.intent/` an agent makes is this append-only log; the derivation ga
 the owner's.
 
 ```sh
-intent friction add --root ~/Workspace/apeiron-nq --class tool --evidence <path>:<line> \
+intent friction add --root <repo-root> --class tool --evidence <path>:<line> \
   --observed '<the exact failure, the command and what it returned>'
 intent friction screen <id> --component … --edit … --symptom … --falsifier … --metric … \
   --cost … --guard … --prune …
@@ -263,20 +194,18 @@ python3 tools/book-check.py
 mdbook build book && mdbook test book -L target/debug/deps
 ```
 
-On this laptop run clippy with `-j 1` (the derived cap terminates `-j 2`). A mixed-feature
-`target/` makes `mdbook test` fail with `E0464` (several `apeiron`/`nous` rlibs); build once into a clean
-`CARGO_TARGET_DIR` with `cargo build --lib --all-features --locked -p apeiron -p nous` and point `-L` at its
+On a memory-constrained host run clippy with `-j 1`; the derived cap can terminate `-j 2`. A
+mixed-feature `target/` makes `mdbook test` fail with `E0464` (several `apeiron`/`nous` rlibs);
+build once into a clean `CARGO_TARGET_DIR` with
+`cargo build --lib --all-features --locked -p apeiron -p nous` and point `-L` at its
 `debug/deps`. Neither is a code defect; a receipt says which directory the result came from.
 
-On the box (§ Resource discipline) the same commands run under `~/bin/adg run --`. The box has no
-GPU and its `glslc` (shaderc 2023.8) does not reproduce the committed SPIR-V, so `--all-features`
-reports the GPU suite red there: 45 tests, 14 comparing `glslc` output byte-for-byte and 31 needing
-a device. The `coopmat` byte check also runs with `gpu` off, so `cargo test --workspace --locked`
-on the box is 668 passed, 1 failed, and the failure is that check. The CPU host that has the pinned
-compiler is the PC (§ Resource discipline): its guest's `glslc` v2026.4 reproduces all 20 committed
-images, which is the byte comparison on a host the GPU tier's compiler runs on, and it still has no
-Vulkan device, so the device tests run on Windows with a Vulkan SDK `glslc`. `mdbook test`
-needs its own target directory on the box, for the reason above:
+A CPU-only host or CI without the pinned `glslc` can report the GPU suite red for toolchain
+reasons: the byte comparisons need the pinned compiler (`tools/provenance.toml`) and the device
+tests need a Vulkan device. The `coopmat` byte check also runs with `gpu` off, so a CPU-only run of
+`cargo test --workspace --locked` can fail on that check alone. State the host, `glslc` version and
+which tests ran or were skipped; a host with the pinned compiler reproduces all committed images
+even without a Vulkan device. `mdbook test` needs its own target directory when features are mixed:
 
 ```sh
 CARGO_TARGET_DIR=$HOME/apeiron-mdbook cargo build --lib --all-features --locked -p apeiron -p nous
@@ -284,7 +213,7 @@ mdbook test book -L $HOME/apeiron-mdbook/debug/deps
 ```
 
 **Device correctness gate** (any change under `nous/src/gpu/` or `nous/src/engine/` that the Vulkan path runs;
-needs a Vulkan device, so it runs on Windows and not in CI):
+needs a Vulkan device, so it does not run in CI):
 
 ```sh
 tools/gpu-correctness-gate.sh --model <gguf> --tokenizer <tokenizer.json>
@@ -295,12 +224,12 @@ without a device, and no CI job can run them. They are therefore routed through 
 nothing else: a correctness test that no gate invokes is not a correctness test. The gate's exit 1 is
 the refusal.
 
-Every Rust file this suite compiles must build on the Windows PC as well as on Linux. That host owns
-the only Vulkan device and the pinned `glslc`, so a POSIX-only call (`getrusage`, `prctl`, `mallopt`,
-`mmap`, `sched_getcpu`) or a bare `dlopen` in a test makes every device test unrunnable there while
-Linux CI stays green. Put those calls behind `cfg(target_os = "linux")`/`cfg(unix)` and reach the
-loader through `gpu::vulkan::{open_library, dlsym_step}`, never a second `extern "C"` declaration
-(`bench/gpu/1796341200-host-parity.md`).
+Every Rust file this suite compiles must build on Windows as well as Linux. A contributor or CI host
+may be Linux while a device host is Windows, so a POSIX-only call (`getrusage`, `prctl`, `mallopt`,
+`mmap`, `sched_getcpu`) or a bare `dlopen` in a test makes every device test unrunnable on Windows
+while Linux CI stays green. Put those calls behind `cfg(target_os = "linux")`/`cfg(unix)` and reach
+the loader through `gpu::vulkan::{open_library, dlsym_step}`, never a second `extern "C"`
+declaration (`bench/gpu/1796341200-host-parity.md`).
 
 The oracle is the CPU exact engine (`KernelMode::Exact`) or a mirrored chart, never a second GPU
 path. Two device paths agreeing with each other is not evidence of correctness — they share their
@@ -314,8 +243,8 @@ another discrete choice. A token-level gate is valid only on an end-to-end claim
 answer is the thing under test (does it write "Jupiter"), and even there it is a quality check, not
 a kernel check.
 
-- `tests/test-backend-ops.cpp` in `~/llama.cpp` compares every backend op against the CPU with a
-  per-op tolerance (`1e-7`, `1e-6`, `1e-4`, `1e-1`); that is the reference pattern.
+- `tests/test-backend-ops.cpp` in a local `llama.cpp` clone compares every backend op against the
+  CPU with a per-op tolerance (`1e-7`, `1e-6`, `1e-4`, `1e-1`); that is the reference pattern.
 - PyTorch states the property outright: "results may not be reproducible between CPU and GPU
   executions, even when using identical seeds", because "floating-point addition is not
   associative" (https://docs.pytorch.org/docs/stable/notes/randomness.html).
@@ -336,12 +265,11 @@ cd proof/corpus && lake build   # the bridge, including the axiom audit
 ```
 
 Run Lean from the package directory, never `lake -d` from elsewhere: the toolchain is chosen by the
-package's `lean-toolchain`. Lean builds can take several GB. Run them through
-`/home/lucas/Workspace/tools/agent-guard run -- lake build` and use `LEAN_NUM_THREADS=1`. If the
-build needs more than the derived cap, it does not run on this laptop; it runs on the PC
-(§ Resource discipline), which is decided by CPU load and free memory rather than by the GPU. Do not
-raise the cap here. `set_option maxHeartbeats 0` and unbounded kernel reduction are not accepted in
-a committed proof.
+package's `lean-toolchain`. Lean builds can take several GB. Run them through a local resource
+guard if one is available and use `LEAN_NUM_THREADS=1`. If the build needs more memory or CPU than
+the current machine has available, run it on a host configured for it; use CPU load and free memory
+to decide, not the GPU. Do not raise a resource cap to force it. `set_option maxHeartbeats 0` and
+unbounded kernel reduction are not accepted in a committed proof.
 
 **Performance gate** (any change that claims a speedup): the phase split above on the unmodified
 tree, with `--target` set to the phase the change edits. It needs a model and a pack, so it is not
@@ -379,12 +307,10 @@ with the spec peak and the measured bandwidth as separate rows, and names the bi
 is quoted with its margin ("30.4 tok/s of 42.7 GB/s, 98.8% of spec peak"), never with an adjective.
 A ceiling computed before the measurement does not become optional because a benchmark looks good.
 
-A floor is not a target. `GOAL.md` T1 is 20 tok/s at 2k and 16 at 200k; every ceiling is quoted
-beside the target and the gap to it, not beside the floor alone. A gap inside the run's spread is not
-a verdict: 19.9 against a floor of 20 is zero margin, stated as the utilization it implies, never as
-a refusal. A configuration's ceiling is never the model's ceiling — the pack geometry belongs in the
-same sentence as the number: the same sign dot spans 19.91 with the `Q6_K` head and 26.96 with the
-fitted head, and the `Q4_K_M` pack is 6.40 under a different carrier.
+A gap inside the run's spread is not a verdict; state the spread and the utilization it implies,
+never a refusal. A configuration's ceiling is never the model's ceiling - the pack geometry belongs
+in the same sentence as the number: the same sign dot spans 19.91 with the `Q6_K` head and 26.96
+with the fitted head, and the `Q4_K_M` pack is 6.40 under a different carrier.
 
 Decode is bounded a third time, by the pipeline: a phase that holds share `s` of the token cannot
 exceed `1/(1 − s)`, whatever its kernel does. See [The dominant term](#the-dominant-term).
@@ -419,11 +345,11 @@ sub-steps (weight read, decode, dot, activation pack, pool dispatch) before choo
 
 **A split is evidence for the artifact it measured and for nothing above it.** The 0.6B fixture's
 head was 82–91% of its token, and the reader change there moved 3.44 → 21.42 tok/s, **6.2×**; the 8B
-product's head is 7.7% of its token, so the ceiling on that lever is `1/(1 − 0.077)` = **1.083×**
-(`bench/cpu/1795814289-nq8b-pair.md`). A T1 or T2 claim on the
-product names the product artifact and its own split; a 0.6B row says `fixture` in its title, its
-criterion cell and its result sentence, and its ratio is never carried into a product claim. The
-fixture pair is a regression test for the fixture, not a step toward the product's target.
+model's head is 7.7% of its token, so the ceiling on that lever is `1/(1 − 0.077)` = **1.083×**
+(`bench/cpu/1795814289-nq8b-pair.md`). A whole-model claim names the model artifact and its own
+split; a 0.6B row says `fixture` in its title, its evidence cell and its result sentence, and its
+ratio is never carried into a larger-model claim. The fixture pair is a regression test for the
+fixture, not evidence for another checkpoint.
 
 ## Unsafe
 
@@ -444,39 +370,29 @@ The surface that predates this rule is debt, listed in `proof/README.md`; it is 
 the oracle equality `pooled_q4_k_matches_per_column`, so it is `tested` debt: its arithmetic is
 still duplicated rather than expressed by a safe twin.
 
-## The product line
+## Compression, quality and performance claims
 
-The target is one product: a 7B pack at **≤1.00 b/w average** — NanoQuant's published 1.00-bit
-point, with 0.80 b/w as the sub-1-bit point — **≤1.5× Q4_K_M PPL** on the same head and token
-stream, and **≥20 tok/s** decode at 2k as the working target (`GOAL.md` T1 is 20 tok/s at 2k and 16
-at 200k). Each number is checked by an artifact, not inferred from a smaller model or a
-single layer.
+Each result is checked by an artifact on the same model, head and token stream; do not infer a
+model result from a smaller model or a single layer.
 
 - **Compression.** The pack header is the rate. A per-layer allocation states every layer's rate and
-  the weighted average; the average is the criterion. The dense sign-factor cap for a linear `m × n`
-  at rank `m` is `(m+n)/n` b/w; a plan above the cap names the residual mechanism, and `nq_fit`
-  writes no residual today. For 3584×18944 the cap is 1.19 b/w, so a 3.0 b/w layer-0 plan is not
-  executable by `nq_fit`.
+  the weighted average; the average is the measured number. The dense sign-factor cap for a linear
+  `m × n` at rank `m` is `(m+n)/n` b/w; a plan above the cap names the residual mechanism, and
+  `nq_fit` writes no residual today.
 - **Quality.** A PPL receipt names the model, the pack, the token count, the context, the head and
-  the teacher. A partial pack is labeled partial; a layer control is not a model result. The 0.6B
-  rows are lower bounds, not the product. The minimum line is 1.5× Q4; above it the lever is the
-  rate or the layer allocation, not a re-fit of the same artifact. **The preconditioner is part of
-  the result.** The reference path uses the activation Gram diagonal (`nq_fit --diag-dir`,
-  `g{l}.{tag}.{gram}.diag.i64`); the example's column-RMS fallback is not a quality path — at
-  0.977M ppm it scores 1,225,029 PPL where the same rate on the reference path scores 57.045. A
-  control and its treatment use the same preconditioner; changing it is not a tree comparison.
-- **Rate.** A 20 tok/s claim names the 7B, the phase split, the target phase's share, and the
-  `1/(1−s)` ceiling. The CPU measured points are q8 11.0 and int4 14–18; neither reaches 20, so
-  20 tok/s on this CPU is refused until a carrier appears whose quality screen and kernel both clear
-  it. An agent-opened exploratory ternary activation reached 63 tok/s but scored 77,741,390 PPL
-  against the q8 control's 72.988013; it is not a candidate. The GPU path is a separate claim with
-  its own receipt.
+  the teacher. A partial pack is labeled partial; a layer control is not a model result; a smaller
+  model is a fixture or lower bound, not a result for another checkpoint. **The preconditioner is
+  part of the result.** The reference path uses the activation Gram diagonal (`nq_fit --diag-dir`,
+  `g{l}.{tag}.{gram}.diag.i64`); the example's column-RMS fallback is not a quality path. A control
+  and its treatment use the same preconditioner; changing it is not a tree comparison.
+- **Rate.** A speed claim names the artifact, the phase split, the target phase's share, and the
+  `1/(1-s)` ceiling. The CPU and GPU paths are separate claims with their own receipts. Report the
+  measured rate on the named machine and do not carry a smaller fixture's ratio to another
+  checkpoint.
 
 **Fit budget.** A fit campaign multiplies the measured per-linear iteration by the linear count and
-by T before it starts. The 7B `down` iteration is 94 s on the AVX-VNNI box; one layer's seven kinds
-are 324 s; 196 linears are 2.52 h/iteration; T=200 is 504 h, not 18 h. A receipt that quotes a
-per-layer figure as a model figure is wrong by the layer count. `tools/fit-budget.py` computes the
-wall and exits 1 over the cap:
+by T before it starts. A receipt that quotes a per-layer figure as a model figure is wrong by the
+layer count. `tools/fit-budget.py` computes the wall and exits 1 over the cap:
 
 ```sh
 python3 tools/fit-budget.py --iteration-seconds 9072 --iters 200 --cap-hours 6
@@ -485,19 +401,16 @@ python3 tools/fit-budget.py --iteration-seconds 9072 --iters 2 --cap-hours 6
 # 5.04 h <= 6.00 h: admit (exit 0)
 ```
 
-The cap selects the host, not T. T is the campaign's quality parameter; when the projected wall
-exceeds the cap, rent a faster host or change the algorithm (the GPU limb path), never lower T to
-fit the cap. The 7B T=2 campaign did the reverse: it lowered T to fit a 6 h CPU cap while a
-bit-exact GPU path that fits the same `down` shape in 2.4 s per 100 iterations sat in the tree.
+The cap selects the host or the algorithm, never T. T is the campaign's quality parameter; when the
+projected wall exceeds the cap, use a faster host or change the algorithm, not a smaller T to fit
+the cap.
 
-**Fit preflight.** A full-model campaign fits layer 0 at the campaign's T on the device path and
-scores an 8-token PPL on that one-layer pack before spending the full wall. A `norm: OutOfRange`, a
-nonzero exit, an `admm_loss` outside the reference band, or a CPU-only build stops it. A layer-0
-fit at a smaller T is a shape test, not a preflight: the 7B T=2 campaign ran **6.63 h** after layer
-0 had printed v/o losses of **9,094/10,546**, and the one-layer smoke refuses in about a second. A
-fit whose forward cannot run is not an upper bound. The campaign runs `nq_fit --require-device`;
-the flag exits 1 when the binary was built without `nous`'s `gpu` feature or no cooperative-matrix device
-loads.
+**Fit preflight.** Before spending the full wall, fit one layer at the campaign's T on the device
+path and score the one-layer pack. A `norm: OutOfRange`, a nonzero exit, an `admm_loss` outside the
+reference band, or a CPU-only build stops it. A layer fit at a smaller T is a shape test, not a
+preflight. A fit whose forward cannot run is not an upper bound. The campaign runs
+`nq_fit --require-device`; the flag exits 1 when the binary was built without `nous`'s `gpu` feature
+or no cooperative-matrix device loads.
 
 ## Context is two tiers
 
@@ -512,8 +425,8 @@ design is settled and the 1M path is only through the second tier; the port is t
   in the canonical flat/spill `Table` (`nous/src/engine/step/cold_store.rs`), and are gathered by block. A
   block the store does not hold is a refusal, never a read of the plane the rows came from. The
   record format exists and is re-exported; it is **not** wired into the step path and has no test
-  yet. PLAN S5 is that wiring plus the file tier, S8 repeats it on the 8B. Do not report C1 from the
-  component's existence.
+  yet. PLAN S5 is that wiring plus the file tier, S8 repeats it on the 8B. Do not report the long-
+  context budget from the component's existence.
 - **Selection.** Past the hot ring a token attends to the blocks selection keeps plus the ring. The
   hot path is O(1) or O(log n); a cold gather is O(blocks kept) and the store payload is O(tokens).
   The 512 MB block cache, not a larger ring, is what makes 1M reachable at the byte budget
@@ -529,18 +442,19 @@ cited in `cold_store.rs`), which is not in this repository; this repository has 
 the plan, not the serving path. Do not re-derive either, and do not quote one at the other's byte
 count.
 
-Accounting: C1's 1 GiB at 200k is **1.4976 bits/value** over the 7B geometry, so the cold carrier is
-sign or 1.25 bit; a 4-bit cold store is 3.23 GB and is a disk figure. Report resident (hot ring,
-index, block cache) and cold payload/disk separately, never summed into a flat claim. The
-file-backed plane (`KvState::with_file`) is M1's mechanism, not C1's. Open: C2 quality at 200k —
-a sign-only carrier changes every score, and the certificate proves which blocks contribute exactly
-zero, not that a sign-only block is exact — plus the 200k/1M NIAH gate
-(`bench/notes/context-budget.md`, `GOAL.md` C1/C2).
+Accounting: a 1 GiB budget at 200k over the 7B geometry is **1.4976 bits/value**, so the cold
+carrier is sign or 1.25 bit; a 4-bit cold store is 3.23 GB and is a disk figure. Report resident
+(hot ring, index, block cache) and cold payload/disk separately, never summed into a flat claim.
+The file-backed plane (`KvState::with_file`) relocates bytes to disk; it is not a reduction of the
+200k state. Open: quality at 200k - a sign-only carrier changes every score, and the certificate
+proves which blocks contribute exactly zero, not that a sign-only block is exact - plus the
+200k/1M NIAH gate (`bench/notes/context-budget.md`).
 
 ## Definition of done
 
-- The change advances a named criterion in `GOAL.md`. The receipt names the criterion id, the grade
-  and the scope, including what the result does not cover. A narrower claim says it is narrower.
+- The change names its purpose and the evidence behind it: test, proof or measurement, with the
+  scope and what the result does not cover. If it references a criterion in `GOAL.md`, name the
+  criterion id and the part left open. A narrower claim says it is narrower.
 - The change is on the path the crate builds and runs. No stub, parallel copy or dead code.
 - Partial operations state their domain: total, `Option`, `Result`, checked or panicking. No silent
   domain reduction, no infallible signature over an operation that can lose bits.
