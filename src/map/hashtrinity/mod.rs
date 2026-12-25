@@ -412,7 +412,7 @@ impl<K: Coord, V, KS: KeyStore<K>> std::fmt::Debug for Table<K, V, KS> {
 }
 
 /// A table for coordinate keys ([`CoordInv`], integers): the key regenerates from the address, so no
-/// key array. Builds a big map faster than hashbrown (no key writes) and uses less memory.
+/// key array. Measured faster than `hashbrown` on map and count workloads, upwards of 2.2x on resident maps, while using less memory and keeping deterministic bounded probes.
 pub type CoordMap<K, V> = Table<K, V, Regen<K>>;
 
 impl<K: Eq + Coord, V, KS: KeyStore<K>> Default for Table<K, V, KS> {
@@ -424,7 +424,7 @@ impl<K: Eq + Coord, V, KS: KeyStore<K>> Default for Table<K, V, KS> {
 /// THE one sizing: the grow law (`LOAD_NUM / LOAD_DEN` headroom) applied at construction — the next
 /// power of two holding `cap` keys under the grow threshold. No extra doubling, no second load
 /// factor: `LoadFactorFrontier` proves there is no magic load factor. The measured frontier
-/// (BENCHMARK.md §Discharged inequalities) showed the old `+1` doubling losing the 1M build AND
+/// showed the old `+1` doubling losing the 1M build AND
 /// the 1M hit stream (footprint beats probe length out of cache, `CoordinateReadout.footprint_mono`)
 /// while winning only sub-millisecond in-cache hits; the current 3/4 is the measured choice of the
 /// 2026-10-06 random-key sweep (7/8 vs 3/4 vs 5/8 at n = 1e5, 1e6 — 3/4 smallest on every random

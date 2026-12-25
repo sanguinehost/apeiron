@@ -706,7 +706,7 @@ fn spread3(v: &[u128; 3]) -> f64 {
 }
 
 /// The 7B pack's four linear geometries, `(kind, out, inn, rank, per_token)`, and how many of
-/// each the 28 layers hold (`bench/cpu/1794781140-nq7b-118-full-pack.md`).
+/// each the 28 layers hold.
 const PRODUCTION: [(&str, usize, usize, usize, usize); 4] = [
     ("q,o", 3584, 3584, 2080, 56),
     ("k,v", 512, 3584, 512, 56),

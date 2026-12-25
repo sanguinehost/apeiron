@@ -11,18 +11,18 @@ link the extracted bodies to the canonical definitions in `proof/canonical/`. Th
 
 ## What this repository is
 
-This repository is the home of `apeiron` and `nous`: the algebra `R[x]/(x² - σ)` and its `Cell<i64>`
-word kernel, deterministic flat/spill tables, crypto and policy kernels, and the neural,
+This repository is the home of `apeiron` and `nous`: the algebra `R[x]/(x² - s)` and its `Cell<i64>`
+word kernel, fast deterministic flat/spill tables, crypto and policy kernels, and the neural,
 count-memory, GGUF inference, quantisation and Vulkan/SPIR-V stack, with the Lean proof bridge
-alongside them.
+alongside them. The `freq` table is a faster general map than `hashbrown` by upwards of 2.2× on its
+benchmarked map and count workloads, in addition to determinism, face-keyed addressing, bounded
+probes and the HashDoS proof; keep that positioning in docs and do not trade the guarantees away
+for speed.
 
 Changes are judged by their own correctness evidence, tests, measurements and stated scope, not
-against a fixed model-size or throughput target. A pack, a benchmark row, a demo or a single
-measurement is evidence for the artifact it measured and for nothing above it; every claim states
-what it does not cover.
-
-`GOAL.md` records historical planning and status. It is reference material, not a mandatory target
-for every change.
+against a fixed model-size or throughput target. A pack, a benchmark row or a single measurement is
+evidence for the artifact it measured and for nothing above it; every claim states what it does not
+cover.
 
 ## One path
 
@@ -79,10 +79,10 @@ and an estimate from the C is a `model` until the emitted code is on disk.
    equality test; an extracted body changes only through the maintainer gate.
 4. **Measure paired.** Same host, same model class, same prompt and token counts, both binaries
    interleaved, three runs with the spread. A kernel-rate gain whose wall does not move is a
-   kernel-rate step and says so. Parity, then a win, on the named workload is the closure; the
-   receipt names the phase share and the `1/(1 − s)` ceiling like any other speed change.
+   kernel-rate step and says so. A speedup is claimed only for the named workload measured; the
+   report names the phase share and the `1/(1 - s)` ceiling like any other speed change.
 
-The analysis is part of the change: the receipt carries the source lines, the IR and assembly paths,
+The analysis is part of the change: the report carries the source lines, the IR and assembly paths,
 the instruction and cycle counts for both sides on the same function, and the loop difference the
 port removes.
 
@@ -126,8 +126,6 @@ job before starting it.
 1. `book/src/introduction.md`, then the chapter for the area you change.
 2. `proof/README.md`: extraction, the bridge, exact commands, what is not established.
 3. The source you will change, read in full. A summary of a file is not the file.
-4. `GOAL.md` when you need historical planning or status; it is not an obligatory target.
-
 Where a document disagrees with the source or a gate, the source and the gate win. Fix the
 document.
 
@@ -152,8 +150,7 @@ For agents. The task as stated is the authorisation; do not ask for it again.
 - Pick the default and state it. Ask only when the answer changes what is built and the code,
   the docs and the request do not decide it.
 - Report in the order result, evidence, what remains. No preamble, no restating the request. A
-  result that is short of the target says so in that sentence, with the factor: "8.1–12.2 tok/s
-  against 24 at 200k, 2.0–3.0× short", not "the ceiling is 26.96".
+  result that is short of its target says so in that sentence, with the factor.
 - Still confirm first, every time: history rewrites (`reset`, forced push, rebase of shared or
   diverged branches), deleting files with work you did not make, and publishing outside the
   repository. A diverged branch is reported with the counts and the options.
@@ -229,7 +226,7 @@ may be Linux while a device host is Windows, so a POSIX-only call (`getrusage`, 
 `mmap`, `sched_getcpu`) or a bare `dlopen` in a test makes every device test unrunnable on Windows
 while Linux CI stays green. Put those calls behind `cfg(target_os = "linux")`/`cfg(unix)` and reach
 the loader through `gpu::vulkan::{open_library, dlsym_step}`, never a second `extern "C"`
-declaration (`bench/gpu/1796341200-host-parity.md`).
+declaration.
 
 The oracle is the CPU exact engine (`KernelMode::Exact`) or a mirrored chart, never a second GPU
 path. Two device paths agreeing with each other is not evidence of correctness — they share their
@@ -332,24 +329,16 @@ of wall, and names the dominant term (a leaf, the head, or the pass's untraced r
 ceilings. `untraced` is a legal target and means "instrument the pass first". `pool.wait` is an
 overlay: a large value means the work was cut too fine to schedule, not that the kernel is slow.
 
-The measured case: the 0.6B v3 fixture put 82% of a decode token in the tied `F16` head
-(`q8act_plan(F16) = Reference`: one scalar dequantization and one checked `i128` dot per weight) and
-18% in all 196 NQ projections. Any sign-dot work was capped at 1.22×. Moving the head to a `Q8_0`
-`output.weight` put it on the fused block reader and took 3.44 → 21.42 tok/s at width 4
-(`bench/cpu/1794813322-q8-head-fixture.md`). The reader, not the arithmetic, owned the token.
+A performance measurement quotes the split it measured, the target's share, its `1/share`
+ceiling, and the post-change split. A measurement whose target was not the dominant term is not
+accepted; change the target rather than explaining the ceiling. The same rule applies inside a
+phase: time the sub-steps (weight read, decode, dot, activation pack, pool dispatch) before
+choosing one.
 
-A performance receipt quotes the split it measured, the target's share, its `1/share` ceiling, and
-the post-change split. A receipt whose target was not the dominant term is refused; the fix is to
-change the target, not to explain the ceiling. The same rule applies inside a phase: time the
-sub-steps (weight read, decode, dot, activation pack, pool dispatch) before choosing one.
-
-**A split is evidence for the artifact it measured and for nothing above it.** The 0.6B fixture's
-head was 82–91% of its token, and the reader change there moved 3.44 → 21.42 tok/s, **6.2×**; the 8B
-model's head is 7.7% of its token, so the ceiling on that lever is `1/(1 − 0.077)` = **1.083×**
-(`bench/cpu/1795814289-nq8b-pair.md`). A whole-model claim names the model artifact and its own
-split; a 0.6B row says `fixture` in its title, its evidence cell and its result sentence, and its
-ratio is never carried into a larger-model claim. The fixture pair is a regression test for the
-fixture, not evidence for another checkpoint.
+**A split is evidence for the artifact it measured and for nothing above it.** A whole-model claim
+names the model artifact and its own split; a fixture row says `fixture` in its title, its evidence
+cell and its result sentence, and its ratio is never carried into a larger-model claim. A fixture
+pair is a regression test for the fixture, not evidence for another checkpoint.
 
 ## Unsafe
 
@@ -418,43 +407,35 @@ Long context is bounded hot state plus a cold tier read by selection, not a larg
 design is settled and the 1M path is only through the second tier; the port is the open half.
 
 - **Hot.** The dense `KvState` ring holds the most recent positions and is read every token. It is
-  bounded by the position budget, not by the context length: a few thousand positions at 4 bit. At
-  1,827 positions the 0.6B reads 229,376 B/position of F32 KV and `attn.core` owns 49.8% of the
-  token — the replacement targets attention, not the head (`bench/cpu/1795170568-nq06-context-split.md`).
+  bounded by the position budget, not by the context length: a few thousand positions at 4 bit.
 - **Cold.** Sealed block rows live outside the dense plane, one record per `(layer, kv-head, block)`,
-  in the canonical flat/spill `Table` (`nous/src/engine/step/cold_store.rs`), and are gathered by block. A
-  block the store does not hold is a refusal, never a read of the plane the rows came from. The
-  record format exists and is re-exported; it is **not** wired into the step path and has no test
-  yet. PLAN S5 is that wiring plus the file tier, S8 repeats it on the 8B. Do not report the long-
-  context budget from the component's existence.
+  in the canonical flat/spill `Table` (`nous/src/engine/step/cold_store.rs`), and are gathered by
+  block. A block the store does not hold is a refusal, never a read of the plane the rows came from.
+  The record format exists and is re-exported; it is **not** wired into the step path and has no
+  test yet. Do not report a long-context budget from the component's existence.
 - **Selection.** Past the hot ring a token attends to the blocks selection keeps plus the ring. The
   hot path is O(1) or O(log n); a cold gather is O(blocks kept) and the store payload is O(tokens).
-  The 512 MB block cache, not a larger ring, is what makes 1M reachable at the byte budget
-  (PLAN §1, S5, S8).
 
 Two cold objects exist in the lineage and are not interchangeable. `FinderRecall.ColdStore`
 (`AC2-MEM`, 9 B/token) stores token ids and a hash chain and recalls a token by exact recompute; it
 holds no KV vectors and cannot serve a row gather. `ColdStore` here holds Q32.32 rows and returns
 them bit-for-bit at 8 B/word, so its payload is O(tokens) and is **not** 9 B/token. The long-context
-solution already found is the pair: recall/selection chooses positions, the block store reads the
-chosen rows. It was built in the `fold`/bedrock line (`ColdDecode`, `ColdTier`, `FinderRecall`,
-cited in `cold_store.rs`), which is not in this repository; this repository has the record format and
-the plan, not the serving path. Do not re-derive either, and do not quote one at the other's byte
-count.
+solution is the pair: recall/selection chooses positions, the block store reads the chosen rows.
+That serving path is not in this repository; this repository has the record format, not the
+serving path. Do not re-derive either, and do not quote one at the other's byte count.
 
 Accounting: a 1 GiB budget at 200k over the 7B geometry is **1.4976 bits/value**, so the cold
 carrier is sign or 1.25 bit; a 4-bit cold store is 3.23 GB and is a disk figure. Report resident
 (hot ring, index, block cache) and cold payload/disk separately, never summed into a flat claim.
 The file-backed plane (`KvState::with_file`) relocates bytes to disk; it is not a reduction of the
-200k state. Open: quality at 200k - a sign-only carrier changes every score, and the certificate
-proves which blocks contribute exactly zero, not that a sign-only block is exact - plus the
-200k/1M NIAH gate (`bench/notes/context-budget.md`).
+resident state. Open: long-context quality with a lossy cold carrier - a sign-only carrier changes
+every score, and the certificate proves which blocks contribute exactly zero, not that a sign-only
+block is exact.
 
 ## Definition of done
 
 - The change names its purpose and the evidence behind it: test, proof or measurement, with the
-  scope and what the result does not cover. If it references a criterion in `GOAL.md`, name the
-  criterion id and the part left open. A narrower claim says it is narrower.
+  scope and what the result does not cover. A narrower claim says it is narrower.
 - The change is on the path the crate builds and runs. No stub, parallel copy or dead code.
 - Partial operations state their domain: total, `Option`, `Result`, checked or panicking. No silent
   domain reduction, no infallible signature over an operation that can lose bits.

@@ -1,7 +1,8 @@
 # Run on the GPU
 
-The `gpu` feature adds a Vulkan runtime. It loads `libvulkan.so.1` at run time with `dlopen`. The
-feature adds no crates. It is off by default.
+The `gpu` feature adds a Vulkan runtime. It loads the platform Vulkan loader at run time
+(`libvulkan.so.1` on Linux, `vulkan-1.dll` on Windows). The feature adds no crates. It is off by
+default.
 
 ```sh
 cargo build -p nous --release --locked --features gpu --examples

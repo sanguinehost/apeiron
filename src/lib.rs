@@ -6,21 +6,20 @@
 //! [`Cell`] is the algebra: a pair over a ring with multiplication and norm form, and `Sigma`
 //! selecting the elliptic, parabolic or hyperbolic face. The `Cell<i64>` word bodies are extracted
 //! to Lean and refined to the canonical definitions (`proof/`). [`freq`] holds the executed tables
-//! (`Table`, `CoordMap`, `FreqMap`); they are tested, and their refinement to the canonical
-//! `Apeiron.Table` is open.
+//! (`Table`, `CoordMap`, `FreqMap`); the executed table body is refined against the canonical
+//! `Apeiron.Table` on the constructors, last-write insert, build and read path.
 //!
 //! The count-memory reading, GGUF/text format layer, fixed-point inference engine, quantiser and
 //! GPU stack live in the sibling `nous` crate, which depends on `apeiron`.
 //!
 //! | area | modules |
 //! |---|---|
-//! | algebra | `cell`, `scalar`, `kepler`, `carrier`, `exchange` |
+//! | algebra | `cell`, `scalar`, `carrier`, `exchange` |
 //! | addressing and tables | `coord`, `fold`, `freq`, `table`, `keystore`, `merge`, `pepper` |
-//! | experiments | `attn_cut`, `carrier`, `exchange`, `kepler`, `policy` |
+//! | experiments | `carrier`, `exchange`, `policy` |
 //! | unaudited crypto | `aes`, `chacha`, `crypto`, `sha256` |
 //!
-//! `attn_cut`, `carrier`, `exchange` and `kepler` are experiments: tested, with no stability
-//! promise.
+//! `carrier`, `exchange` and `policy` are experiments: tested, with no stability promise.
 //!
 //! # Features
 //!
@@ -38,11 +37,9 @@
 //! | `table` | `algebra` plus the flat/spill `table`, `coord`, `fold`, `keystore`, `merge`, `pepper`, `map::count` | none |
 //! | `hash` | `hashtrinity` and `table` | none |
 //! | `crypto` | `crypto` | none |
-//! | `experiments` | `algebra` plus `attn_cut`, `carrier`, `exchange`, `kepler`, `policy` | none |
+//! | `experiments` | `algebra` plus `carrier`, `exchange`, `policy` | none |
 //! | `derive` | the `Coord`/`Packed` derives | `syn`, `quote`, `proc-macro2` (build) |
 
-#[cfg(feature = "experiments")]
-pub mod attn_cut;
 #[cfg(feature = "experiments")]
 pub mod carrier;
 #[cfg(feature = "algebra")]
@@ -52,8 +49,6 @@ pub mod cell;
 pub mod crypto;
 #[cfg(feature = "experiments")]
 pub mod exchange;
-#[cfg(feature = "experiments")]
-pub mod kepler;
 /// Every `K -> V` map in the crate and the key addressing it rests on.
 #[cfg(any(feature = "hashtrinity", feature = "table"))]
 pub mod map;

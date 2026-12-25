@@ -5,7 +5,7 @@ weight, activation and logit is an `i64` in Q32.32 (an `i64` `v` denotes `v / 2^
 [fixed-point convention](../engine/cpu.md) is in the Engine part.
 
 You need a GGUF model and its `tokenizer.json`. The loader reads `general.architecture` from the
-file. The examples and receipts name `qwen2` (Qwen2.5-0.5B) and `qwen35` (Qwen3.5-0.8B) models; no
+file. The examples name `qwen2` (Qwen2.5-0.5B) and `qwen35` (Qwen3.5-0.8B) models; no
 other architecture is claimed. The quantisation types it reads are in [Formats](../engine/formats.md).
 
 ## Generate text

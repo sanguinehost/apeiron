@@ -27,7 +27,7 @@ apeiron = { path = "../apeiron", default-features = false, features = ["hashtrin
 | `table` | `algebra` plus the flat/spill `table`, `coord`, `fold`, `keystore`, `merge`, `pepper`, `map::count` | none |
 | `hash` | `hashtrinity` and `table` | none |
 | `crypto` | `crypto` | none |
-| `experiments` | `algebra` plus `attn_cut`, `carrier`, `exchange`, `kepler`, `policy` | none |
+| `experiments` | `algebra` plus `carrier`, `exchange`, `policy` | none |
 | `derive` | the `apeiron-derive` proc-macro crate | `syn`, `quote`, `proc-macro2` (build) |
 
 `nous` is a workspace member at `nous/` and depends on `apeiron` with `hash`:
@@ -41,7 +41,7 @@ nous = { path = "../apeiron/nous", features = ["count", "engine"] }
 |---|---|---|
 | `count` | count folds, streams, token bank, caches and session reads | `apeiron` (`hash`) |
 | `engine` | `format`, `engine`, `learn`, `numeric`, the SPIR-V builders | `apeiron`, `libc` on Linux |
-| `gpu` | `engine` plus the Vulkan runtime, loaded with `dlopen` at run time | `apeiron` |
+| `gpu` | `engine` plus the Vulkan runtime, loaded at run time | `apeiron` |
 
 Run the tests:
 

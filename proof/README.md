@@ -471,8 +471,9 @@ the Rust/canonical cone, `proof/regen.sh --check` freshness and mutation control
 restore. It excludes allocator/global-allocator realization, thread/executor realization including
 `std::thread::scope`, rustc/LLVM codegen, the kernel ABI, GPU/SPIR-V and the `unsafe` container. The
 Iota chain remains separate under its empty-cone gate. The storage contract is an
-`anchor`, not `proved`; the table-versus-hashbrown comparison remains **open**, and this file adds
-no `proved`, `tested` or `measured` claim.
+`anchor`, not `proved`. Speed against `hashbrown` is an empirical property of the shipped map, not a
+proof obligation; the table's measured speed history is separated from the refinement and HashDoS
+claims stated here.
 
 ```sh
 cd proof/corpus && lake build

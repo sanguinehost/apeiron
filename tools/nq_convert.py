@@ -3,8 +3,8 @@
 
 Legacy conversion, not the quality path: `nous/examples/nq_fit.rs --diag-dir` fits a pack from a GGUF
 teacher and now writes its dense residual planes in the same call (`--residual`). This tool remains
-to reproduce the 8B packs whose receipts cite it, and to build a skeleton from a source GGUF. A new
-quality point is `nq_fit`, not this converter.
+to reproduce the legacy 8B packs and to build a skeleton from a source GGUF. A new quality point is
+`nq_fit`, not this converter.
 
 The source carries one binary sign-rank linear per `attn_qkv`, `attn_output`, `ffn_gate`,
 `ffn_up` and `ffn_down`, plus the embedding, head and norms. This tool writes:
@@ -21,7 +21,7 @@ The source carries one binary sign-rank linear per `attn_qkv`, `attn_output`, `f
 
 Both writes stream: the source and the outputs are never all resident. Usage:
 
-  nq_convert.py --source qwen3-8b-nanoquant.gguf --out-dir /home/lucas/models/arelath/nq8b
+  nq_convert.py --source qwen3-8b-nanoquant.gguf --out-dir out/nq8b
   nq_convert.py --source ... --out-dir ... --dense-ref Qwen3-8B.Q8_0.gguf --residual 1
   nq_convert.py --source ... --out-dir ... --dense-ref Qwen3-8B.Q8_0.gguf \
                 --keep-dense 0:q --keep-dense 0:up

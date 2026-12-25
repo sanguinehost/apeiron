@@ -170,7 +170,7 @@ fn tapped(engine: &Engine, tokens: &[u32]) -> Vec<Vec<Vec<Vec<i64>>>> {
 
 /// Columns per tapped prefill in [`calib_diag_write`]. A recorded pass holds
 /// `n_layer · STAGE_COUNT · t · n_embd` Q32.32 words: 1.41 GB at 28 layers, 512 columns and
-/// 1024 wide, against this laptop's guard cap. The KV state carries the earlier columns, so the
+/// 1024 wide, against the process guard cap. The KV state carries the earlier columns, so the
 /// split changes no column's attention context; the diagonal is a sum over columns and does not
 /// depend on the split either.
 const TAP_BLOCK: usize = 64;

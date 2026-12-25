@@ -34,7 +34,7 @@ KINDS = [
     ("up", 3072, 1024),
     ("down", 1024, 3072),
 ]
-# v3 (`/tmp/opencode/nq06-v3.nqp`, 53,815,472 B, 196 sections).
+# v3 (0.6B fixture pack, 53,815,472 B, 196 sections).
 V3 = {"q": 640, "k": 480, "v": 480, "o": 640, "gate": 736, "up": 736, "down": 736}
 
 

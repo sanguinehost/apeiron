@@ -20,10 +20,7 @@ use std::path::PathBuf;
 use nous::engine::{argmax_fixed, Engine, KernelMode};
 
 fn pack_dir() -> PathBuf {
-    std::env::var_os("NQ_PACK_DIR").map_or_else(
-        || PathBuf::from("/home/lucas/models/arelath/nq06"),
-        PathBuf::from,
-    )
+    std::env::var_os("NQ_PACK_DIR").map_or_else(|| PathBuf::from("nq06"), PathBuf::from)
 }
 
 fn join(name: &str) -> String {

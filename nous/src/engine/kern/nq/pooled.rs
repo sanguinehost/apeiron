@@ -14,8 +14,8 @@ use crate::engine::num::value::mul_q32;
 /// A value of `NQ_TILE_COLS` or more enables the eight-column tile; anything else (`0`, `2`, a
 /// malformed value) keeps the two-column pair, which is also what serves a column group the tile
 /// refuses. Absent, the tile is the default at four or more participants and the pair below that:
-/// the tile's one-row, eight-column pass wins 1.19x at four participants and 1.22x at eight in
-/// `1795569181-nq-eight-column.md`, and loses at one and two because its eight accumulators carry
+/// the tile's one-row, eight-column pass wins 1.19x at four participants and 1.22x at eight on the
+/// 0.6B fixture, and loses at one and two because its eight accumulators carry
 /// less instruction-level parallelism than the pair's sixteen. A same-binary A/B switch, not a
 /// quality dial: every arm is exact.
 ///
@@ -33,7 +33,7 @@ pub(super) fn nq_cols() -> usize {
 /// columns sent its leftover to the pair kernel, which measured 0.867× at one participant; the
 /// partial group now serves 2..=7 columns on the tile (`the_tile_beats_the_pair_kernel_at_a_verify_width`),
 /// so the gate only cost the low-width runs: 1.29× at one participant and 1.22–1.30× at two on
-/// `lookup_accept`, 1.54× prefill at width 2 (`bench/cpu/1795774700-nq-tile-all-widths.md`).
+/// `lookup_accept`, 1.54× prefill at width 2.
 ///
 /// # Complexity
 ///

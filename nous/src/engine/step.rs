@@ -463,10 +463,10 @@ impl Engine {
 /// Default 2048 on a pool of four or more participants and 256 below: the pass pays a per-block
 /// fixed cost (the pooled residual add, attention's per-pass setup, the norm and the pool
 /// dispatches), so the wider block pays it once per 2,048 columns instead of once per 1,024. On the
-/// OVH box, 0.6B pack, 1,827 columns: 1024/256 is 1.17× at eight participants and 1.15× at four
-/// (`bench/cpu/1795573862-prefill-block-and-group.md`), and the 2,048 block folds a 1,826-column
-/// prompt into one pass instead of two, about 1.1× at eight participants
-/// (`bench/cpu/1795683267-nq-prefill-one-pass.md`); the removed pass costs pass wall, dispatches
+/// OVH box, 0.6B pack, 1,827 columns: 1024/256 is 1.17× at eight participants and 1.15× at
+/// four, and the 2,048 block folds a 1,826-column prompt into one pass instead of two,
+/// about 1.1× at eight participants; the removed pass costs pass wall,
+/// dispatches
 /// and caller wait, while `attn.core`'s scores are split-invariant because each query row reads
 /// only its causal prefix (`attn/f32_core.rs:1563,1574`) and only the per-pass KV pack repeats.
 /// The phase split that locates the 256 effect was taken at width 8, and width 4 was 1.007 before
@@ -495,7 +495,7 @@ pub(crate) fn prefill_block() -> usize {
 /// The bit-plane head on the greedy path when `APEIRON_BITPLANE` is set and not `"0"`; off by
 /// default. Stage 1 reads 18 of the 34 bytes a `Q8_0` block stores, so the path is a byte
 /// saving; the head is compute-bound, so it is slower: on the OVH box the 8B head is 27.04
-/// ms/token against the dense 9.385 (`bench/cpu/2026-12-02-parity-pass.md` §3). Both paths
+/// ms/token against the dense 9.385. Both paths
 /// return the same argmax, so the switch is a time dial, not a quality dial.
 fn bitplane_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

@@ -423,8 +423,8 @@ pub fn gemv_norm_module_sc(
 /// (`m = 9728`: 38 → 76) needs. At the 7B `gu` (`m = 37888`) the unsliced grid is already 148
 /// workgroups, so the slice only doubles static shared to 48 512 B (the cross-slice partials) and
 /// unrolls the whole block loop — one workgroup per SM where unsliced fits two. Every other node
-/// gets `(256, 1)`. Measured: P71; the `m / 256 >= 128` refusal is
-/// `bench/gpu/1796245065-7b-coop.md`'s `gu` occupancy mechanism.
+/// gets `(256, 1)`. Measured: P71; the `m / 256 >= 128` refusal is the `gu` occupancy
+/// mechanism.
 pub fn gemv_norm_tile(
     m: u32,
     segments: u32,
@@ -1237,7 +1237,7 @@ pub fn gemv_actq_module(
 ///
 /// One thread per output row; the grid is `m / WG` in `x` and the split-K segments in `y`. The
 /// 7B `qkv` grid is 18 × 4 = 72 workgroups on this device's 128 SMs, so the tile was swept on a
-/// temporary dial at 128 and 64 rows (`bench/gpu/1796282969-q6-scale-face.md` §6). The two rounds
+/// temporary dial at 128 and 64 rows. The two rounds
 /// disagree — 167.7/166.4 at 256 against 167.7/167.9 at 128, and 64 is worse at 164.4/164.7 — so
 /// the tile stays at 256 and the dial is not shipped: a half-measured tile is not a result.
 pub const ACTQ_WG: u32 = 256;

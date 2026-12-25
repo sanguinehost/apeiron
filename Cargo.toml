@@ -13,9 +13,9 @@ categories = ["data-structures", "algorithms", "concurrency"]
 # which stabilised in that release (E0658 before it). `cargo +1.87 check --lib` on `apeiron`
 # happens to pass; `cargo +1.89.0 check --workspace --lib --locked` is the workspace floor.
 rust-version = "1.89"
-# The published package is the library, its examples and its tests. `proof/` (~389 MB),
-# `bench/` (~74 MB), `book/`, `nous/`, `tools/` and the owner state under `.intent/`/`.claude/`
-# are not build inputs, so they stay out of every consumer's download.
+# The published package is the library, its examples and its tests. `proof/`, `book/`, `nous/`,
+# `tools/` and the owner state under `.intent/`/`.claude/` are not build inputs, so they stay out
+# of every consumer's download.
 include = [
     "src/**/*",
     "examples/**/*",
@@ -43,8 +43,8 @@ table = ["algebra"]
 hash = ["hashtrinity", "table"]
 # AES-128, ChaCha20-Poly1305, SHA-3/SHAKE and SHA-256. Zero crate dependencies.
 crypto = []
-# The isolated experiment and policy kernels: the attention cut, the carrier readout, the elastic
-# exchange, the Kepler solve and the authorization decision core.
+# The isolated experiment and policy kernels: the carrier readout, the elastic exchange and the
+# authorization decision core.
 experiments = ["algebra"]
 # Off by default, so a `hashtrinity`-only build has **zero** dependencies. Turning it on pulls
 # syn/quote/proc-macro2 in as build-time-only deps of the derive crate.
@@ -81,7 +81,7 @@ required-features = ["hashtrinity"]
 # The REG-1 comparison dev-dependencies (criterion, hashbrown, foldhash, fxhash, rayon, rustc-hash,
 # twox-hash, wyhash, ahash, fnv) and the `hashtrinity` baseline are removed with the comparison
 # harness. `blake3`/`sha2` are the reference oracles for the crypto module's tests
-# (`src/map/hashtrinity/crypto.rs`) and the bench/example digests.
+# (`src/map/hashtrinity/crypto.rs`) and the example digests.
 blake3 = "=1.8.9"
 sha2 = "=0.11.3"
 
@@ -96,7 +96,7 @@ exclude = ["nous/fuzz", "nous/serve"]
 # that is safe by construction should have to say so, and one that is not should be found.
 #
 # `[lints]` rather than `#![warn]` in `lib.rs` so it reaches every target in the package. The
-# examples and benches are measurement harnesses and they are held to it too; a benchmark that
+# examples are measurement harnesses and they are held to it too; a benchmark that
 # reports a wrong number because a cast lost precision is worse than one that does not compile.
 [lints.clippy]
 pedantic = "warn"

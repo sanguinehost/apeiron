@@ -5,12 +5,14 @@ Usage: tools/asm-hist.py <binary> <symbol-substring> [<symbol-substring> ...]
 
 Prints one block per matching symbol: byte size, total instructions, and the
 counts that matter for the one-path analysis (data movement, compares,
-branches, calls, vector arithmetic). The full disassembly is written to
-/tmp/opencode/asm-<n>.txt. Requires binutils `nm` and `objdump`.
+branches, calls, vector arithmetic). The full disassembly is written to the
+system temp directory as asm-<n>.txt. Requires binutils `nm` and `objdump`.
 """
+import os
 import re
 import subprocess
 import sys
+import tempfile
 
 BIN = sys.argv[1]
 WANT = sys.argv[2:]
@@ -37,7 +39,7 @@ for idx, (start, size, name) in enumerate(syms):
         ],
         capture_output=True, text=True, check=True,
     ).stdout
-    path = f"/tmp/opencode/asm-{idx}.txt"
+    path = os.path.join(tempfile.gettempdir(), f"asm-{idx}.txt")
     with open(path, "w") as f:
         f.write(dis)
     mnemonics = []

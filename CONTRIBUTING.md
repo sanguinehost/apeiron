@@ -12,9 +12,11 @@ apeiron is Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Report a vulnerabi
 [SECURITY.md](SECURITY.md) says. The working agreement, with its gates and evidence grades, is
 [AGENTS.md](AGENTS.md). It applies to people and coding agents alike. Read the
 [book](book/src/introduction.md) chapter for the area you touch, and `proof/README.md` if you touch
-the Lean. The deployment goal and its acceptance criteria are [GOAL.md](GOAL.md): a 7B-class model
-at about 20 tok/s on the 6.6 GiB laptop with a 200k context, serving `../intent` and leaving 2 GiB
-for the agent sessions. A pack, a row or a speedup is an artifact of that goal, not the goal.
+the Lean. Apeiron is a compact library of exact algebra and deterministic tables and an
+exact-integer CPU/Vulkan GGUF inference engine; changes are judged by their own correctness
+evidence, tests, measurements and stated scope, not against a fixed model size or throughput target.
+A pack, a benchmark row or a single measurement is evidence for the artifact it measured and for
+nothing above it.
 
 ### First run: build and check
 

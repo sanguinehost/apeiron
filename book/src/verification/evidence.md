@@ -52,7 +52,6 @@ assert_eq!(signed, unsigned);
 | the executed `freq::Table` body (`Stored<u64>`, `Regen<u64>`) refines the canonical `Apeiron.Table` on the constructors, last-write insert, `execBuild` fold and reachable read path | proved | `new_mapRep`, `with_capacity_mapRep`, `coordinate_with_capacity_mapRep`, `build_refines`, `coord_build_refines`, `insert_refines`, `coord_insert_refines`, `executed_get_refines_canonical_get_total`, `coord_executed_get_refines_canonical_get_total` in `proof/corpus/Map/`; `Table::remove` is not extracted |
 | the HashDoS bound: the extracted probe limit is at most `PROBE_CAP`, the `CappedOK` step set stops below it, and the overflow height is `2·log2(n+1)+1` | proved | `extracted_probe_limit_le_cap`, `blocked_all_steps_pass`, `vacant_stop_below_cap`, `avl_height_le`, `capped_build_cost_le` in `proof/corpus/Security/HashDosCapped.lean`; `#audit` in `proof/corpus/AxiomAudit/Core.lean` |
 | the extracted capped probe's examination count | model | `exams` in `proof/corpus/Security/HashDosCapped.lean`; the extracted loop is the `CappedOK` contract of `probe_rest_spec` |
-| speed against `hashbrown` and llama.cpp | measured | `cargo bench --locked --bench map`, and the commands in [Results](../engine/results.md) |
 
 The executed-table row covers `new`, `with_capacity`, the last-write insert and the `execBuild` fold
 (a Lean `List.foldlM` of the extracted last-write insert over the stream) on `Stored<u64>` and

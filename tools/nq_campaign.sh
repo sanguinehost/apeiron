@@ -34,9 +34,9 @@
 # pass it for any other depth. Every other flag has the tests' default. `--stages` is
 # resumable: a stage whose output exists is skipped by its test (diagonals, o_norm) or by this
 # driver (the pack, the score). The block stage imports the four calibration streams from host
-# memory (`APEIRON_NQ_HOST_STREAMS=1`): 17.2 GB at 128 samples does not fit the L4 heap beside
-# the tape. Each heavy stage runs through `agent-guard` when it is executable
-# (`$AGENT_GUARD`, default `~/Workspace/tools/agent-guard`); without it the command runs bare.
+# memory (`APEIRON_NQ_HOST_STREAMS=1`): 17.2 GB at 128 samples does not fit the device heap
+# beside the tape. Each heavy stage runs through `$AGENT_GUARD` when that environment variable
+# names an executable; without it the command runs bare.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -94,9 +94,9 @@ if [[ ! $blocks =~ ^[0-9]+\.\.[0-9]+$ ]] || (( 10#${blocks%%.*} >= 10#${blocks##
 fi
 pack=$loop/$tag/pack.nqp
 want() { [[ ,$stages, == *,$1,* ]]; }
-guard=${AGENT_GUARD:-$HOME/Workspace/tools/agent-guard}
+guard=${AGENT_GUARD:-}
 run_guarded() {
-  if [[ -x $guard ]]; then "$guard" run -- "$@"; else "$@"; fi
+  if [[ -n $guard && -x $guard ]]; then "$guard" run -- "$@"; else "$@"; fi
 }
 
 # The wall gate before the first linear: one outer iteration over every fitted linear, times T.
@@ -130,7 +130,7 @@ kdenv=(
 run_test() {
   local test=$1 name=$2; shift 2
   echo "== $name"
-  if [[ -x $guard ]]; then
+  if [[ -n $guard && -x $guard ]]; then
     env "$@" "$guard" run -- cargo test --release --locked -p nous --features gpu --test "$test" -- \
       --ignored --exact "$name" --nocapture
   else

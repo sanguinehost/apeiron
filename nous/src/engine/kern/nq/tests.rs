@@ -627,7 +627,7 @@ fn the_fused_gate_up_swiglu_equals_the_separate_path() {
     ] {
         // The pair refuses a verify-pass width: one column per column-band task reads both
         // factor planes once per column and puts the SwiGLU epilogue on the critical path
-        // (`bench/cpu/1795767214-nq-pair-refusal.md`). The separate path below is the route.
+        // The separate path below is the route.
         let refused = k <= NQ_TILE_COLS;
         let xs: Vec<Vec<i64>> = (0..k)
             .map(|c| {

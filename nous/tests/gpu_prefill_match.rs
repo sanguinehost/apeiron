@@ -130,8 +130,8 @@ static PROBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 ///
 /// Argmax identity is not a property a GPU kernel owes the CPU (AGENTS.md § Gates, "Compare numerics
 /// with tolerances"): floating-point addition is not associative, so two correct kernels reorder
-/// sums and break ties differently. `bench/gpu/1796335200-short-prompt-ties.md` records ten such
-/// disagreements, all at top-2 gaps of 0.004–1.34 logits. The bound here is on the value:
+/// sums and break ties differently. Ten such disagreements were recorded, all at top-2 gaps of
+/// 0.004-1.34 logits. The bound here is on the value:
 /// `max|gpu − cpu| / max|cpu| ≤ TOL`, the same shape as llama.cpp's `test-backend-ops` per-op
 /// tolerance. A real defect — a missing token contribution, a wrong scale — moves the row far more
 /// than reassociation can, and fails this.
@@ -142,7 +142,7 @@ static PROBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// device: median 9.3e-2, p95 ~1.4e-1. Four pairs sit above 0.25 — `(785, 7772)` 1.38, `(374, 7772)`
 /// 1.32, `(279, 7772)` 1.26, `(7772, 785)` 0.29 — outside anything reint8 activations explain, with
 /// a CPU top-2 gap of 1.06 on the first while the GPU ranks the CPU's choice 7,284th. That is the
-/// open V1 finding (bench/gpu/1796335200-short-prompt-ties.md), not a tolerance question.
+/// open V1 finding, not a tolerance question.
 const PAIR_ROW_TOL: f64 = TIE_REL_L2;
 
 #[test]
@@ -474,8 +474,8 @@ fn run(carrier: Carrier, coopmat: bool) {
         // CPU's is admitted only when the CPU-exact gap and the token-by-token-vs-CPU row error are
         // both inside the contract, which is the same bar `gpu_decode_step` applies to the
         // token-by-token path. The row error separates a near-tie from a wrong row
-        // (`bench/gpu/1796335200-short-prompt-ties.md`: `(785, 7772)` has gap 1.06 and row error
-        // 1.38, far outside `TIE_REL_L2`, so it fails both bars).
+        // (`(785, 7772)` has gap 1.06 and row error 1.38, far outside `TIE_REL_L2`, so it fails
+        // both bars).
         let pf_cpu_admit = pf == cpu || (!long && gap_pf <= TIE_GAP && rel_l2 <= TIE_REL_L2);
         assert!(
             pf_cpu_admit,

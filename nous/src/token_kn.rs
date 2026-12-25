@@ -1078,7 +1078,7 @@ impl TokenKn {
     /// theorem `pLevel_normalizes`.
     ///
     /// Measured on the 49M fit, every `kappa` in 1, 4, 16 raised the Dolly score; the level
-    /// estimate is the better shrinkage target (`bench/notes/2026-11-29-local-discount.md`).
+    /// estimate is the better shrinkage target.
     pub fn set_local_discount(&mut self, kappa: f64) {
         self.local_discount = if kappa.is_finite() && kappa > 0.0 {
             kappa
@@ -2143,7 +2143,7 @@ impl TokenKn {
     /// predicts scores near zero; a rare context with a successor the backoff cannot predict
     /// scores high. On the byte fold at order 5, a quarter of the deepest pairs costs 0.005 b/B by
     /// gain against 0.065 by a whole-context count cut; a count cut that ranks pairs instead of
-    /// contexts costs 0.305 (`bench/notes/2026-12-04-count-pack.md`). On the 1.109B token table a
+    /// contexts costs 0.305. On the 1.109B token table a
     /// 231.2M-pair budget scores 1.3518 b/B by count and 1.3502 by gain.
     ///
     /// The gain is measured against the candidate table's read, so `min_total` and

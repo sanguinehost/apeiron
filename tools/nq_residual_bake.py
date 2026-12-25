@@ -15,7 +15,7 @@ image, is the measurement for the dense residual.
 Both images are streamed: the source and the output are never both resident. Requires numpy.
 
     nq_residual_bake.py --ref Qwen3-8B-Base-Q8_0.gguf --nq qwen3-8b-nanoquant.gguf \
-        --out /tmp/baked-1.gguf --residual 1 --layers 0-35 --kinds gate,up,down
+        --out out/baked-1.gguf --residual 1 --layers 0-35 --kinds gate,up,down
 """
 
 import argparse

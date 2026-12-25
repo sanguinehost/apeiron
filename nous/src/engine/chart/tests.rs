@@ -1680,8 +1680,7 @@ fn bench_q4_k_kcols() {
 /// `quant_act`'s cost on one token's pre-scaled `t` array: the packed 0.6B model's 196 linears sum
 /// 286,720 in-features per token (28 layers × 10,240: 1,024 each for q, k, v, gate and up, 2,048 for
 /// o, 3,072 for down). The projection also quantizes each linear's `z` (124,544 rank words per
-/// token); both sums are read from the pack header by the command in
-/// `bench/cpu/1795573862-prefill-block-and-group.md`. When the pack carries dense residuals the
+/// token); both sums are read from the pack header. When the pack carries dense residuals the
 /// projection quantizes `x` too; this probe covers `t` only. Timed with `perf stat -e instructions`
 /// when the instruction side is wanted; ignored because it is a probe, not an equality.
 #[test]

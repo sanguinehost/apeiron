@@ -1,9 +1,8 @@
 # Results
 
 This page gives the commands that produce throughput numbers and the protocol they follow. It
-carries no table of ratios, because a number from a document is a hypothesis until the command is
-re-run. The ratios for a release are in the repository README with the identity they were measured
-at.
+carries no table of ratios: a number from a document is a hypothesis until the command is re-run.
+Run the command on the model, machine and thread count you care about and quote its output.
 
 ## Protocol
 
@@ -14,8 +13,7 @@ at.
 - Interleave the arms (apeiron and the comparator) round by round, so drift in host load hits both.
 - Gate on a quiet host. `engine_profile` measures busy cores before each round and rejects a round
   above `--max-busy`.
-- Force a rebuild (`touch nous/src/lib.rs` for engine examples, `touch src/lib.rs` for tables) or
-  use a private target directory before a timed run, so the binary matches the source being quoted.
+- Rebuild before a timed run so the binary matches the source being quoted.
 
 ## CPU: prefill and decode against llama.cpp
 
@@ -44,13 +42,10 @@ against a host scan of the logit row.
 
 ## Hash tables
 
-```sh
-cargo bench --locked --bench map
-cargo bench --locked --bench count
-```
-
-These compare the tables with `hashbrown` under `FxHasher` and XXH3. A win means every workload
-column, with the ratio per column reported, losses as plainly as wins.
+The table benchmark harnesses were removed with the old receipt tree; the table source and its
+measured speed history remain in git. To compare the current `freq` table with `hashbrown`, build
+an interleaved harness on the same keys and population and report the ratio per workload, with
+losses as plainly as wins. The table's design claims and proofs are independent of that harness.
 
 ## Correctness before speed
 

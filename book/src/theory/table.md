@@ -2,10 +2,21 @@
 
 `apeiron::freq::Table<K, V>` is the executed table: a flat array of 64-bit coordinates, a parallel
 array of values, and a capped probe with a deterministic overflow tree. It is the port of the
-`hashtrinity` table at the revision recorded in `src/map/freq.rs`, and it is the body the benchmarks and
-the refinement target. `apeiron::Table` (`src/map/table.rs`) is the generic growable table specified by the corpus
-(`Apeiron.Table.HMap`, `Apeiron.Table.get`, `Apeiron.Table.insertWith`, `Apeiron.Table.build`); it is slated for removal once the executed body
-covers the generic key and value domain, and this chapter does not describe it further.
+`hashtrinity` table at the revision recorded in `src/map/freq.rs`, and it is the body the
+refinement target and benchmark results describe. `apeiron::Table` (`src/map/table.rs`) is the
+generic growable table specified by the corpus (`Apeiron.Table.HMap`, `Apeiron.Table.get`,
+`Apeiron.Table.insertWith`, `Apeiron.Table.build`); this chapter describes the executed `freq`
+table and does not detail it further.
+
+## Speed
+
+The table is built to be faster than `hashbrown`, not merely deterministic. Benchmarks on resident
+maps and parallel count builds show `CoordMap` and `FreqMap` winning by upwards of 2.2× over
+`hashbrown`, with the widest margins on large parallel count builds. Wins come from the design:
+coordinate and folded keys need no stored key where the address regenerates it, placement is
+seedless, and parallel count folds partition keys once. The exact figures belong to the benchmarked
+inputs and are not a universal ratio; the speed advantage sits alongside determinism, face-keyed
+addressing, capped probes and the HashDoS proof rather than replacing them.
 
 ## Layout
 

@@ -50,18 +50,6 @@ name = "nq_hostmem_probe"
 required-features = ["gpu"]
 
 [[example]]
-name = "act_dump"
-required-features = ["engine"]
-
-[[example]]
-name = "bench_bpb"
-required-features = ["engine", "count"]
-
-[[example]]
-name = "bench_items"
-required-features = ["engine", "count"]
-
-[[example]]
 name = "engine_profile"
 required-features = ["engine"]
 
@@ -111,10 +99,6 @@ required-features = ["engine"]
 
 [[example]]
 name = "prefix_solve"
-required-features = ["engine"]
-
-[[example]]
-name = "quality"
 required-features = ["engine"]
 
 [[example]]

@@ -333,8 +333,8 @@ impl Stage<'_> {
 
     /// Assemble the wide tile's eight readers once per column group: the stages, the views and
     /// the dequantized totals are group properties, and rebuilding them for every output row was
-    /// 10.3% of the `apeiron-q8act` worker's instruction stream on the box at width 8, block 256
-    /// (`bench/cpu/1795573862-prefill-block-and-group.md`). `None` when a stage is not a Q8
+    /// 10.3% of the `apeiron-q8act` worker's instruction stream on the box at width 8, block 256.
+    /// `None` when a stage is not a Q8
     /// reader; the caller then keeps its pair loop, which is the same arithmetic. The assembly
     /// copies views and checks each reader's length and block bounds once; the admitted `len` is
     /// stored on the group, so [`StageCols::dot_row`] cannot be called with a length the columns
@@ -1026,7 +1026,7 @@ impl NqLinear {
         // when it holds a group, so the wide tile runs on every column of a band and the last band
         // carries the remainder. Below one group it stays `ceil(k/width)` columns, one when
         // `k <= width`; a shared tile counter measured here lost: 6.74-6.92 s at 1,827 positions
-        // and width 8, against 6.63-6.70 s for the static band (`bench/cpu/1795601655-prefill-onedispatch.md`).
+        // and width 8, against 6.63-6.70 s for the static band.
         let band = k.div_ceil(width).max(1);
         let cols = if band >= NQ_TILE_COLS {
             band.div_ceil(NQ_TILE_COLS) * NQ_TILE_COLS

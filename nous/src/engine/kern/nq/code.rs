@@ -473,7 +473,7 @@ impl<'a> CodeTerms<'a> {
     ///
     /// The wide tile calls this once per output row; re-checking eight columns' three fixed
     /// lengths there cost 8.3 G instructions over the 1,827-token prefill (380.2 → 371.9 G),
-    /// measured on the box (`bench/cpu/1795660694-nq-select-sign-dot.md`).
+    /// measured on the box.
     pub(super) fn selected_row_cols_ready(
         cols: &[ColRef<'_>; 8],
         n: usize,
@@ -686,10 +686,10 @@ pub(super) const NQ_ROW_BLOCK: usize = 8;
 ///
 /// Eight divides every 0.6B shape (rank 736, output widths 1024/2048/3072), so no stage pays a
 /// short remainder block, and it is the two-column reader's best cold arm on the box:
-/// 13.56–14.23 s at 8 participants against 15.62–15.70 s at 4
-/// (`bench/cpu/1795557505-nq-two-column.md`). The laptop confirmation is open;
-/// `bench/cpu/1795518973-nq-blocking.md` kept 4 because the laptop's single-column block-8
-/// difference was inside the block-4 arm's spread, not because 8 lost.
+/// 13.56-14.23 s at 8 participants against 15.62-15.70 s at 4. The laptop confirmation is open;
+/// the laptop kept 4 because the single-column block-8 difference was inside the block-4 arm's
+/// spread, not because 8 lost; the two-column reader remains the default on this path.
+/// Every arm is bit-exact; the block size is only a measurement dial.
 pub(super) const NQ_BLOCK: usize = 8;
 
 /// The activation columns one weight-word pass folds when `APEIRON_NQ_COLS` admits the wide
@@ -700,7 +700,7 @@ pub(super) const NQ_TILE_COLS: usize = 8;
 /// folds such a run behind one `i16` pair accumulator and one shift, instead of one shift per
 /// block. The coarser scale is no worse on the 0.6B v3 pack over the first 8,176 tokens of
 /// wikitext-2: 53.991898 against the per-block reader's 54.797134 on the same harness and stream
-/// (receipt `bench/cpu/1795617000-nq-grouped-scale.md`); the reader detects the runs, so a
+/// the grouped shape; the reader detects the runs, so a
 /// `QuantAct` with per-block scales keeps the per-block chain.
 pub(super) const NQ_ACT_GROUP: usize = 32;
 

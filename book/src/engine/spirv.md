@@ -1,7 +1,8 @@
 # SPIR-V and Vulkan
 
 The GPU path builds SPIR-V modules in Rust and dispatches them through a hand-written Vulkan
-runtime. The runtime loads `libvulkan.so.1` with `dlopen` and depends on no crate. It is behind the
+runtime. The runtime loads the platform Vulkan loader at run time (`libvulkan.so.1` on Linux,
+`vulkan-1.dll` on Windows) and depends on no crate. It is behind the
 `gpu` feature (see [Run on the GPU](../start/vulkan.md)).
 
 | layer | location | role |

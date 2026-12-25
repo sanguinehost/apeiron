@@ -7,6 +7,10 @@ crafted key set cannot drive lookups into unbounded probing (`tests/hashdos.rs`;
 AVL height are proved for the `u64`/`i64` table in `proof/corpus/Security/HashDosCapped.lean`, where
 the examination count is the model `exams`).
 
+The table is also fast. On its benchmarked map and count workloads it beats `hashbrown` by upwards
+of 2.2×, with larger wins on parallel count builds, while keeping deterministic layout, face-keyed
+addressing and the bounded probe.
+
 `insert_with(key, new, merge)` is the only mutator. When the key is absent, `new` is stored. When
 it is present, `merge(old, new)` replaces the stored value. The merge function decides what kind
 of table you have.

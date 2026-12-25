@@ -305,7 +305,7 @@ impl LimbGemm {
     /// never submitted again, and each one's command pool leaks (`Vk::command_buffer` makes a pool
     /// per buffer). The descriptor set, layout and pipeline also leak; only the six buffers are
     /// freed. The 8B campaign's layer-2 refusal is attributed to allocator growth across layers
-    /// after a 20.1 GiB peak (`bench/gpu/campaign/campaign-per-layer.sh:3`), so this release is
+    /// after a 20.1 GiB peak, so this release is
     /// necessary, not the whole cause.
     ///
     /// # Complexity
