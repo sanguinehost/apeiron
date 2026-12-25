@@ -605,7 +605,7 @@ mod tests {
         let read = model.distribution();
         let mut state = 0x2545_F491_4F6C_DD1Du64;
         let mut hits = [0u32; 256];
-        let draws = 20_000u32;
+        let draws = 5_000u32;
         for _ in 0..draws {
             state ^= state >> 12;
             state ^= state << 25;

@@ -57,6 +57,9 @@ pub mod policy;
 #[cfg(feature = "algebra")]
 pub mod scalar;
 
+#[cfg(all(windows, feature = "hashtrinity"))]
+mod os_rand;
+
 /// Coordinate and packed-key derives, available with the `derive` feature.
 #[cfg(feature = "derive")]
 pub use apeiron_derive::{Coord, Packed};

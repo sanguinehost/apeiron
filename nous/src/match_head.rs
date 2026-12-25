@@ -43,6 +43,11 @@ impl MatchHead {
     /// The longest run [`MatchHead::query`] reports.
     pub const MAX_RUN: u32 = 255;
 
+    /// Whether `(order, bits)` is inside the accepted table domain.
+    fn domain_ok(order: usize, bits: u32) -> bool {
+        (2..=16).contains(&order) && (12..=28).contains(&bits)
+    }
+
     /// A table of `1 << bits` slots keyed by the last `order` tokens, or `None` outside the
     /// domain `2..=16` tokens and `12..=28` bits.
     ///
@@ -51,7 +56,7 @@ impl MatchHead {
     /// number of distinct contexts: `2^28` slots (4 GiB) at a billion tokens, `2^26` at 46M.
     #[must_use]
     pub fn new(order: usize, bits: u32) -> Option<Self> {
-        if !(2..=16).contains(&order) || !(12..=28).contains(&bits) {
+        if !Self::domain_ok(order, bits) {
             return None;
         }
         Some(Self {
@@ -212,12 +217,17 @@ mod tests {
 
     #[test]
     fn the_domain_is_enforced() {
+        assert!(!MatchHead::domain_ok(1, 12));
+        assert!(!MatchHead::domain_ok(17, 12));
+        assert!(!MatchHead::domain_ok(4, 11));
+        assert!(!MatchHead::domain_ok(4, 29));
+        assert!(MatchHead::domain_ok(4, 12));
+        assert!(MatchHead::domain_ok(4, 28));
         assert!(MatchHead::new(1, 12).is_none());
         assert!(MatchHead::new(17, 12).is_none());
         assert!(MatchHead::new(4, 11).is_none());
         assert!(MatchHead::new(4, 29).is_none());
         assert!(MatchHead::new(4, 12).is_some());
-        assert!(MatchHead::new(4, 28).is_some());
         assert_eq!(MatchHead::new(4, 12).expect("in the domain").order(), 4);
     }
 }

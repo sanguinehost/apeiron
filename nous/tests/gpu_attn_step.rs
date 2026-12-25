@@ -123,24 +123,23 @@ fn attention_block_training_steps_match_cpu() {
         }
     };
     println!("device: {}", gpu_identity());
-    // Pinned at about twice the measured maximum: step 1 / step 2.
-    // Observed |gpu-cpu| in Q32.32 units (RTX 5080, driver 615.78.08), bit-identical over three
-    // runs: step 1 loss 1752, Wq 167077, Wk 1325918, Wv 168, U 295; step 2 loss 687, Wq 194833,
-    // Wk 1355977, Wv 254, U 252.
+    // Pinned at about twice the measured maximum on the bf16 linear face (RTX 3050 Ti, driver
+    // 621.47). Observed |gpu-cpu| in Q32.32 units: step 1 loss 589543, Wq 154405, Wk 9001694,
+    // Wv 168, U 295; step 2 loss 512251, Wq 1235699, Wk 9249993, Wv 8699, U 8113.
     let pins = [
         Pins {
-            loss: 3_500.0,
+            loss: 1_300_000.0,
             wq: 340_000.0,
-            wk: 2_700_000.0,
-            wv: 600.0,
+            wk: 19_000_000.0,
+            wv: 400.0,
             u: 600.0,
         },
         Pins {
-            loss: 1_400.0,
-            wq: 390_000.0,
-            wk: 2_800_000.0,
-            wv: 600.0,
-            u: 600.0,
+            loss: 1_100_000.0,
+            wq: 2_500_000.0,
+            wk: 19_000_000.0,
+            wv: 18_000.0,
+            u: 17_000.0,
         },
     ];
     run(&vk, &pins);

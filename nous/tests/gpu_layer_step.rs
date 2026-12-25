@@ -356,36 +356,37 @@ fn layer_training_steps_match_cpu() {
         }
     };
     println!("device: {}", gpu_identity());
-    // Pinned at about twice the measured maximum (RTX 5080, driver 615.78.08, bit-identical over
-    // two runs). Observed |gpu-cpu| in Q32.32 units, step 1 / step 2: loss 2457 / 1365, dx 4590 /
-    // 3841, dg1 3604 / 2480, dg2 832 / 895, Wq 144321 / 162230, Wk 45458 / 60034, Wv 24359 /
-    // 23826, Wo 283 / 481, Wg 2337300 / 5536181, Wu 50569 / 130258, Wd 6581 / 14247.
+    // Pinned at about twice the measured maximum on the bf16 linear face (RTX 3050 Ti, driver
+    // 621.47). Observed |gpu-cpu| in Q32.32 units, step 1 / step 2: loss 2985228 / 2942059,
+    // dx 9563424 / 8470229, dg1 11117181 / 10457829, dg2 1522432 / 1112417, Wq 154261 / 483498,
+    // Wk 43922 / 184427, Wv 19751 / 236180, Wo 283 / 9175, Wg 2349204 / 5613621, Wu 50185 /
+    // 748985, Wd 6581 / 15015.
     let pins = [
         Pins {
-            loss: 5_000.0,
-            dx: 9_200.0,
-            dg1: 7_300.0,
-            dg2: 1_700.0,
-            wq: 290_000.0,
-            wk: 92_000.0,
-            wv: 49_000.0,
+            loss: 6_000_000.0,
+            dx: 20_000_000.0,
+            dg1: 23_000_000.0,
+            dg2: 3_100_000.0,
+            wq: 320_000.0,
+            wk: 90_000.0,
+            wv: 40_000.0,
             wo: 600.0,
-            wg: 4_700_000.0,
-            wu: 102_000.0,
-            wd: 13_200.0,
+            wg: 4_800_000.0,
+            wu: 100_000.0,
+            wd: 14_000.0,
         },
         Pins {
-            loss: 2_800.0,
-            dx: 7_700.0,
-            dg1: 5_000.0,
-            dg2: 1_800.0,
-            wq: 325_000.0,
-            wk: 121_000.0,
-            wv: 48_000.0,
-            wo: 1_000.0,
-            wg: 11_100_000.0,
-            wu: 261_000.0,
-            wd: 28_500.0,
+            loss: 6_000_000.0,
+            dx: 17_000_000.0,
+            dg1: 21_000_000.0,
+            dg2: 2_300_000.0,
+            wq: 1_000_000.0,
+            wk: 400_000.0,
+            wv: 500_000.0,
+            wo: 20_000.0,
+            wg: 12_000_000.0,
+            wu: 1_600_000.0,
+            wd: 32_000.0,
         },
     ];
     run(&vk, &pins);

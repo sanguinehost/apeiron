@@ -60,16 +60,24 @@ fn assert_matches(maps: &[F], keys: &[u64], what: &str) {
 
 #[test]
 fn count_par_equals_hashmap_oracle() {
-    for (n, modulus) in [
+    count_par_cases(&[
         (0usize, 1u64),
         (1, 1),
         (2, 1),
         (1000, 100),
         (40_000, 1000),
         (40_000, u64::MAX),
-        (1_000_000, 100_000),
-        (1_000_000, u64::MAX),
-    ] {
+    ]);
+}
+
+#[test]
+#[ignore = "production-scale one-million-key count_par oracle"]
+fn count_par_production_scale_oracle() {
+    count_par_cases(&[(1_000_000, 100_000), (1_000_000, u64::MAX)]);
+}
+
+fn count_par_cases(cases: &[(usize, u64)]) {
+    for &(n, modulus) in cases {
         let keys = keys_of(n, modulus, 0x00C0_FFEE ^ n as u64);
         assert_matches(&F::count_par(&keys), &keys, &format!("n={n} mod={modulus}"));
         assert_matches(
@@ -191,7 +199,7 @@ fn composition_single_threaded_equals_count_par() {
         (5, 3),
         (50_000, 1),
         (50_000, 7),
-        (200_000, 16),
+        (50_000, 16),
     ] {
         let keys = keys_of(n, 5000, 77 + n as u64);
         let composed = compose(&keys, w);

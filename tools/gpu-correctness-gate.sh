@@ -53,8 +53,32 @@ TESTS=(
   gpu_layer_match        # one layer: device vs CPU dequantised reference
   gpu_gemv_match         # DP4A chart GEMV vs the mirrored chart
   gpu_attn_step          # attention step vs reference
-  gpu_linear_tiled       # tiled linear vs reference
+  gpu_linear_tiled       # bf16 linear wrappers vs f64 reference
   gpu_splitk             # split-K reduce vs the serial sum
+)
+
+# Production-shape integration oracles that are `#[ignore]`d so the default suite does not sweep
+# large f64 host products or allocate beyond a 4 GiB device. Each entry is `test_file:test_name`.
+IGNORED_TESTS=(
+  gpu_lin_bf16:lin_bf16_matches_f64_production
+  gpu_linear_bwd:linear_backward_matches_cpu_production
+)
+
+# Production-shape library oracle tests are `#[ignore]`d so the default suite stays small and does
+# not exhaust device memory; each is run by exact name here in release.
+LIB_TESTS=(
+  gpu::limb::tests::finish_matches_gemm_and_host_production
+  gpu::limb::tests::limb_gemm_matches_cpu_production
+  gpu::limb::tests::admm_x_update_matches_cpu_production
+  gpu::limb::tests::admm_rank1_matches_cpu_production
+  gpu::nn::attn::kd::tests::attn_kd_face_matches_f64_t2048
+  gpu::nn::attn::kd::tests::attn_kd_bwd_face_matches_f64_t512
+  gpu::nn::train::attn_bwd::tests::attn_bwd_device_matches_ref_production
+  gpu::nn::train::attn_bwd::tests::attn_bwd_device_matches_ref_ungated_production
+  gpu::nn::train::attn_bwd::tests::attn_bwd_device_matches_ref_ungated_small_dy_production
+  gpu::nn::train::chain::tests::chain_dx_matches_fd_full
+  gpu::nn::train::mixer::tests::delta_bwd_device_matches_ref_production
+  gpu::nn::train::head::tests::kd_head_matches_f64_full_vocab
 )
 
 fail=0
@@ -68,6 +92,34 @@ for t in "${TESTS[@]}"; do
   # ignored still runs. `SKIP` counts as a pass only when the reason is "no device" or "no model",
   # and the gate says so rather than hiding it.
   out=$(cargo test --release --locked -p nous --features gpu --test "$t" -- --include-ignored --nocapture 2>&1)
+  rc=$?
+  echo "$out" | grep -E "test result|SKIP|panicked|assertion|MISMATCH|diverges" | sed 's/^/   /'
+  if [ $rc -ne 0 ]; then
+    echo "   FAIL: $t (exit $rc)"
+    fail=1
+  fi
+done
+
+for entry in "${IGNORED_TESTS[@]}"; do
+  t=${entry%%:*}
+  name=${entry#*:}
+  if [ ! -f "nous/tests/$t.rs" ]; then
+    echo "-- $t::$name: no such test file (skipped)"
+    continue
+  fi
+  echo "== $t::$name"
+  out=$(cargo test --release --locked -p nous --features gpu --test "$t" -- --ignored --exact --nocapture "$name" 2>&1)
+  rc=$?
+  echo "$out" | grep -E "test result|SKIP|panicked|assertion|MISMATCH|diverges" | sed 's/^/   /'
+  if [ $rc -ne 0 ]; then
+    echo "   FAIL: $t::$name (exit $rc)"
+    fail=1
+  fi
+done
+
+for t in "${LIB_TESTS[@]}"; do
+  echo "== $t"
+  out=$(cargo test --release --locked -p nous --features gpu --lib -- --ignored --exact --nocapture "$t" 2>&1)
   rc=$?
   echo "$out" | grep -E "test result|SKIP|panicked|assertion|MISMATCH|diverges" | sed 's/^/   /'
   if [ $rc -ne 0 ]; then

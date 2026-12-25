@@ -264,6 +264,7 @@ unsafe fn build_control(g: &GpuCtx, cfg: &LayerCfg) -> (f64, f64) {
 }
 
 #[test]
+#[ignore = "timed device benchmark; run --release on a quiet device"]
 fn gpu_train_step_timeline() {
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,

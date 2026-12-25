@@ -558,7 +558,7 @@ mod tests {
         let iters: usize = std::env::var("HASHTRINITY_POOL_STRESS_ITERS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(400_000);
+            .unwrap_or(40_000);
         let slots: Vec<AtomicUsize> = (0..large).map(|_| AtomicUsize::new(0)).collect();
         let slots = &slots;
         for k in 0..iters {

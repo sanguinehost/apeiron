@@ -145,11 +145,21 @@ fn fro2_carries_a_row_past_the_word_range() {
     );
 }
 
-/// `H·spd_inverse(H) = I` within `1e-5` (`f64` oracle) on a well-conditioned `H = AAᵀ + I` of
-/// order 300, and no worse than the unrecursed base `UᵀU` on the same `H`.
+/// `H·spd_inverse(H) = I` within `1e-5` (`f64` oracle) on a well-conditioned `H = AAᵀ + I`, and
+/// no worse than the unrecursed base `UᵀU` on the same `H`. The default order 96 crosses three
+/// recursion levels; the production order 300 is in [`spd_inverse_inverts_300`].
 #[test]
 fn spd_inverse_inverts() {
-    let n = 300usize;
+    spd_inverse_inverts_at(96);
+}
+
+#[test]
+#[ignore = "production order-300 spd inverse residual"]
+fn spd_inverse_inverts_300() {
+    spd_inverse_inverts_at(300);
+}
+
+fn spd_inverse_inverts_at(n: usize) {
     let mut rng = Rng(7);
     let scale = 1.0 / (n as f64).sqrt();
     let a = grid(&(0..n * n).map(|_| rng.normal() * scale).collect::<Vec<_>>()).unwrap();
@@ -311,17 +321,26 @@ fn spd_inverse_ref(h: &[i64], n: usize, base: usize) -> Result<Vec<i64>, NqError
     Ok(out)
 }
 
-/// [`spd_inverse_at`] equals the serial reference in every word at the production order 768,
-/// an odd order and an asymmetric `h` (the reference reads `Bᵀ` by transposing `h`, the pooled
-/// body reads it out of `h`), at bases 32 and 48; prints the wall of each.
+/// [`spd_inverse_at`] equals the serial reference in every word at an asymmetric `h` (the
+/// reference reads `Bᵀ` by transposing `h`, the pooled body reads it out of `h`); the production
+/// order 768 and base-48 cases are in [`spd_inverse_matches_serial_production`].
 #[test]
 fn spd_inverse_matches_serial() {
-    for &(n, base, skew) in &[
-        (768usize, INV_BASE, false),
+    spd_inverse_matches_serial_cases(&[(200, INV_BASE, false), (96, INV_BASE, true)]);
+}
+
+#[test]
+#[ignore = "production order-301/768 spd inverse oracle"]
+fn spd_inverse_matches_serial_production() {
+    spd_inverse_matches_serial_cases(&[
         (301, INV_BASE, false),
+        (768, INV_BASE, false),
         (768, 48, false),
-        (200, INV_BASE, true),
-    ] {
+    ]);
+}
+
+fn spd_inverse_matches_serial_cases(cases: &[(usize, usize, bool)]) {
+    for &(n, base, skew) in cases {
         let mut rng = Rng(13 + n as u64);
         let scale = 1.0 / (n as f64).sqrt();
         let a = grid(&(0..n * n).map(|_| rng.normal() * scale).collect::<Vec<_>>()).unwrap();
@@ -352,10 +371,21 @@ fn spd_inverse_matches_serial() {
 
 /// [`spd_inverse`] under [`crate::engine::chart::pool::inline`] (every dispatch run on the calling
 /// thread, the device inverse's host leaf) equals the pooled result word for word at the leaf order
-/// 96 and at 301, and the guard restores pooled dispatch when dropped.
+/// 96, and the guard restores pooled dispatch when dropped. Order 301 is in
+/// [`spd_inverse_inline_matches_pooled_301`].
 #[test]
 fn spd_inverse_inline_matches_pooled() {
-    for n in [96usize, 301] {
+    spd_inverse_inline_cases(&[96]);
+}
+
+#[test]
+#[ignore = "production order-301 inline spd inverse oracle"]
+fn spd_inverse_inline_matches_pooled_301() {
+    spd_inverse_inline_cases(&[301]);
+}
+
+fn spd_inverse_inline_cases(orders: &[usize]) {
+    for &n in orders {
         let mut rng = Rng(29 + n as u64);
         let scale = 1.0 / (n as f64).sqrt();
         let a = grid(&(0..n * n).map(|_| rng.normal() * scale).collect::<Vec<_>>()).unwrap();

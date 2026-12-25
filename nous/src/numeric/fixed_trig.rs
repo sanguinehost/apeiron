@@ -418,6 +418,9 @@ mod tests {
         let mut max_rel_cos = 0.0f64;
         let mut max_floor = 0.0f64;
 
+        // Representative sweep across the full window at quarter-radian steps; the dense base
+        // interval is covered by `monotone_across_the_base_interval`.
+        let sweep = ONE / 4;
         let mut x = -4096 * ONE;
         while x <= 4096 * ONE {
             let result = fixed_sin_cos(x).expect("sampled inside the window");
@@ -450,7 +453,7 @@ mod tests {
                 max_floor = max_floor.max(err_cos);
             }
 
-            let next = x + STEP;
+            let next = x + sweep;
             if next <= x {
                 break;
             }

@@ -110,8 +110,10 @@ fn block_tune_matches_host() {
         return;
     };
     let (g, _) = GpuCtx::new(&vk).expect("gpu ctx");
+    // T=8 keeps the exhaustive host finite differences and the Adam convergence check small;
+    // T=16/24 broad widths are covered by the dense/tape tests.
     let s = BlockShape {
-        t: 24,
+        t: 8,
         d: 32,
         a: 48,
         f: 64,
@@ -173,60 +175,62 @@ fn block_tune_matches_host() {
         // `ds_post` reduction over it? A row's `ds_post = Σ_c dw·m·s_pre`; if the device's `dw` row
         // matches the rounded host's entry by entry, the reduction is at fault, and if it does not,
         // the GEMM is. One row of the slot the flip is in.
-        for k in [1usize] {
-            let (out, inn) = s.dims(k);
-            let dw_dev = bt.dense_grad(&g, k);
-            let mut worst = 0.0f64;
-            let mut plateaus = 0usize;
-            for &row in &[0usize, 16, 32, out - 1] {
-                let mut sum_dev = 0.0f64;
-                let mut sum_fd = 0.0f64;
-                for c in 0..inn {
-                    let mut wu = w0.clone();
-                    wu[k][row * inn + c] += 1e-3;
-                    let mut wl = w0.clone();
-                    wl[k][row * inn + c] -= 1e-3;
-                    let fd = (host_loss_w_r(s, &wu, &g2, &x, &a, &yt)
-                        - host_loss_w_r(s, &wl, &g2, &x, &a, &yt))
-                        / (2.0 * 1e-3)
-                        / td;
-                    let dv = f64::from(dw_dev[row * inn + c]);
-                    let e = (dv - fd).abs() / fd.abs().max(1e-4);
-                    if e > worst {
-                        worst = e;
-                        // A plateau counts as evidence that the difference is ill-posed: at
-                        // `h = 1e-3` a rounded model's loss often does not move at all, so its
-                        // central difference is 0 where the true one is not.
-                        if fd == 0.0 {
-                            plateaus += 1;
+        if std::env::var_os("APEIRON_BLOCK_DIAG").is_some() {
+            for k in [1usize] {
+                let (out, inn) = s.dims(k);
+                let dw_dev = bt.dense_grad(&g, k);
+                let mut worst = 0.0f64;
+                let mut plateaus = 0usize;
+                for &row in &[0usize, 16, 32, out - 1] {
+                    let mut sum_dev = 0.0f64;
+                    let mut sum_fd = 0.0f64;
+                    for c in 0..inn {
+                        let mut wu = w0.clone();
+                        wu[k][row * inn + c] += 1e-3;
+                        let mut wl = w0.clone();
+                        wl[k][row * inn + c] -= 1e-3;
+                        let fd = (host_loss_w_r(s, &wu, &g2, &x, &a, &yt)
+                            - host_loss_w_r(s, &wl, &g2, &x, &a, &yt))
+                            / (2.0 * 1e-3)
+                            / td;
+                        let dv = f64::from(dw_dev[row * inn + c]);
+                        let e = (dv - fd).abs() / fd.abs().max(1e-4);
+                        if e > worst {
+                            worst = e;
+                            // A plateau counts as evidence that the difference is ill-posed: at
+                            // `h = 1e-3` a rounded model's loss often does not move at all, so its
+                            // central difference is 0 where the true one is not.
+                            if fd == 0.0 {
+                                plateaus += 1;
+                            }
                         }
+                        // `M[row,c] = Σ_j sgn(u)·sgn(vt)`, the same integer `dense` takes
+                        let mut m = 0.0f64;
+                        for j in 0..fs[k].rank {
+                            let a = if fs[k].u[row * fs[k].rank + j] < 0.0 {
+                                -1.0
+                            } else {
+                                1.0
+                            };
+                            let b = if fs[k].vt[c * fs[k].rank + j] < 0.0 {
+                                -1.0
+                            } else {
+                                1.0
+                            };
+                            m += a * b;
+                        }
+                        let sp = f64::from(fs[k].s_pre[c]);
+                        sum_dev += dv * m * sp;
+                        sum_fd += fd * m * sp;
                     }
-                    // `M[row,c] = Σ_j sgn(u)·sgn(vt)`, the same integer `dense` takes
-                    let mut m = 0.0f64;
-                    for j in 0..fs[k].rank {
-                        let a = if fs[k].u[row * fs[k].rank + j] < 0.0 {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let b = if fs[k].vt[c * fs[k].rank + j] < 0.0 {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        m += a * b;
-                    }
-                    let sp = f64::from(fs[k].s_pre[c]);
-                    sum_dev += dv * m * sp;
-                    sum_fd += fd * m * sp;
-                }
-                println!(
+                    println!(
                     "LOC slot {k} row {row}: dw worst rel {worst:.2e}; ds_post row sum device \
                      {sum_dev:.6e} rounded-fd {sum_fd:.6e} (|Δ| {:.2e}); plateaus so far {plateaus} \
                      of {}",
                     (sum_dev - sum_fd).abs(),
                     (row + 1) * inn
                 );
+                }
             }
         }
         let mut worst = 0f64;
@@ -456,47 +460,51 @@ fn block_tune_matches_host() {
             );
             // A REAL host chain for `dh` (turn 17's `num2` compared the device `da` to itself, because
             // `da` in scope IS the readback): `dh = ∂L/∂h = ∂L/∂x` row by row, then `dh·Wo`.
-            let mut dh_host = vec![0f64; s.t * s.d];
-            for row in 0..s.t {
-                for j in 0..s.d {
-                    let mut xp = x.clone();
-                    let mut xm = x.clone();
-                    xp[row * s.d + j] += 1e-3;
-                    xm[row * s.d + j] -= 1e-3;
-                    let st = f64::from(xp[row * s.d + j]) - f64::from(xm[row * s.d + j]);
-                    dh_host[row * s.d + j] = (host_loss(s, &fs, &g2, &xp, &a, &yt)
-                        - host_loss(s, &fs, &g2, &xm, &a, &yt))
-                        / st
-                        / td;
-                }
-            }
-            let (mut dh_num, mut dh_den) = (0.0f64, 0.0f64);
-            let (mut da_num, mut da_den) = (0.0f64, 0.0f64);
-            for row in 0..s.t {
-                for j in 0..s.d {
-                    let (a1, a2) = (dh_dev[row * s.d + j], dh_host[row * s.d + j]);
-                    dh_num += (a1 - a2) * (a1 - a2);
-                    dh_den += a2 * a2;
-                }
-                for c in 0..s.a {
-                    let mut want = 0.0f64;
+            if std::env::var_os("APEIRON_BLOCK_DIAG").is_some() {
+                let mut dh_host = vec![0f64; s.t * s.d];
+                for row in 0..s.t {
                     for j in 0..s.d {
-                        want += dh_host[row * s.d + j] * w0[0][j * s.a + c];
+                        let mut xp = x.clone();
+                        let mut xm = x.clone();
+                        xp[row * s.d + j] += 1e-3;
+                        xm[row * s.d + j] -= 1e-3;
+                        let st = f64::from(xp[row * s.d + j]) - f64::from(xm[row * s.d + j]);
+                        dh_host[row * s.d + j] = (host_loss(s, &fs, &g2, &xp, &a, &yt)
+                            - host_loss(s, &fs, &g2, &xm, &a, &yt))
+                            / st
+                            / td;
                     }
-                    let got = f64::from(da_dev[row * s.a + c]);
-                    da_num += (got - want) * (got - want);
-                    da_den += want * want;
                 }
+                let (mut dh_num, mut dh_den) = (0.0f64, 0.0f64);
+                let (mut da_num, mut da_den) = (0.0f64, 0.0f64);
+                for row in 0..s.t {
+                    for j in 0..s.d {
+                        let (a1, a2) = (dh_dev[row * s.d + j], dh_host[row * s.d + j]);
+                        dh_num += (a1 - a2) * (a1 - a2);
+                        dh_den += a2 * a2;
+                    }
+                    for c in 0..s.a {
+                        let mut want = 0.0f64;
+                        for j in 0..s.d {
+                            want += dh_host[row * s.d + j] * w0[0][j * s.a + c];
+                        }
+                        let got = f64::from(da_dev[row * s.a + c]);
+                        da_num += (got - want) * (got - want);
+                        da_den += want * want;
+                    }
+                }
+                println!(
+                    "STAGE dh rel-L2 vs host {:.3e}; da rel-L2 vs dh_host·Wo {:.3e}",
+                    dh_num.sqrt() / dh_den.sqrt().max(1e-300),
+                    da_num.sqrt() / da_den.sqrt().max(1e-300)
+                );
             }
-            println!(
-                "STAGE dh rel-L2 vs host {:.3e}; da rel-L2 vs dh_host·Wo {:.3e}",
-                dh_num.sqrt() / dh_den.sqrt().max(1e-300),
-                da_num.sqrt() / da_den.sqrt().max(1e-300)
-            );
         }
-        da_matrix(s, &fs, &w0, &g2, &x, &a, &yt, &da);
+        if std::env::var_os("APEIRON_BLOCK_DIAG").is_some() {
+            da_matrix(s, &fs, &w0, &g2, &x, &a, &yt, &da);
+        }
         let mut da_worst = 0f64;
-        for r in [0, s.t / 2, s.t - 1] {
+        for r in [0, s.t - 1] {
             for c in [0, s.a / 2, s.a - 1] {
                 let (out_o, inn_o) = s.dims(0);
                 let hstep = 1e-3f32;

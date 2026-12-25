@@ -78,6 +78,21 @@ const PAIRS: usize = 5;
 
 #[test]
 fn gpu_train_baseline() {
+    let Some(model) = model_path(MODEL) else {
+        println!("SKIP: model fixture {MODEL} not found (set APEIRON_MODELS)");
+        return;
+    };
+    println!("device: {}", gpu_identity());
+    small_shape(&model);
+}
+
+#[test]
+#[ignore = "production pp512 microbench; needs a GGUF fixture; run --release on a quiet device"]
+fn gpu_train_baseline_production_pp512() {
+    let Some(model) = model_path(MODEL) else {
+        println!("SKIP: model fixture {MODEL} not found (set APEIRON_MODELS)");
+        return;
+    };
     println!("device: {}", gpu_identity());
     println!(
         "load: {} (host shared with other build lanes; microbench, not a G1 claim)",
@@ -85,11 +100,6 @@ fn gpu_train_baseline() {
             .unwrap_or_default()
             .trim()
     );
-    let Some(model) = model_path(MODEL) else {
-        panic!("model fixture {MODEL} not found (set APEIRON_MODELS)");
-    };
-
-    small_shape(&model);
     production_pp512(&model);
 }
 
@@ -114,7 +124,10 @@ fn small_shape(model: &str) {
 
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,
-        Err(e) => panic!("No Vulkan device available: {e}"),
+        Err(e) => {
+            println!("SKIP: No Vulkan device available: {e}");
+            return;
+        }
     };
     let gguf = Gguf::open(model).expect("gguf open");
     let cfg = LayerCfg {

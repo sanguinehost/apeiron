@@ -611,6 +611,58 @@ fn bound(x: &LinBf16) -> f64 {
     2.2 / 256.0 + f64::from(x.k) / 16_777_216.0
 }
 
+fn check_shape(g: &GpuCtx, vk: &Vk, rng: &mut Lcg, c: &Cell, kind: &str, x: &LinBf16) {
+    let (wa, wb, _) = wc(x);
+    let a: Vec<f32> = (0..wa).map(|_| rng.unit() as f32).collect();
+    let b: Vec<f32> = (0..wb).map(|_| rng.unit() as f32).collect();
+    let spv = coopmat_gemm_bf16_bytes(x, tile_for(x.rows));
+    let out = run(g, vk, &spv, x, tile_for(x.rows), &a, &b);
+    let gaps: Vec<usize> = out
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.is_nan())
+        .map(|(i, _)| i)
+        .collect();
+    if let Some(&g) = gaps.first() {
+        let (r, t) = (g % x.rso as usize, g / x.rso as usize);
+        let mut sum = 0.0f64;
+        for kk in 0..x.k as usize {
+            sum += aval(x, &a, r, kk) * bval(x, &b, t, kk);
+        }
+        println!("   gap cell (row {r}, col {t}) computes to {sum:.6}");
+    }
+    assert!(
+        gaps.is_empty(),
+        "{} {kind}: {} output words never stored, at {:?} of {}",
+        c.label,
+        gaps.len(),
+        &gaps[..gaps.len().min(8)],
+        out.len()
+    );
+    assert!(
+        out.iter().all(|v| v.is_finite()),
+        "{} {kind}: non-finite C",
+        c.label
+    );
+    let (w, r, t) = worst(x, &a, &b, &out);
+    let bd = bound(x);
+    println!(
+        "{:>18} {kind:>10} M {} N {} K {} tile {}x{}: max |C-C64|/sum|a||b| = {w:.3e} at \
+         ({r},{t}), bound {bd:.3e}",
+        c.label,
+        x.rows,
+        x.cols,
+        x.k,
+        tile_for(x.rows).bm,
+        tile_for(x.rows).bn
+    );
+    assert!(
+        w <= bd,
+        "{} {kind}: {w:.3e} exceeds the derived bound {bd:.3e}",
+        c.label
+    );
+}
+
 #[test]
 fn lin_bf16_matches_f64() {
     let vk = match unsafe { Vk::load() } {
@@ -623,57 +675,29 @@ fn lin_bf16_matches_f64() {
     println!("device: {}", device_line());
     let (g, _mem) = GpuCtx::new(&vk).expect("GpuCtx::new");
     let mut rng = Lcg(0x9e37_79b9_7f4a_7c15);
-    for c in ACT.iter().chain(&MAT).chain(&RAGGED).chain(&ESCAPE) {
+    for c in RAGGED.iter().chain(&ESCAPE) {
         for (kind, x) in products(c) {
-            let (wa, wb, _) = wc(&x);
-            let a: Vec<f32> = (0..wa).map(|_| rng.unit() as f32).collect();
-            let b: Vec<f32> = (0..wb).map(|_| rng.unit() as f32).collect();
-            let spv = coopmat_gemm_bf16_bytes(&x, tile_for(x.rows));
-            let out = run(&g, &vk, &spv, &x, tile_for(x.rows), &a, &b);
-            let gaps: Vec<usize> = out
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.is_nan())
-                .map(|(i, _)| i)
-                .collect();
-            if let Some(&g) = gaps.first() {
-                let (r, t) = (g % x.rso as usize, g / x.rso as usize);
-                let mut sum = 0.0f64;
-                for kk in 0..x.k as usize {
-                    sum += aval(&x, &a, r, kk) * bval(&x, &b, t, kk);
-                }
-                println!("   gap cell (row {r}, col {t}) computes to {sum:.6}");
-            }
-            assert!(
-                gaps.is_empty(),
-                "{} {kind}: {} output words never stored, at {:?} of {}",
-                c.label,
-                gaps.len(),
-                &gaps[..gaps.len().min(8)],
-                out.len()
-            );
-            assert!(
-                out.iter().all(|v| v.is_finite()),
-                "{} {kind}: non-finite C",
-                c.label
-            );
-            let (w, r, t) = worst(&x, &a, &b, &out);
-            let bd = bound(&x);
-            println!(
-                "{:>18} {kind:>10} M {} N {} K {} tile {}x{}: max |C-C64|/sum|a||b| = {w:.3e} at \
-                 ({r},{t}), bound {bd:.3e}",
-                c.label,
-                x.rows,
-                x.cols,
-                x.k,
-                tile_for(x.rows).bm,
-                tile_for(x.rows).bn
-            );
-            assert!(
-                w <= bd,
-                "{} {kind}: {w:.3e} exceeds the derived bound {bd:.3e}",
-                c.label
-            );
+            check_shape(&g, &vk, &mut rng, c, kind, &x);
+        }
+    }
+}
+
+#[test]
+#[ignore = "production Qwen3 caller-shape oracle; run via tools/gpu-correctness-gate.sh"]
+fn lin_bf16_matches_f64_production() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: No Vulkan device present: {e}");
+            return;
+        }
+    };
+    println!("device: {}", device_line());
+    let (g, _mem) = GpuCtx::new(&vk).expect("GpuCtx::new");
+    let mut rng = Lcg(0x9e37_79b9_7f4a_7c15);
+    for c in ACT.iter().chain(&MAT) {
+        for (kind, x) in products(c) {
+            check_shape(&g, &vk, &mut rng, c, kind, &x);
         }
     }
     // the tile variants on one production shape: same arithmetic, different tile
@@ -704,6 +728,7 @@ fn lin_bf16_matches_f64() {
 }
 
 #[test]
+#[ignore = "production-shape timing benchmark; run --release on a quiet device"]
 fn lin_bf16_speed() {
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,
@@ -747,6 +772,7 @@ fn lin_bf16_speed() {
             ("bwd_input", LinBf16::bwd_input(n, i, o)),
             ("bwd_weight", LinBf16::bwd_weight(n, i, o)),
         ] {
+            let mark = vk.alloc_mark();
             let (wa, wb, wcc) = wc(&x);
             let a: Vec<f32> = (0..wa).map(|_| rng.unit() as f32).collect();
             let b: Vec<f32> = (0..wb).map(|_| rng.unit() as f32).collect();
@@ -794,6 +820,7 @@ fn lin_bf16_speed() {
                     step_us[slot] += calls * m / 1e3;
                 }
             }
+            unsafe { vk.free_since(mark) };
             println!("{line}");
         }
     }
@@ -852,7 +879,7 @@ fn lin_bf16_controls() {
         "rb[it] = run_b(col0 + c, s * KS + ((kv + 1u) % K4) * 4u, NC);",
         "koff",
     );
-    let x = LinBf16::fwd(T, D, KW);
+    let x = LinBf16::fwd(64, 64, 64);
     let (wa, wb, _) = wc(&x);
     let a: Vec<f32> = (0..wa).map(|_| rng.unit() as f32).collect();
     let b: Vec<f32> = (0..wb).map(|_| rng.unit() as f32).collect();

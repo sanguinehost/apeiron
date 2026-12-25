@@ -1034,20 +1034,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The device against the f64 reference at the model geometry: `nh 8, nkv 2, hd 256, rot 64`,
-    /// `theta 1e7`, `n_ctx 512`, four chunks (`T = 2048`).
-    #[test]
-    fn attn_bwd_device_matches_ref() {
-        let s = AttnBwdShape {
-            n_ctx: 512,
-            chunks: 4,
-            nh: 8,
-            nkv: 2,
-            hd: 256,
-            rot: 64,
-            theta: 1e7,
-            eps: 1e-6,
-        };
+    fn device_vs_ref_gated(s: AttnBwdShape) {
         let x = make_case(s, 0x1234_5678, true);
         let p = ref_prep(&x);
         let d = device_inputs(&x, &p);
@@ -1095,6 +1082,40 @@ pub(crate) mod tests {
                 "{n}: rel {r:.3e} > {BD_BOUND:.0e} at T={t}"
             );
         }
+    }
+
+    /// The gated device backward against the f64 reference on a small multi-chunk, two-tile shape:
+    /// `nh 4, nkv 2, hd 256, rot 64`, `theta 1e7`, `n_ctx 32`, two chunks (`T = 64`). The
+    /// production `T = 2048` shape is in `attn_bwd_device_matches_ref_production`.
+    #[test]
+    fn attn_bwd_device_matches_ref() {
+        device_vs_ref_gated(AttnBwdShape {
+            n_ctx: 32,
+            chunks: 2,
+            nh: 4,
+            nkv: 2,
+            hd: 256,
+            rot: 64,
+            theta: 1e7,
+            eps: 1e-6,
+        });
+    }
+
+    /// Production geometry: `nh 8, nkv 2, hd 256, rot 64`, `theta 1e7`, `n_ctx 512`, four chunks
+    /// (`T = 2048`).
+    #[test]
+    #[ignore = "production T=2048 gated attention backward oracle; run via tools/gpu-correctness-gate.sh"]
+    fn attn_bwd_device_matches_ref_production() {
+        device_vs_ref_gated(AttnBwdShape {
+            n_ctx: 512,
+            chunks: 4,
+            nh: 8,
+            nkv: 2,
+            hd: 256,
+            rot: 64,
+            theta: 1e7,
+            eps: 1e-6,
+        });
     }
 
     /// The device backward wall against the forward wall at the KD shape (`T = 2048`, `nh 16`,
@@ -1389,24 +1410,26 @@ pub(crate) mod tests {
         }
     }
 
-    /// The ungated device forward and backward against the f64 reference at the Qwen3-0.6B
-    /// geometry: `nh 16, nkv 8, hd 128`, full rotary, `theta 1e6`, one chunk of `n_ctx = T = 2048`,
-    /// the reference's calibration sample whole.
-    #[test]
-    fn attn_bwd_device_matches_ref_ungated() {
-        device_vs_ref_ungated(1.0, "AU");
+    /// A small ungated production-path shape: `nh 4, nkv 2, hd 128`, full rotary, `theta 1e6`,
+    /// one chunk of `n_ctx = T = 32` (two query/key tiles, and the KD forward face runs because
+    /// `hd = 128` and `chunks = 1`).
+    fn ungated_small_shape() -> AttnBwdShape {
+        AttnBwdShape {
+            n_ctx: 32,
+            chunks: 1,
+            nh: 4,
+            nkv: 2,
+            hd: 128,
+            rot: 128,
+            theta: 1e6,
+            eps: 1e-6,
+        }
     }
 
-    /// `dy` × 1e-5 (max ≈ 5e-5, the KD step's max |dA| at layer 23,
-    /// `nq-ref/kd/receipts/kd-emu.txt`), below f16's least normal: unscaled f16 `dA`/`dS` fail
-    /// the bound, the scaled stages pass.
-    #[test]
-    fn attn_bwd_device_matches_ref_ungated_small_dy() {
-        device_vs_ref_ungated(1e-5, "AU-small");
-    }
-
-    fn device_vs_ref_ungated(dy_scale: f64, tag: &str) {
-        let s = AttnBwdShape {
+    /// Production ungated geometry: `nh 16, nkv 8, hd 128`, full rotary, `theta 1e6`, one chunk of
+    /// `n_ctx = T = 2048`.
+    fn ungated_production_shape() -> AttnBwdShape {
+        AttnBwdShape {
             n_ctx: 2048,
             chunks: 1,
             nh: 16,
@@ -1415,7 +1438,38 @@ pub(crate) mod tests {
             rot: 128,
             theta: 1e6,
             eps: 1e-6,
-        };
+        }
+    }
+
+    /// The ungated device forward and backward against the f64 reference on the small shape.
+    #[test]
+    fn attn_bwd_device_matches_ref_ungated() {
+        device_vs_ref_ungated(ungated_small_shape(), 1.0, "AU");
+    }
+
+    /// `dy` × 1e-5 (max ≈ 5e-5, the KD step's max |dA| at layer 23,
+    /// `nq-ref/kd/receipts/kd-emu.txt`), below f16's least normal: unscaled f16 `dA`/`dS` fail
+    /// the bound, the scaled stages pass.
+    #[test]
+    fn attn_bwd_device_matches_ref_ungated_small_dy() {
+        device_vs_ref_ungated(ungated_small_shape(), 1e-5, "AU-small");
+    }
+
+    /// Production ungated geometry (`T = 2048`, the reference's calibration sample whole).
+    #[test]
+    #[ignore = "production T=2048 ungated attention backward oracle; run via tools/gpu-correctness-gate.sh"]
+    fn attn_bwd_device_matches_ref_ungated_production() {
+        device_vs_ref_ungated(ungated_production_shape(), 1.0, "AU-prod");
+    }
+
+    /// Production ungated geometry with the KD cotangent scale.
+    #[test]
+    #[ignore = "production T=2048 ungated attention backward small-dy oracle; run via tools/gpu-correctness-gate.sh"]
+    fn attn_bwd_device_matches_ref_ungated_small_dy_production() {
+        device_vs_ref_ungated(ungated_production_shape(), 1e-5, "AU-small-prod");
+    }
+
+    fn device_vs_ref_ungated(s: AttnBwdShape, dy_scale: f64, tag: &str) {
         let mut x = make_case(s, 0x5150_2a2a, false);
         for d in &mut x.dy {
             *d = (*d * dy_scale) as f32 as f64;

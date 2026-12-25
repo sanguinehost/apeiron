@@ -98,16 +98,32 @@ fn linear_backward_matches_cpu() {
             i: 64,
             o: 128,
         },
-        Fixture {
+    ];
+    for f in &fixtures {
+        run_fixture(&vk, f);
+    }
+}
+
+#[test]
+#[ignore = "production-shape linear backward oracle; run via tools/gpu-correctness-gate.sh"]
+fn linear_backward_matches_cpu_production() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: No Vulkan device present: {e}");
+            return;
+        }
+    };
+    println!("device: {}", gpu_identity());
+    run_fixture(
+        &vk,
+        &Fixture {
             label: "n=512 i=256 o=256",
             n: 512,
             i: 256,
             o: 256,
         },
-    ];
-    for f in &fixtures {
-        run_fixture(&vk, f);
-    }
+    );
 }
 
 fn run_fixture(vk: &Vk, f: &Fixture) {

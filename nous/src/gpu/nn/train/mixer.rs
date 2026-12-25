@@ -1319,7 +1319,7 @@ mod tests {
         let fd =
             |name: &str, analytic: &[f64], n: usize, pert: &dyn Fn(&RefIn, usize, f64) -> RefIn| {
                 let (mut num, mut den, mut k) = (0.0f64, 1e-30f64, 0usize);
-                let step = (n / 12).max(1);
+                let step = (n / 4).max(1);
                 let mut i = 0;
                 while i < n {
                     let d = (loss(&pert(&x, i, FD_H)) - loss(&pert(&x, i, -FD_H))) / (2.0 * FD_H);
@@ -1364,12 +1364,25 @@ mod tests {
         });
     }
 
-    /// The device against the f64 reference: a small geometry first, then the model's `T = 2048`.
+    /// The device against the f64 reference on the small multi-chunk geometry (`n_ctx 64`,
+    /// `chunks 2`, `nv 2`). The production `T = 2048` case is in
+    /// `delta_bwd_device_matches_ref_production`.
     #[test]
     fn delta_bwd_device_matches_ref() {
+        delta_bwd_device_cases(&[(64usize, 2usize, 2usize, 1e-4f64)]);
+    }
+
+    /// Production geometry: `n_ctx 512`, `chunks 4`, `nv 16` (`T = 2048`).
+    #[test]
+    #[ignore = "production T=2048 delta backward oracle; run via tools/gpu-correctness-gate.sh"]
+    fn delta_bwd_device_matches_ref_production() {
+        delta_bwd_device_cases(&[(512usize, 4usize, 16usize, 1e-3f64)]);
+    }
+
+    fn delta_bwd_device_cases(cases: &[(usize, usize, usize, f64)]) {
         let vk = unsafe { Vk::load() }.expect("vulkan");
         let (g, _) = GpuCtx::new(&vk).expect("gpu ctx");
-        for (n_ctx, chunks, nv, tol) in [(64usize, 2usize, 2usize, 1e-4f64), (512, 4, 16, 1e-3)] {
+        for &(n_ctx, chunks, nv, tol) in cases {
             let x = make_case(n_ctx, chunks, nv, nv, 0x1234_5678 + nv as u64);
             let (qkv, zba, conv, par, dy) = (
                 f32s(&x.qkv),

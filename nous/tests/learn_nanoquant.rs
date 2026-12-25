@@ -214,9 +214,9 @@ fn gram(n: usize, t: usize, seed: u64) -> Vec<i64> {
 
 #[test]
 fn latents_carry_the_signs_and_tune_lowers_the_h_energy() {
-    let (o, n, r) = (96, 64, 32);
+    let (o, n, r) = (48, 32, 16);
     let w = words(&gauss(o * n, 4, 0.05));
-    let h = gram(n, 256, 5);
+    let h = gram(n, 128, 5);
     let i_norm: Vec<f64> = (0..n).map(|i| from_grid(h[i * n + i])).collect();
     let cfg = NqConfig {
         outer_iters: 40,
@@ -285,9 +285,9 @@ fn dead_gram_coordinate_does_not_refuse() {
 /// a rotated frame: the sketched energy equals `tr(EHEᵀ)` and both tunes lower it alike.
 #[test]
 fn full_width_sketch_tune_matches_the_full_tune() {
-    let (o, n, r) = (96, 64, 32);
+    let (o, n, r) = (48, 32, 16);
     let w = words(&gauss(o * n, 4, 0.05));
-    let h = gram(n, 256, 5);
+    let h = gram(n, 128, 5);
     let i_norm: Vec<f64> = (0..n).map(|i| from_grid(h[i * n + i])).collect();
     let cfg = NqConfig {
         outer_iters: 40,

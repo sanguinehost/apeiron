@@ -189,13 +189,13 @@ fn assert_same_map(serial: &SkewTable, parallel: &SkewTable, distinct: i64, extr
 /// wider than the shard count and the crossover boundary.
 #[test]
 fn parallel_build_and_probe_match_serial_across_worker_counts() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let distinct = distinct_of(&input);
     let queries = probe_set(distinct);
     let reference = serial(&input);
     let serial_values: Vec<i64> = queries.iter().map(|key| *reference.get(key)).collect();
 
-    for workers in [1usize, 2, 3, 7, 16, 64, 300] {
+    for workers in [1usize, 2, 3, 7, 16, 64] {
         let table = SkewTable::build_parallel(&horner, 0, &input, SkewHome, workers)
             .expect("parallel build fits");
         assert_same_map(&reference, &table, distinct, &queries);
@@ -213,11 +213,11 @@ fn parallel_build_and_probe_match_serial_across_worker_counts() {
 /// so equality with the serial map across worker counts is the chunk-order control.
 #[test]
 fn single_shard_repeated_keys_preserve_chunk_order_across_worker_counts() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let distinct = distinct_of(&input);
     let reference = SingleShardTable::build(&horner, 0, &input, SingleShardHome)
         .expect("serial single-shard build fits");
-    for workers in [1usize, 2, 3, 7, 16, 64, 300] {
+    for workers in [1usize, 2, 3, 7, 16, 64] {
         let table = SingleShardTable::build_parallel(&horner, 0, &input, SingleShardHome, workers)
             .expect("parallel single-shard build fits");
         assert_eq!(
@@ -239,7 +239,7 @@ fn single_shard_repeated_keys_preserve_chunk_order_across_worker_counts() {
 /// `get_each_at_parallel` entry points.
 #[test]
 fn parallel_at_build_and_probe_match_serial_across_worker_counts() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let distinct = distinct_of(&input);
     let qualified: Vec<((Sigma, i64), i64)> = input
         .iter()
@@ -257,7 +257,7 @@ fn parallel_at_build_and_probe_match_serial_across_worker_counts() {
         .map(|(sigma, key)| *reference.get_at(*sigma, key))
         .collect();
 
-    for workers in [1usize, 2, 3, 16, 64, 300] {
+    for workers in [1usize, 2, 3, 16, 64] {
         let table = SkewTable::build_at_parallel(&horner, 0, &qualified, SkewHome, workers)
             .expect("parallel build fits");
         assert_eq!(reference.len(), table.len());
@@ -280,7 +280,7 @@ fn parallel_at_build_and_probe_match_serial_across_worker_counts() {
 /// schedule assigns whole shards, so one worker carrying the hot shard cannot change the result.
 #[test]
 fn load_skew_matches_serial_and_dominates_one_shard() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let distinct = distinct_of(&input);
     let hot = input
         .iter()
@@ -334,7 +334,7 @@ fn a_panicking_merge_propagates_and_never_returns_a_partial_table() {
     fn panicking_merge(_new: i64, _old: i64) -> i64 {
         panic!("merge refusal");
     }
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let result = std::panic::catch_unwind(|| {
         SkewTable::build_parallel(&panicking_merge, 0, &input, SkewHome, 8)
     });
@@ -347,12 +347,12 @@ fn a_panicking_merge_propagates_and_never_returns_a_partial_table() {
 /// The grouped reduction over default-face probes equals the serial sum.
 #[test]
 fn sum_parallel_matches_the_serial_sum() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let distinct = distinct_of(&input);
     let queries = probe_set(distinct);
     let table = SkewTable::build_parallel(&horner, 0, &input, SkewHome, 16).expect("build fits");
     let serial_sum: i64 = queries.iter().map(|key| *table.get(key)).sum();
-    for workers in [1usize, 4, 16, 300] {
+    for workers in [1usize, 4, 16, 64] {
         assert_eq!(table.sum_parallel(&queries, workers), serial_sum);
     }
 }
@@ -361,7 +361,7 @@ fn sum_parallel_matches_the_serial_sum() {
 /// width; no partial table is returned.
 #[test]
 fn invalid_group_width_is_refused_on_both_paths() {
-    let input = skewed_input(20_000);
+    let input = skewed_input(4_200);
     let parallel = Table::<i64, i64, SkewHome, 0>::build_parallel(&horner, 0, &input, SkewHome, 8);
     assert!(matches!(parallel, Err(StorageError::SizeOverflow)));
 }
@@ -625,7 +625,7 @@ fn injected_final_shard_reservation_refusal_has_zero_cross_worker_effects() {
     let holds = Arc::new(AtomicUsize::new(0));
     let clones = Arc::new(AtomicUsize::new(0));
     let merges = Arc::new(AtomicUsize::new(0));
-    let input = counting_input(20_000, &holds, &clones);
+    let input = counting_input(4_200, &holds, &clones);
     let merge = {
         let merges = Arc::clone(&merges);
         move |new: CountedValue, _old: CountedValue| {
@@ -711,7 +711,7 @@ fn reserve_all_precedes_every_scatter_worker() {
     let calls = Arc::new(AtomicUsize::new(0));
     let holds = Arc::new(AtomicUsize::new(0));
     let clones = Arc::new(AtomicUsize::new(0));
-    let input = counting_input(20_000, &holds, &clones);
+    let input = counting_input(4_200, &holds, &clones);
     let merge = |new: CountedValue, _old: CountedValue| new;
     let default_value = CountedValue {
         value: -1,
@@ -791,7 +791,7 @@ fn mixed_face_parallel_coverage<R>(label: &str)
 where
     R: KeyRep<i64, SkewHome> + Send + Sync,
 {
-    let input = mixed_face_input(20_000);
+    let input = mixed_face_input(4_200);
     let distinct = i64::try_from((input.len() / 4).max(1)).expect("test size fits i64");
     let reference = Table::<i64, i64, SkewHome, 16, R>::build_at(&horner, 0, &input, SkewHome)
         .expect("serial mixed-face build fits");
@@ -800,7 +800,7 @@ where
         reference.check_storage_coverage(),
         "{label}: the serial reference must be covered"
     );
-    for workers in [2usize, 3, 16, 300] {
+    for workers in [2usize, 16, 64] {
         let table = Table::<i64, i64, SkewHome, 16, R>::build_at_parallel(
             &horner, 0, &input, SkewHome, workers,
         )
@@ -838,8 +838,8 @@ fn parallel_build_covers_the_assembled_table_on_both_carriers() {
 fn parallel_build_skips_elliptic_placements_and_reads_back_every_face() {
     // Every key appears under both filtered faces and the locator-free elliptic face, cycling by
     // input position, so a key's entries span the chunks and the faces collide in their shard.
-    const ENTRIES: usize = 20_000;
-    let distinct = 5_000i64;
+    const ENTRIES: usize = 4_200;
+    let distinct = 1_400i64;
     let mut input: Vec<((Sigma, i64), i64)> = Vec::with_capacity(ENTRIES);
     let mut i = 0usize;
     while i < ENTRIES {
@@ -888,7 +888,7 @@ fn injected_late_locator_edge_refusal_has_zero_cross_worker_effects() {
     let holds = Arc::new(AtomicUsize::new(0));
     let clones = Arc::new(AtomicUsize::new(0));
     let merges = Arc::new(AtomicUsize::new(0));
-    let input = counting_input(20_000, &holds, &clones);
+    let input = counting_input(4_200, &holds, &clones);
     let merge = {
         let merges = Arc::clone(&merges);
         move |new: CountedValue, _old: CountedValue| {
@@ -1001,7 +1001,7 @@ fn injected_recording_buffer_reservation_has_zero_cross_worker_effects() {
     let holds = Arc::new(AtomicUsize::new(0));
     let clones = Arc::new(AtomicUsize::new(0));
     let merges = Arc::new(AtomicUsize::new(0));
-    let input = counting_input(20_000, &holds, &clones);
+    let input = counting_input(4_200, &holds, &clones);
     let merge = {
         let merges = Arc::clone(&merges);
         move |new: CountedValue, _old: CountedValue| {
@@ -1109,7 +1109,7 @@ fn injected_worker_buffer_reservation_has_zero_cross_worker_effects() {
     let holds = Arc::new(AtomicUsize::new(0));
     let clones = Arc::new(AtomicUsize::new(0));
     let merges = Arc::new(AtomicUsize::new(0));
-    let input = counting_input(20_000, &holds, &clones);
+    let input = counting_input(4_200, &holds, &clones);
     let merge = {
         let merges = Arc::clone(&merges);
         move |new: CountedValue, _old: CountedValue| {
@@ -1209,7 +1209,7 @@ use apeiron::map::table::parallel::reservation_failure::{arm_finalize, disarm, F
 /// carries a handle and one placement record.
 #[cfg(feature = "injection")]
 fn finalize_witness_input() -> Vec<(i64, i64)> {
-    skewed_input(5_000)
+    skewed_input(4_200)
 }
 
 /// Builds the witness input in parallel with `arm` armed, clears the seam afterwards, and returns

@@ -282,8 +282,9 @@ fn attn_bound(c: &LayerCfg, q: &[i64], k: &[i64], v: &[i64], t: usize) -> f64 {
     (g_m + g_s * vmax * q32 + 2.0) * q32
 }
 
-/// The pinned digests of the limb path on the three fixtures; the limb bound and the tolerance
-/// assertion that license these pins are in [`limb_path_agrees_with_the_exact_body`]. Re-derived
+/// The pinned digests of the limb path on the two `t = 130` fixtures; the `t = 512` production
+/// pin is in [`attn_outputs_are_pinned_t512`]. The limb bound and the tolerance assertion that
+/// license these pins are in [`limb_path_agrees_with_the_exact_body`]. Re-derived
 /// after the entrywise error against the exact pre-port body was measured; the `t = 512` pin moved
 /// again, inside that same bound, when `parts::BAND` grew to the whole sequence (the value mix
 /// contracts over the band's `extent`, so the limb blocks it truncates over change with the band;
@@ -291,17 +292,24 @@ fn attn_bound(c: &LayerCfg, q: &[i64], k: &[i64], v: &[i64], t: usize) -> f64 {
 #[test]
 fn attn_outputs_are_pinned() {
     // `t = 130` is not a multiple of a power-of-two tile and its row 129 is the causal boundary
-    // row (it reads all 130 keys); `t = 512` is the production length.
+    // row (it reads all 130 keys).
     let d130a = digest(&run(0x5eed_0001, 130));
     let d130b = digest(&run(0x5eed_0002, 130));
-    let d512 = digest(&run(0x5eed_0003, 512));
-    println!("attn digests t=130 s1 {d130a:#018x} s2 {d130b:#018x} t=512 s3 {d512:#018x}");
+    println!("attn digests t=130 s1 {d130a:#018x} s2 {d130b:#018x}");
     assert_eq!(d130a, 0xa5b7_21cd_6a32_1e2a);
     assert_eq!(d130b, 0x8aef_36cc_075f_c4b9);
+}
+
+#[test]
+#[ignore = "production-length t=512 pinned attention digest"]
+fn attn_outputs_are_pinned_t512() {
+    let d512 = digest(&run(0x5eed_0003, 512));
+    println!("attn digest t=512 s3 {d512:#018x}");
     assert_eq!(d512, 0xc0d7_0ad2_660d_f0e8);
 }
 
-/// The limb path against the exact pre-port body [`old_attn`] on the three pinned fixtures: every
+/// The limb path against the exact pre-port body [`old_attn`] on the pinned fixtures (two default
+/// `t = 130` cases; the `t = 512` case is in the ignored sibling): every
 /// entry is inside the propagated limb bound, and the largest deviation relative to the output's
 /// own scale `max|old|` stays within `2⁻¹⁵`. The limit is the block truncation the three limbs
 /// carry, not a rounding-mode difference: `C₃ = 65·2⁻²¹` of the block exponent per block, summed
@@ -309,11 +317,17 @@ fn attn_outputs_are_pinned() {
 /// observed maximum, absolute and relative, per fixture.
 #[test]
 fn limb_path_agrees_with_the_exact_body() {
-    for (seed, t) in [
-        (0x5eed_0001_u64, 130_usize),
-        (0x5eed_0002, 130),
-        (0x5eed_0003, 512),
-    ] {
+    limb_agrees_cases(&[(0x5eed_0001_u64, 130_usize), (0x5eed_0002, 130)]);
+}
+
+#[test]
+#[ignore = "production-length t=512 limb oracle against the exact body"]
+fn limb_path_agrees_with_the_exact_body_t512() {
+    limb_agrees_cases(&[(0x5eed_0003, 512)]);
+}
+
+fn limb_agrees_cases(cases: &[(u64, usize)]) {
+    for &(seed, t) in cases {
         let (c, rope, q, k, v) = fixture(seed, t);
         let new = attn_a(&c, &rope, &q, &k, &v, t).expect("attention");
         let old = old_attn(&c, &rope, &q, &k, &v, t);
@@ -392,6 +406,7 @@ fn flat(t: usize) -> i128 {
 }
 
 #[test]
+#[ignore = "measurement: release timing run at production length t=512"]
 fn unit_cost() {
     let c = cfg();
     let t = 512;

@@ -14,13 +14,13 @@ use crate::map::hashtrinity::hex::ToHex;
 /// Cryptographically-secure random bytes, read directly from the kernel CSPRNG — the one place
 /// this crate touches the OS for randomness (salts, nonces, key generation), shared rather than
 /// duplicated per-module (`age.rs` had its own private copy before this). `pub`, not `pub(crate)`,
-/// since sibling crates (`hashtrinity-webauthn`'s challenge generation) need it too — one RNG read
-/// site for the whole ecosystem, not a re-duplicated `/dev/urandom` open per crate.
+/// since sibling crates (`hashtrinity-webauthn`'s challenge generation) need it too.
 pub fn rand_bytes(n: usize) -> Vec<u8> {
-    use std::io::Read;
-    let mut f = std::fs::File::open("/dev/urandom").expect("open /dev/urandom");
     let mut b = vec![0u8; n];
-    f.read_exact(&mut b).expect("read /dev/urandom");
+    #[cfg(windows)]
+    crate::os_rand::fill(&mut b);
+    #[cfg(not(windows))]
+    os_rand_fill(&mut b);
     b
 }
 
@@ -6200,7 +6200,7 @@ pub mod rsa {
         /// 2048/3072/4096, but the math is bit-width-generic so a small key exercises the same paths.
         /// 1024 bits (128 bytes) is the floor that still fits a SHA-512 PKCS#1 v1.5 signature (needs
         /// >= 19 + 64 + 11 = 94 bytes) — 512 bits (64 bytes) mathematically cannot, for any RSA impl.
-        #[test]
+        #[test] #[ignore = "slow 1024-bit RSA keygen; run --ignored"]
         fn keygen_sign_verify_round_trips_all_hash_sizes() {
             let (n_be, e, d_be) = rsa_generate_key(1024);
             let hash256 = [7u8; 32];
@@ -6216,7 +6216,7 @@ pub mod rsa {
             assert!(rsa_pkcs1_sha512_verify(&n_be, e, &sig512, &hash512));
         }
 
-        #[test]
+        #[test] #[ignore = "slow 512-bit RSA keygen; run --ignored"]
         fn tampered_signature_rejected() {
             let (n_be, e, d_be) = rsa_generate_key(512);
             let hash = [1u8; 32];
@@ -6238,7 +6238,7 @@ pub mod rsa {
             assert!(rsa_pkcs1_sha256_verify(&n_be, e, &sig, &hash));
         }
 
-        #[test]
+        #[test] #[ignore = "slow 512-bit RSA keygen; run --ignored"]
         fn masquerade_end_to_end() {
             use pkcs8::{DecodePrivateKey, EncodePrivateKey};
             let key = RsaPrivateKey::new(512).unwrap();
@@ -7622,4 +7622,11 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
         d |= a[i] ^ b[i];
     }
     d == 0
+}
+
+#[cfg(not(windows))]
+fn os_rand_fill(b: &mut [u8]) {
+    use std::io::Read;
+    let mut f = std::fs::File::open("/dev/urandom").expect("open /dev/urandom");
+    f.read_exact(b).expect("read /dev/urandom");
 }

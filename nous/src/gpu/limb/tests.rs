@@ -400,33 +400,15 @@ fn finish_on_device(
     }
 }
 
-/// The device finish equals the product: through the device product at the fit's `W·Z` shape,
-/// a Gram-like shape and an odd one (against `gemm_q32`), and on synthetic lo/hi planes that
-/// reach every branch (against [`FinishTask`]): rounding at `Tmin` 0, 1, 17, 31, exact shifts at
-/// 32, 50, 91, a sum that leaves `i64` and returns, a group word and a sum that do not return.
-#[test]
-fn finish_matches_gemm_and_host() {
-    let vk = match unsafe { Vk::load() } {
-        Ok(vk) => vk,
-        Err(e) => {
-            println!("SKIP: No Vulkan device present: {e}");
-            return;
-        }
-    };
-    if !vk.has_coopmat {
-        println!("SKIP: no cooperative matrices");
-        return;
-    }
+/// Run the finish gate over `shapes`, comparing the device finish with the device product and
+/// `gemm_q32` bit for bit.
+fn finish_matches_shapes(vk: &Vk, shapes: &[(usize, usize, usize, u32, u32)]) {
     let mut dev = LimbGemm::default();
-    for &(m, p, n, ba, bb) in &[
-        (1024usize, 768usize, 3584usize, 34u32, 33u32),
-        (768, 768, 1024, 33, 33),
-        (100, 37, 70, 40, 20),
-    ] {
+    for &(m, p, n, ba, bb) in shapes {
         let a = words(m * n, 0x9e37 + m as u64, ba);
         let b = words(p * n, 0x7f4a + p as u64, bb);
         let (cpu, (x, range, ms, ngroups, pp)) = with_device_operands(&a, m, &b, p, n, 3, |ops| {
-            let host = unsafe { dev.run(&vk, ops) }
+            let host = unsafe { dev.run(vk, ops) }
                 .expect("device product")
                 .expect("accumulator bound holds");
             let (meta, tmin) = host_meta(ops).expect("accumulator bound holds");
@@ -436,7 +418,7 @@ fn finish_matches_gemm_and_host() {
             let back = unsafe {
                 std::slice::from_raw_parts(bound.back_ptr.cast::<i32>(), 2 * tmin.len() * plane)
             };
-            let (x, range, ms) = finish_on_device(&vk, back, &meta, &tmin, plane);
+            let (x, range, ms) = finish_on_device(vk, back, &meta, &tmin, plane);
             let x: Vec<i64> = (0..m * p).map(|k| x[(k / p) * pp + k % p]).collect();
             assert!(
                 x == host,
@@ -457,6 +439,27 @@ fn finish_matches_gemm_and_host() {
             "device finish differs from gemm_q32 at {m}x{p}x{n}"
         );
     }
+}
+
+/// The device finish equals the product on a multi-tile shape and an odd shape below one tile
+/// (against `gemm_q32`), and on synthetic lo/hi planes that reach every branch (against
+/// [`FinishTask`]): rounding at `Tmin` 0, 1, 17, 31, exact shifts at 32, 50, 91, a sum that
+/// leaves `i64` and returns, a group word and a sum that do not return. The production fit
+/// shapes are `finish_matches_gemm_and_host_production`.
+#[test]
+fn finish_matches_gemm_and_host() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: No Vulkan device present: {e}");
+            return;
+        }
+    };
+    if !vk.has_coopmat {
+        println!("SKIP: no cooperative matrices");
+        return;
+    }
+    finish_matches_shapes(&vk, &[(130, 70, 140, 34, 33), (100, 37, 70, 40, 20)]);
     // Synthetic planes, 64 × 64: (name, Tmin per group, v per group and entry, flagged).
     let plane = 64 * 64;
     let lcg = |seed: u64, bits: u32| block_words(1, plane, seed, |_| bits);
@@ -544,10 +547,10 @@ fn finish_matches_gemm_and_host() {
     assert!(rounded > 0, "no entry reaches the rounding constant");
 }
 
-/// Bit identity with the CPU product at the fit's shapes and an odd one, directly and through
-/// the routed `gemm_q32`, plus the wall of the CPU kernel and of the routed call.
+/// Production finish shapes: the fit's `W·Z` shape and its Gram-like 768² over 1024.
 #[test]
-fn limb_gemm_matches_cpu() {
+#[ignore = "production fit-shape finish oracle; run via tools/gpu-correctness-gate.sh"]
+fn finish_matches_gemm_and_host_production() {
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,
         Err(e) => {
@@ -559,27 +562,21 @@ fn limb_gemm_matches_cpu() {
         println!("SKIP: no cooperative matrices");
         return;
     }
+    finish_matches_shapes(&vk, &[(1024, 768, 3584, 34, 33), (768, 768, 1024, 33, 33)]);
+}
+
+/// Run the limb GEMM gate over `shapes`: device product bit-identical to the CPU product,
+/// deterministic, and the routed `gemm_q32` identical, with both walls printed.
+fn limb_gemm_shapes(vk: &Vk, shapes: &[(usize, usize, usize, u32, u32)]) {
     let mut dev = LimbGemm::default();
-    // (m, p, n, bits of a, bits of b): the W·Z product of blk.23 ffn_down at r 768, its Gram
-    // ZᵀZ, the sketched tune's V·Qᵀ (s 128) and U·Pᵀ (inner s), the ridge solve's Rᵀ·H⁻¹, the
-    // Gram-like 768² over 1024, a mid shape and an odd shape below one tile.
-    for &(m, p, n, ba, bb) in &[
-        (1024usize, 768usize, 3584usize, 34u32, 33u32),
-        (768, 768, 3584, 33, 33),
-        (768, 128, 3584, 33, 33),
-        (1024, 768, 128, 33, 33),
-        (1024, 768, 768, 33, 33),
-        (768, 768, 1024, 33, 33),
-        (256, 256, 1024, 33, 33),
-        (100, 37, 70, 40, 20),
-    ] {
+    for &(m, p, n, ba, bb) in shapes {
         let a = words(m * n, 0x9e37 + m as u64, ba);
         let b = words(p * n, 0x7f4a + p as u64, bb);
         let (cpu, direct) = with_device_operands(&a, m, &b, p, n, 3, |ops| {
-            let first = unsafe { dev.run(&vk, ops) }
+            let first = unsafe { dev.run(vk, ops) }
                 .expect("device product")
                 .expect("accumulator bound holds");
-            let again = unsafe { dev.run(&vk, ops) }
+            let again = unsafe { dev.run(vk, ops) }
                 .expect("device product")
                 .expect("accumulator bound holds");
             assert!(again == first, "device product is not deterministic");
@@ -615,6 +612,63 @@ fn limb_gemm_matches_cpu() {
             cpu.len()
         );
     }
+}
+
+/// Bit identity with the CPU product at a tile-crossing shape and an odd shape, directly and
+/// through the routed `gemm_q32`, plus the wall of the CPU kernel and of the routed call. The
+/// production fit shapes are `limb_gemm_matches_cpu_production`.
+#[test]
+fn limb_gemm_matches_cpu() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: No Vulkan device present: {e}");
+            return;
+        }
+    };
+    if !vk.has_coopmat {
+        println!("SKIP: no cooperative matrices");
+        return;
+    }
+    limb_gemm_shapes(
+        &vk,
+        &[
+            (130, 70, 140, 34, 33),
+            (70, 65, 130, 33, 33),
+            (100, 37, 70, 40, 20),
+        ],
+    );
+}
+
+/// Production fit shapes for the limb GEMM: the `W·Z` product of blk.23 `ffn_down` at r 768,
+/// its Gram `ZᵀZ`, the sketched tune's `V·Qᵀ` and `U·Pᵀ`, the ridge solve's `Rᵀ·H⁻¹`, the
+/// Gram-like 768² over 1024 and a mid shape.
+#[test]
+#[ignore = "production fit-shape limb GEMM oracle; run via tools/gpu-correctness-gate.sh"]
+fn limb_gemm_matches_cpu_production() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: No Vulkan device present: {e}");
+            return;
+        }
+    };
+    if !vk.has_coopmat {
+        println!("SKIP: no cooperative matrices");
+        return;
+    }
+    limb_gemm_shapes(
+        &vk,
+        &[
+            (1024, 768, 3584, 34, 33),
+            (768, 768, 3584, 33, 33),
+            (768, 128, 3584, 33, 33),
+            (1024, 768, 128, 33, 33),
+            (1024, 768, 768, 33, 33),
+            (768, 768, 1024, 33, 33),
+            (256, 256, 1024, 33, 33),
+        ],
+    );
 }
 
 /// Binary64 `/`, `sqrt`, unfused `a·b + c`, round-half-away of
@@ -812,27 +866,10 @@ fn unit(len: usize, seed: u64) -> Vec<f64> {
         .collect()
 }
 
-/// The resident `x_update` equals `learn::nanoquant::x_update` in every bit at two odd shapes and
-/// both sides of the blk.23 `ffn_down` frame, twice on one frame; with both walls. A nonzero cutoff
-/// runs the device inverse above it (odd splits at rank 75) and the host sees only leaves.
-#[test]
-fn admm_x_update_matches_cpu() {
+/// Run the `x_update` gate over `shapes` `(k, n, r, cut)`.
+fn admm_x_update_shapes(shapes: &[(usize, usize, usize, usize)]) {
     use crate::learn::nanoquant::{spd_inverse, x_update, INV_LIMBS, LIMBS};
-    if device().is_none() {
-        println!("SKIP: No Vulkan device with cooperative matrices");
-        return;
-    }
-    // (k, n, r, cut): two odd shapes, side A (W, o 3584 × n 1024) and side B (Wᵀ) at rank 768.
-    for &(k, n, r, cut) in &[
-        (200, 96, 64, 0),
-        (130, 70, 40, 0),
-        (3584, 1024, 768, 0),
-        (1024, 3584, 768, 0),
-        (200, 96, 64, 32),
-        (130, 70, 75, 32),
-        (3584, 1024, 768, 96),
-        (1024, 3584, 768, 192),
-    ] {
+    for &(k, n, r, cut) in shapes {
         // W_n on the grid at |w| < 2^-3, as the normalised target.
         let w = words(k * n, 0x5eed ^ (k * n) as u64, 29);
         let wp = crate::engine::kern::limb::prepare(&w, k, n, LIMBS).expect("plane");
@@ -886,6 +923,41 @@ fn admm_x_update_matches_cpu() {
     }
 }
 
+/// The resident `x_update` equals `learn::nanoquant::x_update` in every bit at two odd shapes
+/// with both cutoffs, twice on one frame; with both walls. A nonzero cutoff runs the device
+/// inverse above it (odd splits at rank 75) and the host sees only leaves. The production
+/// `ffn_down` frame is `admm_x_update_matches_cpu_production`.
+#[test]
+fn admm_x_update_matches_cpu() {
+    if device().is_none() {
+        println!("SKIP: No Vulkan device with cooperative matrices");
+        return;
+    }
+    admm_x_update_shapes(&[
+        (200, 96, 64, 0),
+        (130, 70, 40, 0),
+        (200, 96, 64, 32),
+        (130, 70, 75, 32),
+    ]);
+}
+
+/// Production shapes: both sides of the blk.23 `ffn_down` frame (W, o 3584 × n 1024, and Wᵀ)
+/// at rank 768, with both cutoffs.
+#[test]
+#[ignore = "production ffn_down x_update oracle; run via tools/gpu-correctness-gate.sh"]
+fn admm_x_update_matches_cpu_production() {
+    if device().is_none() {
+        println!("SKIP: No Vulkan device with cooperative matrices");
+        return;
+    }
+    admm_x_update_shapes(&[
+        (3584, 1024, 768, 0),
+        (1024, 3584, 768, 0),
+        (3584, 1024, 768, 96),
+        (1024, 3584, 768, 192),
+    ]);
+}
+
 /// The committed inverse map SPIR-V is what `glslc` makes of the committed GLSL.
 #[test]
 fn inv_map_spirv_is_the_glsl() {
@@ -928,23 +1000,10 @@ fn rank1_map_spirv_is_the_glsl() {
     );
 }
 
-/// The resident `rank1` equals `learn::nanoquant::rank1` in every bit on an odd shape (both start
-/// sides) and on both sides of the blk.23 `ffn_down` frame, three rounds on one frame (two
-/// recorded `iters`); with both walls.
-#[test]
-fn admm_rank1_matches_cpu() {
+/// Run the `rank1` gate over `shapes` `(k, n, r, start_rows)`.
+fn admm_rank1_shapes(shapes: &[(usize, usize, usize, bool)]) {
     use crate::learn::nanoquant::{rank1, INV_LIMBS, LIMBS};
-    if device().is_none() {
-        println!("SKIP: No Vulkan device with cooperative matrices");
-        return;
-    }
-    // (k, n, r, start_rows): the matrix is k × r on the frame of (k, n, r).
-    for &(k, n, r, sr) in &[
-        (130, 70, 40, false),
-        (130, 70, 40, true),
-        (3584, 1024, 768, false),
-        (1024, 3584, 768, true),
-    ] {
+    for &(k, n, r, sr) in shapes {
         let w = words(k * n, 0x5eed ^ (k * n) as u64, 29);
         let Some(mut side) = Side::new(&w, k, n, r, LIMBS, INV_LIMBS, 0) else {
             println!("SKIP: no binary64 device frame");
@@ -978,6 +1037,29 @@ fn admm_rank1_matches_cpu() {
             );
         }
     }
+}
+
+/// The resident `rank1` equals `learn::nanoquant::rank1` in every bit on an odd shape (both start
+/// sides), three rounds on one frame (two recorded `iters`); with both walls. The production
+/// `ffn_down` frame is `admm_rank1_matches_cpu_production`.
+#[test]
+fn admm_rank1_matches_cpu() {
+    if device().is_none() {
+        println!("SKIP: No Vulkan device with cooperative matrices");
+        return;
+    }
+    admm_rank1_shapes(&[(130, 70, 40, false), (130, 70, 40, true)]);
+}
+
+/// Production shapes: both sides of the blk.23 `ffn_down` frame at rank 768.
+#[test]
+#[ignore = "production ffn_down rank1 oracle; run via tools/gpu-correctness-gate.sh"]
+fn admm_rank1_matches_cpu_production() {
+    if device().is_none() {
+        println!("SKIP: No Vulkan device with cooperative matrices");
+        return;
+    }
+    admm_rank1_shapes(&[(3584, 1024, 768, false), (1024, 3584, 768, true)]);
 }
 
 /// Unit costs of a resident Schur inverse on the device (microbench; prints, asserts nothing): the

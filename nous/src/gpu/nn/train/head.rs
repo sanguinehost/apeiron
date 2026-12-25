@@ -496,6 +496,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "full-vocab wall benchmark; run explicitly with --ignored on a quiet device"]
     fn kd_head_full_vocab_wall() {
         let vk = match unsafe { Vk::load() } {
             Ok(vk) => vk,
@@ -653,6 +654,16 @@ mod tests {
 
     #[test]
     fn kd_head_matches_f64() {
+        kd_head_matches_f64_at(503);
+    }
+
+    #[test]
+    #[ignore = "production 5003-vocab KdHead oracle; run via tools/gpu-correctness-gate.sh"]
+    fn kd_head_matches_f64_full_vocab() {
+        kd_head_matches_f64_at(5003);
+    }
+
+    fn kd_head_matches_f64_at(v: usize) {
         let vk = match unsafe { Vk::load() } {
             Ok(vk) => vk,
             Err(e) => {
@@ -660,7 +671,7 @@ mod tests {
                 return;
             }
         };
-        let (t, d, v) = (48usize, 64usize, 5003usize);
+        let (t, d) = (48usize, 64usize);
         let mut rng = Lcg(0x2025_1025_0bad_c0de);
         let h_s: Vec<f32> = (0..t * d).map(|_| rng.sym(1.732) as f32).collect();
         let h_t: Vec<f32> = (0..t * d).map(|_| rng.sym(1.732) as f32).collect();

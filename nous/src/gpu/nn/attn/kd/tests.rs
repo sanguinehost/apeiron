@@ -399,15 +399,17 @@ unsafe fn read_f32(vk: &Vk, buf: Handle, n: usize) -> Vec<f32> {
     std::slice::from_raw_parts(p, n).to_vec()
 }
 
-/// The error gate, derived: q, k, v and P are each rounded once to bf16 (`u = 2^-8`). With
-/// `S_i = max_j scale·Σ_e |q_ie||k_je|`, the row bound is `(4·u·S_i + 2·u)·max|v|`; the
-/// logsumexp inherits `|Δlse| ≤ 4·u·S_i + 2·u`. Gated twice: against the f64 oracle on the f32
-/// operands (the operand roundings, gate 1) and on the bf16-rounded ones (the kernel's own
-/// arithmetic, gate 2). Shapes: T 2048 at the measured KD band and at a unit band, T 8, T 128
-/// gated, and T 200 — a length that is not a multiple of the 64-row tile, so the row and key
-/// clamps are exercised (a KD tape is T 2048 = 32·64; the fronts admit any n_ctx <= 2048).
-#[test]
-fn attn_kd_face_matches_f64() {
+static KD_CASE_UNIT: Case = Case {
+    label: "kd T2048 nh16 nkv8 hd128 ungated, unit band",
+    t: 2048,
+    nh: 16,
+    nkv: 8,
+    gated: false,
+    amps: &UNIT_AMPS,
+};
+
+/// Run [`run_case`] over `cases`, skipping only when no Vulkan device is present.
+fn kd_face_cases(cases: &[&Case]) {
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,
         Err(e) => {
@@ -423,6 +425,20 @@ fn attn_kd_face_matches_f64() {
         vk.max_shared
     );
     let (g, _mem) = GpuCtx::new(&vk).expect("GpuCtx::new");
+    for c in cases {
+        run_case(&vk, &g, c);
+    }
+}
+
+/// The error gate, derived: q, k, v and P are each rounded once to bf16 (`u = 2^-8`). With
+/// `S_i = max_j scale·Σ_e |q_ie||k_je|`, the row bound is `(4·u·S_i + 2·u)·max|v|`; the
+/// logsumexp inherits `|Δlse| ≤ 4·u·S_i + 2·u`. Gated twice: against the f64 oracle on the f32
+/// operands (the operand roundings, gate 1) and on the bf16-rounded ones (the kernel's own
+/// arithmetic, gate 2). The default shapes cover T 8, a non-tile-multiple T 70 at the measured
+/// and unit bands, and T 128 gated; the production T 2048 cases are `#[ignore]`d and routed
+/// through `tools/gpu-correctness-gate.sh`.
+#[test]
+fn attn_kd_face_matches_f64() {
     let cases = [
         &Case {
             label: "kd T8 nh2 nkv1 hd128 ungated",
@@ -432,35 +448,40 @@ fn attn_kd_face_matches_f64() {
             gated: false,
             amps: &KD_AMPS,
         },
-        &KD_CASE,
         &Case {
-            label: "kd T2048 nh16 nkv8 hd128 ungated, unit band",
-            t: 2048,
-            nh: 16,
-            nkv: 8,
+            label: "kd T70 nh4 nkv2 hd128 ungated, measured band",
+            t: 70,
+            nh: 4,
+            nkv: 2,
+            gated: false,
+            amps: &KD_AMPS,
+        },
+        &Case {
+            label: "kd T70 nh4 nkv2 hd128 ungated, unit band",
+            t: 70,
+            nh: 4,
+            nkv: 2,
             gated: false,
             amps: &UNIT_AMPS,
         },
         &Case {
-            label: "kd T128 nh16 nkv8 hd128 gated",
+            label: "kd T128 nh4 nkv2 hd128 gated",
             t: 128,
-            nh: 16,
-            nkv: 8,
+            nh: 4,
+            nkv: 2,
             gated: true,
             amps: &KD_AMPS,
         },
-        &Case {
-            label: "kd T200 nh16 nkv8 hd128 ungated",
-            t: 200,
-            nh: 16,
-            nkv: 8,
-            gated: false,
-            amps: &KD_AMPS,
-        },
     ];
-    for c in cases {
-        run_case(&vk, &g, c);
-    }
+    kd_face_cases(&cases);
+}
+
+/// Production geometry: T 2048 at the measured KD band and at a unit band, the whole KD tape
+/// length (32 tiles of 64 rows), gated twice against the f64 oracle.
+#[test]
+#[ignore = "production T=2048 KD face oracle; run via tools/gpu-correctness-gate.sh"]
+fn attn_kd_face_matches_f64_t2048() {
+    kd_face_cases(&[&KD_CASE, &KD_CASE_UNIT]);
 }
 
 /// The f64 adjoint of the causal softmax attention at the KD step's cotangent magnitude, with
@@ -775,8 +796,23 @@ fn attn_kd_bwd_face_matches_f64() {
     // sensitivity to the operand rounding does not amplify. A defect survives both; an
     // amplification of the spike does not.
     bwd_case(&vk, &g, &KDB_UNIT);
-    // T 512: the causal walk crosses 8 key blocks and 8 query blocks, so `qtmp`'s
-    // lock/counter is exercised across many contributors.
+}
+
+/// T 512: the causal walk crosses 8 key blocks and 8 query blocks, so `qtmp`'s lock/counter is
+/// exercised across many contributors. Ignored by default because its O(T^2) f64 oracle is slow
+/// in a debug build; routed through the GPU correctness gate in release.
+#[test]
+#[ignore = "production-length T=512 KD backward oracle; run via tools/gpu-correctness-gate.sh"]
+fn attn_kd_bwd_face_matches_f64_t512() {
+    let vk = match unsafe { Vk::load() } {
+        Ok(vk) => vk,
+        Err(e) => {
+            println!("SKIP: no Vulkan device present: {e}");
+            return;
+        }
+    };
+    println!("device: {} max_shared {}", gpu_identity(), vk.max_shared);
+    let (g, _mem) = GpuCtx::new(&vk).expect("GpuCtx::new");
     bwd_case(&vk, &g, &KDB_T512);
 }
 

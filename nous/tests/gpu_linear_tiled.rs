@@ -1,18 +1,15 @@
-//! The tiled linear GEMMs (`gpu::nn::fwd::lin`, `gpu::nn::bwd::lin`) against a bit-identical CPU
-//! reference and against the kernel they replace.
+//! The linear product wrappers (`gpu::nn::fwd::linear_fwd_dispatch` and the two adjoints) on the
+//! bf16 face of the engine GEMM against an f64 reference.
 //!
-//! The contract of all three ops is one f32 accumulator per output, seeded `0.0` and updated by
-//! `Fma(a, b, acc)` for `k` ascending over the whole reduction. Register tiling changes which lane
-//! issues which product and how many products share a staged tile; it must not change the word.
-//! Test `a` therefore compares **bit patterns** (`f32::to_bits`) against a CPU reference that runs
-//! exactly `acc = a.mul_add(b, acc)` in ascending `k`, at the four small shapes and a 256-row slice
-//! of the production shape. Test `b` times the nine training-tape cells with
-//! `vkCmdWriteTimestamp2` around the dispatch and reports GFLOP/s = 2·n·i·o/t; the paired
-//! replacement ratio over the one-output-per-lane body it replaced is in the lane receipt
-//!, not here, because that body no longer exists in the tree.
+//! The old scalar f32 tiled GEMM that required bit-identical `mul_add` words was deleted when the
+//! linear products moved to the bf16 cooperative-matrix face (`OPF = 1`). The current contract is
+//! the face's own: operands are narrowed to bf16 once (`u = 2^-8`) and accumulated in f32, so the
+//! relative error is bounded by `2.2*2^-8 + k*2^-24` of `sum_k |a||b|`. These small shapes exercise
+//! the three wrappers, including ragged tile edges and short K escapes, without retaining the
+//! deleted kernel's bit-identical claim.
 //!
 //! ```text
-//! cargo test --release --features gpu --test gpu_linear_tiled -- --test-threads=1 --nocapture
+//! cargo test --features gpu --test gpu_linear_tiled -- --nocapture
 //! ```
 #![cfg(feature = "gpu")]
 #![allow(
@@ -20,7 +17,7 @@
     clippy::pedantic,
     clippy::allow_attributes_without_reason,
     missing_docs,
-    reason = "measurement test; lint profile follows the gpu_linear_fwd/gpu_linear_bwd tests"
+    reason = "GPU product test; lint profile follows the gpu_linear_fwd/gpu_linear_bwd tests"
 )]
 
 use nous::gpu::decode::{rec_step, GpuCtx, Step};
@@ -47,52 +44,77 @@ fn fill(len: usize, seed: u64) -> Vec<f32> {
     (0..len).map(|_| rng.unit()).collect()
 }
 
-/// `y[r,c] = Σ_k x[r·i+k]·w[c·i+k]`, `acc = 0.0`, `k` ascending, `f32::mul_add`.
-fn cpu_fwd(x: &[f32], w: &[f32], n: usize, i: usize, o: usize) -> Vec<f32> {
-    let mut y = vec![0.0f32; n * o];
+/// Relative error against the f64 product, normalized by `sum_k |a||b|`.
+fn rel_err(got: &[f32], exact: &[f64], mag: &[f64], label: &str) -> f64 {
+    let mut worst = 0.0f64;
+    let mut at = 0usize;
+    for (i, ((&g, &e), &m)) in got.iter().zip(exact).zip(mag).enumerate() {
+        assert!(g.is_finite(), "{label}: non-finite output word {i}");
+        let err = (f64::from(g) - e).abs() / m.max(1e-30);
+        if err > worst {
+            worst = err;
+            at = i;
+        }
+    }
+    println!("{label}: max relative error {worst:.3e} at word {at}");
+    worst
+}
+
+fn fwd_ref(x: &[f32], w: &[f32], n: usize, i: usize, o: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut exact = vec![0.0; n * o];
+    let mut mag = vec![0.0; n * o];
     for r in 0..n {
-        let xr = &x[r * i..r * i + i];
         for c in 0..o {
-            let wr = &w[c * i..c * i + i];
-            let mut acc = 0.0f32;
+            let mut sum = 0.0f64;
+            let mut m = 0.0f64;
             for k in 0..i {
-                acc = xr[k].mul_add(wr[k], acc);
+                let (a, b) = (f64::from(x[r * i + k]), f64::from(w[c * i + k]));
+                sum += a * b;
+                m += a.abs() * b.abs();
             }
-            y[r * o + c] = acc;
+            exact[r * o + c] = sum;
+            mag[r * o + c] = m;
         }
     }
-    y
+    (exact, mag)
 }
 
-/// `dx[r,c] = Σ_k dy[r·o+k]·w[k·i+c]`, `acc = 0.0`, `k` ascending, `f32::mul_add`.
-fn cpu_bwd_input(dy: &[f32], w: &[f32], n: usize, i: usize, o: usize) -> Vec<f32> {
-    let mut dx = vec![0.0f32; n * i];
+fn bwd_input_ref(dy: &[f32], w: &[f32], n: usize, i: usize, o: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut exact = vec![0.0; n * i];
+    let mut mag = vec![0.0; n * i];
     for r in 0..n {
-        let dyr = &dy[r * o..r * o + o];
         for c in 0..i {
-            let mut acc = 0.0f32;
+            let mut sum = 0.0f64;
+            let mut m = 0.0f64;
             for k in 0..o {
-                acc = dyr[k].mul_add(w[k * i + c], acc);
+                let (a, b) = (f64::from(dy[r * o + k]), f64::from(w[k * i + c]));
+                sum += a * b;
+                m += a.abs() * b.abs();
             }
-            dx[r * i + c] = acc;
+            exact[r * i + c] = sum;
+            mag[r * i + c] = m;
         }
     }
-    dx
+    (exact, mag)
 }
 
-/// `dw[r,c] = Σ_k dy[k·o+r]·x[k·i+c]`, `acc = 0.0`, `k` ascending, `f32::mul_add`.
-fn cpu_bwd_weight(dy: &[f32], x: &[f32], n: usize, i: usize, o: usize) -> Vec<f32> {
-    let mut dw = vec![0.0f32; o * i];
+fn bwd_weight_ref(dy: &[f32], x: &[f32], n: usize, i: usize, o: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut exact = vec![0.0; o * i];
+    let mut mag = vec![0.0; o * i];
     for r in 0..o {
         for c in 0..i {
-            let mut acc = 0.0f32;
+            let mut sum = 0.0f64;
+            let mut m = 0.0f64;
             for k in 0..n {
-                acc = dy[k * o + r].mul_add(x[k * i + c], acc);
+                let (a, b) = (f64::from(dy[k * o + r]), f64::from(x[k * i + c]));
+                sum += a * b;
+                m += a.abs() * b.abs();
             }
-            dw[r * i + c] = acc;
+            exact[r * i + c] = sum;
+            mag[r * i + c] = m;
         }
     }
-    dw
+    (exact, mag)
 }
 
 /// Record `step` and copy its `count` f32 words back.
@@ -136,26 +158,8 @@ unsafe fn run(vk: &Vk, step: &Step, out: Handle, count: usize) -> Vec<f32> {
     std::slice::from_raw_parts(p, count).to_vec()
 }
 
-/// First differing index and both words, or `None` when the two vectors are bit-identical.
-fn first_word_diff(got: &[f32], want: &[f32]) -> Option<(usize, u32, u32)> {
-    for (k, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
-        if g.to_bits() != w.to_bits() {
-            return Some((k, g.to_bits(), w.to_bits()));
-        }
-    }
-    None
-}
-
-fn assert_words(label: &str, got: &[f32], want: &[f32]) {
-    match first_word_diff(got, want) {
-        None => println!("{label}: {} words identical", want.len()),
-        Some((k, g, w)) => panic!(
-            "{label}: first differing word at {k}: device {g:#010x} ({}) vs mul_add reference \
-             {w:#010x} ({})",
-            f32::from_bits(g),
-            f32::from_bits(w)
-        ),
-    }
+fn bound(k: usize) -> f64 {
+    2.2 / 256.0 + k as f64 / 16_777_216.0
 }
 
 fn gpu_identity() -> String {
@@ -169,7 +173,7 @@ fn gpu_identity() -> String {
 }
 
 #[test]
-fn linear_gemm_words_identical() {
+fn linear_dispatch_products_match_bf16_bound() {
     let vk = match unsafe { Vk::load() } {
         Ok(vk) => vk,
         Err(e) => {
@@ -181,9 +185,9 @@ fn linear_gemm_words_identical() {
     let shapes = [
         ("1x1x1", 1usize, 1usize, 1usize),
         ("17x33x65", 17, 33, 65),
-        ("100x129x47", 100, 129, 47),
         ("64x64x64", 64, 64, 64),
-        ("prod-slice-256x1024x3584", 256, 1024, 3584),
+        ("7x33x5", 7, 33, 5),
+        ("100x129x47", 100, 129, 47),
     ];
     for &(label, n, i, o) in &shapes {
         let (g, _stage) = GpuCtx::new(&vk).expect("GpuCtx::new");
@@ -191,135 +195,46 @@ fn linear_gemm_words_identical() {
         let w = fill(o * i, 0x0123_4567_89ab_cdef);
         let dy = fill(n * o, 0xfeed_face_dead_beef);
 
-        // forward: y = x·Wᵀ
+        // forward: y = x * w^T
         let x_b = unsafe { g.up_f32(&x) };
         let w_b = unsafe { g.up_f32(&w) };
         let y_b = unsafe { g.dev(n * o * 4) };
         let step = unsafe { linear_fwd_dispatch(&g, x_b, w_b, y_b, n as u32, i as u32, o as u32) };
         let got = unsafe { run(&vk, &step, y_b, n * o) };
-        assert_words(&format!("fwd {label}"), &got, &cpu_fwd(&x, &w, n, i, o));
+        let (exact, mag) = fwd_ref(&x, &w, n, i, o);
+        let err = rel_err(&got, &exact, &mag, &format!("fwd {label}"));
+        assert!(
+            err <= bound(i),
+            "fwd {label}: {err:.3e} exceeds the bf16 bound {:.3e}",
+            bound(i)
+        );
 
-        // backward input adjoint: dx = dy·W
+        // backward input adjoint: dx = dy * w
         let dy_b = unsafe { g.up_f32(&dy) };
         let dx_b = unsafe { g.dev(n * i * 4) };
         let step =
             unsafe { linear_bwd_input_dispatch(&g, dy_b, w_b, dx_b, n as u32, i as u32, o as u32) };
         let got = unsafe { run(&vk, &step, dx_b, n * i) };
-        assert_words(
-            &format!("bwd-in {label}"),
-            &got,
-            &cpu_bwd_input(&dy, &w, n, i, o),
+        let (exact, mag) = bwd_input_ref(&dy, &w, n, i, o);
+        let err = rel_err(&got, &exact, &mag, &format!("bwd-in {label}"));
+        assert!(
+            err <= bound(o),
+            "bwd-in {label}: {err:.3e} exceeds the bf16 bound {:.3e}",
+            bound(o)
         );
 
-        // backward weight adjoint: dW = dyᵀ·x
+        // backward weight adjoint: dw = dy^T * x
         let dw_b = unsafe { g.dev(o * i * 4) };
         let step = unsafe {
             linear_bwd_weight_dispatch(&g, dy_b, x_b, dw_b, n as u32, i as u32, o as u32)
         };
         let got = unsafe { run(&vk, &step, dw_b, o * i) };
-        assert_words(
-            &format!("bwd-w {label}"),
-            &got,
-            &cpu_bwd_weight(&dy, &x, n, i, o),
-        );
-    }
-}
-
-/// The nine production cells: the three training-tape GEMMs at the three tape shapes.
-const CELLS: [(&str, usize, usize, usize); 9] = [
-    ("fwd", 2048, 1024, 3584),
-    ("fwd", 2048, 3584, 1024),
-    ("fwd", 2048, 2048, 1024),
-    ("bwd-in", 2048, 1024, 3584),
-    ("bwd-in", 2048, 3584, 1024),
-    ("bwd-in", 2048, 2048, 1024),
-    ("bwd-w", 2048, 1024, 3584),
-    ("bwd-w", 2048, 3584, 1024),
-    ("bwd-w", 2048, 2048, 1024),
-];
-
-#[test]
-fn linear_gemm_timings() {
-    let vk = match unsafe { Vk::load() } {
-        Ok(vk) => vk,
-        Err(e) => {
-            println!("SKIP: No Vulkan device present: {e}");
-            return;
-        }
-    };
-    println!(
-        "machine: device+driver [{}]; 5 runs after 3 warmup; device time = two \
-         vkCmdWriteTimestamp2 around the dispatch; timestamp_period {} ns",
-        gpu_identity(),
-        vk.timestamp_period
-    );
-    let (g, _stage) = GpuCtx::new(&vk).expect("GpuCtx::new");
-    let pool = unsafe { vk.timestamp_pool(2) };
-    // The largest cell needs every operand buffer of the three ops: x (2048·3584), w (3584²),
-    // dy (2048·3584), y/dx (2048·3584), dw (3584²).
-    let x = fill(2048 * 3584, 0x9e37_79b9_7f4a_7c15);
-    let w = fill(3584 * 3584, 0x0123_4567_89ab_cdef);
-    let dy = fill(2048 * 3584, 0xfeed_face_dead_beef);
-    let x_b = unsafe { g.up_f32(&x) };
-    let w_b = unsafe { g.up_f32(&w) };
-    let dy_b = unsafe { g.up_f32(&dy) };
-    let y_b = unsafe { g.dev(2048 * 3584 * 4) };
-    let dw_b = unsafe { g.dev(3584 * 3584 * 4) };
-    for &(op, n, i, o) in &CELLS {
-        let (nu, iu, ou) = (n as u32, i as u32, o as u32);
-        let step = unsafe {
-            if op == "fwd" {
-                linear_fwd_dispatch(&g, x_b, w_b, y_b, nu, iu, ou)
-            } else if op == "bwd-in" {
-                linear_bwd_input_dispatch(&g, dy_b, w_b, y_b, nu, iu, ou)
-            } else {
-                linear_bwd_weight_dispatch(&g, dy_b, x_b, dw_b, nu, iu, ou)
-            }
-        };
-        for _ in 0..3 {
-            unsafe { timed(&vk, &step, &pool) };
-        }
-        let mut t = Vec::with_capacity(5);
-        for _ in 0..5 {
-            t.push(unsafe { timed(&vk, &step, &pool) });
-        }
-        let (mean, sd) = mean_spread(&t);
-        let flops = 2.0 * (n as f64) * (i as f64) * (o as f64);
-        println!(
-            "TIMING {op} ({n},{i},{o}): device mean {mean:.1} us sd {sd:.1} us (n {}); \
-             {:.1} GFLOP/s",
-            t.len(),
-            flops / (mean * 1e-6) / 1e9
-        );
+        let (exact, mag) = bwd_weight_ref(&dy, &x, n, i, o);
+        let err = rel_err(&got, &exact, &mag, &format!("bwd-w {label}"));
         assert!(
-            mean > 0.0 && flops / (mean * 1e-6) / 1e9 > 1000.0,
-            "{op} ({n},{i},{o}): device time {mean} us gives under 1 TFLOP/s — the timed window \
-             did not bracket the dispatch"
+            err <= bound(n),
+            "bwd-w {label}: {err:.3e} exceeds the bf16 bound {:.3e}",
+            bound(n)
         );
     }
-}
-
-/// Device time in µs of one dispatch: two `vkCmdWriteTimestamp2` around the step.
-///
-/// # Safety
-/// Vulkan submission over caller-owned handles.
-unsafe fn timed(vk: &Vk, step: &Step, pool: &QueryPool) -> f64 {
-    let cb = vk.command_buffer();
-    vk.begin(cb);
-    vk.cmd_reset_timestamps(cb, pool);
-    vk.cmd_write_timestamp(cb, pool, STAGE_ALL_COMMANDS, 0);
-    rec_step(vk, cb, step);
-    vk.cmd_write_timestamp(cb, pool, STAGE_ALL_COMMANDS, 1);
-    check((vk.end_cb)(cb), "vkEndCommandBuffer");
-    vk.submit_wait(cb);
-    let ts = vk.read_timestamps(pool);
-    let ticks = ts[1].wrapping_sub(ts[0]) as f64;
-    ticks * f64::from(vk.timestamp_period) / 1000.0
-}
-
-fn mean_spread(v: &[f64]) -> (f64, f64) {
-    let n = v.len() as f64;
-    let mean = v.iter().sum::<f64>() / n;
-    let var = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-    (mean, var.sqrt())
 }

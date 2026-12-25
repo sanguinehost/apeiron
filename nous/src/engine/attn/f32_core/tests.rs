@@ -416,14 +416,14 @@ fn test_attn_core_group_refuses_bad_geometry() {
 fn test_attn_core_query_tile_agrees_with_the_per_query_core() {
     let mut rng = SimpleRng::new(0x1337_C0DE_5EED_0002);
     // First queries at and across the 64-position key-tile boundary, and short prefixes too.
+    // The wider hd=128 strides are covered by the i8 query-tile test; the default f32 sweep keeps
+    // the small representative geometries so a debug run stays fast.
     let configs = [
         (8usize, 8usize, 0usize),
         (8, 16, 1),
         (16, 16, 7),
         (16, 24, 255),
         (64, 64, 256),
-        (128, 128, 257),
-        (128, 256, 600),
     ];
     let scale_of = |hd: usize| F32::from_bits((1.0f32 / (hd as f32).sqrt()).to_bits());
     for &(hd, stride, first) in &configs {

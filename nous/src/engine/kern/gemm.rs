@@ -2606,6 +2606,16 @@ mod tests {
 
     #[test]
     fn gemm_equals_the_per_column_contract() {
+        gemm_contract_cases(&[(1usize, 32usize), (17, 64), (33, 256)]);
+    }
+
+    #[test]
+    #[ignore = "production-shape q8_0 GEMM contract sweep"]
+    fn gemm_equals_the_per_column_contract_production() {
+        gemm_contract_cases(&[(33, 1024), (40, 3584)]);
+    }
+
+    fn gemm_contract_cases(shapes: &[(usize, usize)]) {
         if !(std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("avxvnni")) {
             return;
         }
@@ -2615,7 +2625,7 @@ mod tests {
             &[0x0001, 0x03ff, 0x0400, 0x8200],
             &[0x0000, 0x3c00, 0x0010, 0x7bff],
         ];
-        for &(n_out, n_in) in &[(1usize, 32usize), (17, 64), (33, 1024), (40, 3584)] {
+        for &(n_out, n_in) in shapes {
             for &k in &[1usize, 2, 7, 8, 9, 17, 64] {
                 for (si, scales) in scale_sets.iter().enumerate() {
                     for range in [1u32, 8, 30] {
